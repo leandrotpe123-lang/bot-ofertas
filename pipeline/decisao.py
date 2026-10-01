@@ -1,0 +1,364 @@
+"""
+Módulo 2 — Decisão de evolução.
+
+Responsabilidade ÚNICA: dado o candidato (norm/montada/score) e o estado
+atual da identidade, DECIDIR — ignorar, evoluir o post existente, ou (sem
+estado) publicar novo. NÃO aplica nada no destino: publicar/editar/
+substituir é o Módulo 3 (publicação).
+
+Camada PURA: não toca Telegram, não toca banco, não loga. Recebe fatos e
+devolve uma Decisao. O chamador registra os logs e executa a ação.
+
+Política (APRENDER ≠ EVOLUIR, ratificada):
+  - score MAIOR → evolui;
+  - fora da janela, outro grupo com score <= líder → ignora (LIDER_TRAVADO);
+  - teto de edições → ignora SOMENTE o ramo de evolução (Frente 0 §5):
+    não encerra a família, não bloqueia sincronização/reativação/renascimento;
+  - score igual e texto quase idêntico → ignora (DUP_SILENCIOSO);
+  - resto → ignora (SCORE_NAO_EVOLUI).
+
+[FASE 2] SEPARAÇÃO CONTEÚDO × MÍDIA
+------------------------------------
+A decisão de MÍDIA deixou de morar aqui. Este módulo decide o CONTEÚDO;
+pipeline.midia_politica decide a IMAGEM. As duas são calculadas em
+paralelo e viajam juntas na mesma Decisao, mas nenhuma manda na outra:
+
+  - `acao`/`motivo`      → o que acontece com o TEXTO
+  - `trocar_midia`       → o que acontece com a IMAGEM
+  - IGNORAR + trocar_midia=True é um resultado VÁLIDO e frequente
+    (o texto não evolui, mas a imagem sobe de classe).
+
+[F5] APRENDER ≠ EVOLUIR
+------------------------
+O ramo CUPOM_ENRIQUECIDO foi REMOVIDO. Ele ficava ACIMA da comparação
+de score e deixava um código inédito comprar a vitória textual: um
+texto de score 11 derrubava um de 17 só por trazer um código novo. Pior,
+gravava `max(score, score_atual)` — o post passava a afirmar um score
+herdado de um texto que não estava mais no ar, e candidatos MAIS RICOS
+que o texto publicado eram rejeitados até o fim do ciclo.
+
+Descobrir uma nova forma de reconhecer a oferta não dá a essa mensagem
+o direito de substituir o texto vencedor. O código inédito continua
+alimentando memória (memoria_cupom), família (familia.absorver) e
+identidade — mas a evolução TEXTUAL é decidida só por score, e a
+sincronização continua pertencendo ao líder textual.
+
+INVARIANTE: post_estado.score descreve SEMPRE o texto publicado.
+
+O antigo `TROCA_IMG_BOA` foi REMOVIDO. Ele era um EVOLUIR, e evolução
+grava o texto novo — trocar a imagem sobrescrevia o texto vencedor.
+Agora é TROCA/upgrade na política de mídia, sem consumir edit_count e
+sem depender de janela temporal de reenvio (uma imagem boa que
+chega 45s depois precisa poder substituir uma ruim).
+INVARIANTE: nenhum caminho de publicação pode alterar a mídia publicada
+contra politica_midia(). Por isso `permite_substituir` e
+`exigir_imagem` são REBAIXADOS por _com_midia() quando a política diz
+PRESERVA — senão o fallback de substituição (delete+repost) reintroduzia
+a imagem nova pela porta dos fundos, e de forma irrecuperável: guardamos
+midia_chat, não os bytes da imagem publicada.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from config import _MAX_EDITS
+from pipeline.midia_politica import politica_midia
+from pipeline.score import V_LEGADO, score_na_escala
+from pipeline.vida_oferta import viva
+from pipeline.reativacao import eh_reativacao
+
+# Ações possíveis
+IGNORAR  = "IGNORAR"
+EVOLUIR  = "EVOLUIR"
+PUBLICAR = "PUBLICAR"   # sem estado: não há post parente vivo
+RENASCER = "RENASCER"   # reativação em ciclo vivo → post NOVO (novo ciclo)
+SINCRONIZAR = "SINCRONIZAR"   # edição do líder → espelha conteúdo (sem edit_count)
+
+
+@dataclass
+class Decisao:
+    acao: str                      # IGNORAR | EVOLUIR | PUBLICAR
+    motivo: str = ""               # rótulo p/ log
+    novo_score: int = 0
+    exigir_imagem: bool = False
+    permite_substituir: bool = False
+    # [FASE 2] decisão de MÍDIA — independente da de conteúdo.
+    # Governa TODOS os caminhos que podem tocar a imagem publicada:
+    # edição, fallback de substituição e sincronização.
+    trocar_midia: bool = False
+    motivo_midia: str = ""
+    # contexto p/ logs fiéis no chamador:
+    na_janela: bool = False
+    score_atual: int = 0
+    delta: int = 0
+    sim: float = 0.0
+    # [E4.0] FATO, não ação: o texto do candidato é IDÊNTICO ao texto
+    # publicado. Só é preenchido no ramo SINCRONIZAR. A ação continua
+    # sendo SINCRONIZAR — trocá-la por IGNORAR mudaria a operação de
+    # família de unir() para absorver() e perderia o reapontamento de
+    # âncoras. Quem consome decide não fazer I/O; ninguém pula domínio.
+    texto_igual: bool = False
+
+
+def decidir(norm, montada, score: int, estado: dict | None,
+            agora: float, is_edit: bool = False,
+            *, midia_key_aceita: str = "",
+            midia_candidata: bool | None = None,
+            destino_candidato: bool | None = None,
+            destino_post: bool | None = None,
+            composicao: str | None = None) -> Decisao:
+    """Decide a ação para um candidato: PUBLICAR (sem estado vivo),
+    EVOLUIR ou IGNORAR (com estado). Não executa nada.
+
+    [E4.0] `midia_key_aceita` é um FATO fornecido pelo orquestrador (a
+    mídia efetivamente publicada naquele post). Keyword-only e com
+    default: quem não se pronuncia recebe o comportamento anterior.
+    Esta camada continua PURA — não lê globals, não lê banco.
+
+    [E5.0] `midia_candidata` é o FATO de PRESENÇA de mídia candidata,
+    entregue pelo orquestrador quando os bytes ainda não foram
+    materializados. Mesmo idioma da E4.0: aditivo, keyword-only, e
+    `None` preserva byte a byte o comportamento anterior — o fato volta
+    a ser derivado de `montada.imagem`.
+
+    A E5.0 muda QUANDO os bytes existem, nunca a REGRA: a autoridade de
+    mídia continua sendo `politica_midia`, que recebe o mesmo fato de
+    veracidade que sempre recebeu.
+
+    `destino_candidato` / `destino_post` são FATOS de família: o
+    candidato declara destino? a família do post já tem destino? Mesmo
+    idioma: keyword-only, e `None` preserva o comportamento anterior.
+
+    [Frente 8b] `composicao` é o FATO estrutural entregue pelo
+    orquestrador: a composição forte do candidato em relação ao que o
+    post EXIBE (familia.relacao_composicao) — IGUAL | AMPLIA | REDUZ |
+    PARCIAL. `None` preserva byte a byte o comportamento anterior."""
+    if not estado:
+        return Decisao(PUBLICAR, "SEM_ESTADO")
+
+    na_janela   = viva(estado.get("janela_fim", 0) or 0, agora)
+    lider_atual = estado.get("lider", "") or ""
+    edit_count  = estado.get("edit_count", 0) or 0
+    texto_atual = estado.get("texto", "") or ""
+    ts_anterior = estado.get("ts", 0) or 0
+    score_atual = estado["score"]
+
+    # [FASE 4] Toda comparacao acontece na ESCALA DO POST. Posts
+    # anteriores ao deploy (score_versao NULL) estao em v1; o candidato
+    # e projetado para v1 antes de comparar. Nunca cruzamos escalas.
+    versao_post = estado.get("score_versao") or V_LEGADO
+    score_cmp = score_na_escala(score, norm.chat, norm.tem_midia,
+                                versao_post)
+
+    # [E5.0] FATO de presença de mídia candidata. `None` ⇒ derivado dos
+    # bytes, exatamente como antes desta frente. Fornecido ⇒ o
+    # orquestrador sabe que há mídia no Telegram mas ainda NÃO
+    # materializou os bytes. É o ÚNICO ponto onde a origem do fato
+    # muda; as duas leituras abaixo consomem daqui.
+    fato_midia = (bool(montada.imagem) if midia_candidata is None
+                  else bool(midia_candidata))
+
+    # ══ [FASE 2] POLÍTICA DE MÍDIA ══
+    # Calculada UMA vez, no topo, e anexada a toda Decisao que sair
+    # daqui. É independente de score, texto, líder, edit_count e
+    # janela — só olha a classe da imagem publicada contra a nova.
+    # [E4.0] As duas chaves entram como fatos. A chave do candidato vem
+    # da ingestão (norm.midia_key); a aceita vem do orquestrador. Vazio
+    # em qualquer lado ⇒ a política decide sozinha, como antes.
+    trocar_midia, motivo_midia = politica_midia(
+        fato_midia, norm.chat, estado, is_edit,
+        chave_nova=getattr(norm, "midia_key", "") or "",
+        chave_aceita=midia_key_aceita or "",
+        msg_novo=norm.msg_id)
+
+    def _com_midia(d: Decisao) -> Decisao:
+        """Anexa a decisão de mídia e faz a política GOVERNAR os
+        caminhos de escrita de imagem. Sob PRESERVA, nem edit_message
+        (file=) nem o fallback de substituição podem entrar."""
+        d.trocar_midia = trocar_midia
+        d.motivo_midia = motivo_midia
+        d.permite_substituir = d.permite_substituir and trocar_midia
+        d.exigir_imagem = d.exigir_imagem and trocar_midia
+        return d
+
+    # ══ VIDA DA OFERTA — a autoridade é vida_oferta.viva() ══
+    # Fora da vida do ciclo: estado FINAL, congelado — nada mais evolui
+    # (nem score, nem imagem, nem cupom). O valor mora no dono, não aqui.
+    # Mensagem NOVA que casa em ciclo morto nasce como CICLO NOVO
+    # (Frente 0 §6 / Fase 3: fora da vida não há veto — há renascimento
+    # por novo envio). Edição não cria ciclo: mantém o veto.
+    #
+    # [FASE 2] Ciclo morto NÃO recebe upgrade de mídia: a Doutrina diz
+    # "estado FINAL, congelado — nem score, nem imagem". Estas duas
+    # saídas são as ÚNICAS que não passam por _com_midia(), e é
+    # deliberado: trocar_midia fica False.
+    if not na_janela:
+        if is_edit:
+            return Decisao(IGNORAR, "JANELA_ENCERRADA",
+                           na_janela=na_janela, score_atual=score_atual)
+        return Decisao(PUBLICAR, "JANELA_ENCERRADA_NOVO_CICLO",
+                       na_janela=na_janela, score_atual=score_atual)
+
+    # ══ RENASCIMENTO — regra de negócio F-R (#1) ══
+    # Ciclo vivo + sinal explícito de retorno ("voltou", "restock"...):
+    # a oferta voltou a ficar disponível → publica post NOVO (novo ciclo),
+    # sem evoluir o atual. Fica ACIMA da evolução: o teto (§5) não o afeta.
+    # Cupom novo SOZINHO não dispara (regra #2): sem sinal de retorno, segue
+    # para o ramo de cupom abaixo. Frequência (1 por identidade/janela) é do
+    # throttle da dedup — esta camada é pura e só reconhece o evento.
+    # Só em mensagem NOVA (not is_edit): edição é sincronização (F‑S), não retorno.
+    #
+    # [FASE 2] RENASCER cria post NOVO: a mídia dele é a da própria
+    # mensagem, não uma troca no post antigo. trocar_midia fica False.
+    if not is_edit and eh_reativacao(norm.texto_limpo):
+        return Decisao(RENASCER, "RENASCIMENTO",
+                       na_janela=na_janela, score_atual=score_atual)
+
+    # ══ SINCRONIZAÇÃO — regra de negócio F-S ══
+    # Edição vinda do LÍDER (dono do conteúdo no ar) → espelha o conteúdo
+    # completo no post, SEM consumir edit_count e SEM limite de vezes no
+    # ciclo. Não é disputa por score (isso é evolução, entre candidatos):
+    # é o espelho do vencedor editando a própria mensagem. Só edição
+    # (is_edit); mensagem nova segue para evolução abaixo. Se a edição mudou
+    # a identidade a ponto de não casar, o overlap nem trouxe este post →
+    # vira post novo pelo fluxo normal (regra #6), não aqui.
+    #
+    # [FASE 2] A sincronização espelha o TEXTO do líder — a imagem
+    # continua governada pela política. Um líder de mídia ruim editando
+    # a própria mensagem NÃO rebaixa mais a imagem boa publicada.
+    #
+    # [E4.0] `texto_igual` é comparação EXATA contra o texto publicado.
+    # NÃO usa _alma/_sim: aquilo é similaridade semântica de dedup e
+    # normaliza preço (R$ → VALOR), então suprimiria uma queda de preço
+    # legítima. Guarda de I/O exige igualdade byte a byte.
+    #
+    # [Live/24262] Líder é a MENSAGEM cujo texto está no ar, não o canal:
+    # outra mensagem do mesmo canal que só foi vinculada ao post (casou
+    # a família e foi ignorada) NÃO o espelha ao ser editada — ela segue
+    # como candidata (composição/score). `lider_msg` None = post legado:
+    # regra antiga, por chat.
+    lider_msg = estado.get("lider_msg")
+    if (is_edit and lider_atual and norm.chat == lider_atual
+            and (lider_msg is None or norm.msg_id == lider_msg)):
+        return _com_midia(Decisao(SINCRONIZAR, "SINCRONIZACAO",
+                                  na_janela=na_janela,
+                                  score_atual=score_atual,
+                                  texto_igual=(montada.texto == texto_atual)))
+
+    # ══ TETO DE EVOLUÇÃO — Doutrina Frente 0 §5 ══
+    # O teto trava SOMENTE o ramo de evolução; NÃO encerra a família.
+    # A família só termina na fronteira do histórico (janela_fim <= agora),
+    # já tratada acima (JANELA_ENCERRADA). Reativação, sincronização e
+    # renascimento, quando existirem, entram ACIMA deste ponto e não são
+    # afetados pelo teto. Por isso a verificação vive DENTRO de cada saída
+    # de evolução — nunca como um portão acima de todas elas.
+    #
+    # [FASE 2] O teto é orçamento de EVOLUÇÃO TEXTUAL. Upgrade de mídia
+    # não o consome e não é bloqueado por ele: as saídas de
+    # EVOLUCAO_LIMITE_ATINGIDO passam por _com_midia() e podem sair com
+    # trocar_midia=True.
+    tem_orcamento = edit_count < _MAX_EDITS
+
+    # ── DECISÃO 0: DESTINO > MECANISMO ─────────────────────────────
+    # Semântica, não pontuação. Na mesma família, a versão que DECLARA
+    # destino (a lista) prevalece sobre a que só traz o mecanismo
+    # (`/sec/`, código solto) — nas duas ordens de chegada:
+    #   · o destino chega depois  → EVOLUI, mesmo com score menor;
+    #   · o mecanismo chega depois → não substitui, mesmo com score maior.
+    # O score não é tocado. Entre dois candidatos do mesmo lado (dois
+    # com destino, ou dois sem), segue valendo a regra de score abaixo.
+    #
+    # Fatos entregues pelo orquestrador; `None` em qualquer um deles
+    # preserva byte a byte o comportamento anterior (mesmo idioma de
+    # `midia_candidata`).
+    #
+    # [Frente 8b] Outra fonte NUNCA faz produto/cupom/destino exibido
+    # sumir: um candidato que REDUZ ou é PARCIAL em relação ao que o
+    # post exibe não pode substituir o texto — nem por destino, nem por
+    # score. (A edição do LÍDER já saiu acima, em SINCRONIZAR: a fonte
+    # retirar o próprio produto é legítimo e não passa por aqui.)
+    perde_identidade = composicao in ("REDUZ", "PARCIAL")
+    if destino_candidato is not None and destino_post is not None:
+        if destino_candidato and not destino_post:
+            if perde_identidade:
+                return _com_midia(Decisao(IGNORAR, "COMPOSICAO_PERDERIA_IDENTIDADE",
+                                          na_janela=na_janela,
+                                          score_atual=score_atual))
+            if not tem_orcamento:
+                return _com_midia(Decisao(IGNORAR, "EVOLUCAO_LIMITE_ATINGIDO",
+                                          na_janela=na_janela,
+                                          score_atual=score_atual))
+            return _com_midia(Decisao(
+                EVOLUIR, "DESTINO_PREVALECE", novo_score=score,
+                exigir_imagem=fato_midia, permite_substituir=True,
+                na_janela=na_janela, score_atual=score_atual))
+        if destino_post and not destino_candidato:
+            return _com_midia(Decisao(IGNORAR, "MECANISMO_NAO_SUBSTITUI_DESTINO",
+                                      na_janela=na_janela,
+                                      score_atual=score_atual))
+
+    # ── DECISÃO 0b: COMPOSIÇÃO ─────────────────────────────────────
+    # [Frente 8b] Score é autoridade de TEXTO entre conteúdos que
+    # representam a MESMA composição — e só entre eles.
+    #   · AMPLIA: o candidato continua exibindo toda a ESTRUTURA do
+    #     post e traz estrutura nova real (lista/container, código novo
+    #     junto dos antigos; em lista o código é atributo, 7B). A oferta cresce mesmo com score menor: descartar
+    #     o candidato jogaria produtos reais para a memória. O score
+    #     gravado é o do texto que vai ao ar (post_estado.score descreve
+    #     o texto publicado). Teto de edições respeitado.
+    #   · REDUZ / PARCIAL: substituir apagaria identidade exibida → não
+    #     evolui, qualquer que seja o score.
+    #   · IGUAL / None: regras de score abaixo, intocadas (F5).
+    # F5 continua valendo: o que ela barrou — texto de score menor que
+    # vencia só por trazer um código novo SEM conter o post — é PARCIAL
+    # aqui e não vence. O que muda é só o caso AMPLIA (cobre e cresce).
+    if composicao == "AMPLIA":
+        if not tem_orcamento:
+            return _com_midia(Decisao(IGNORAR, "EVOLUCAO_LIMITE_ATINGIDO",
+                                      na_janela=na_janela,
+                                      score_atual=score_atual))
+        return _com_midia(Decisao(
+            EVOLUIR, "COMPOSICAO_AMPLIADA", novo_score=score,
+            exigir_imagem=fato_midia, permite_substituir=True,
+            na_janela=na_janela, score_atual=score_atual))
+    if perde_identidade:
+        return _com_midia(Decisao(IGNORAR, "COMPOSICAO_PERDERIA_IDENTIDADE",
+                                  na_janela=na_janela, score_atual=score_atual))
+
+    # ── DECISÃO 1: score MAIOR → evolui (edita; fallback substitui) ──
+    if score_cmp > score_atual:
+        if not tem_orcamento:
+            return _com_midia(Decisao(IGNORAR, "EVOLUCAO_LIMITE_ATINGIDO",
+                                      na_janela=na_janela,
+                                      score_atual=score_atual))
+        return _com_midia(Decisao(
+            EVOLUIR, "EVOLUI", novo_score=score,
+            exigir_imagem=fato_midia, permite_substituir=True,
+            na_janela=na_janela, score_atual=score_atual))
+
+    # ── DECISÃO 2: score IGUAL ──
+    # [FASE 2] O ramo TROCA_IMG_BOA foi REMOVIDO daqui. Ele era um
+    # EVOLUIR — e evolução grava o texto novo, então trocar a imagem
+    # sobrescrevia o texto vencedor por um texto que não venceu.
+    # A troca virou TROCA/upgrade na política de mídia: acontece via
+    # IGNORAR + trocar_midia=True, sem tocar texto/score/líder/orçamento
+    # IGNORAR + trocar_midia=True, sem tocar texto/score/líder/orçamento.
+    # e sem janela temporal de reenvio.
+    if score_cmp == score_atual:
+        delta = int(agora - ts_anterior)
+
+        from utils.textos import _alma, _sim
+        sim_v = _sim(_alma(montada.texto), _alma(texto_atual))
+        if sim_v > 0.85:
+            # DUP_SILENCIOSO ignora o TEXTO — mas a mídia segue
+            # governada pela política: uma imagem boa chegando num
+            # texto duplicado ainda pode fazer upgrade.
+            return _com_midia(Decisao(IGNORAR, "DUP_SILENCIOSO",
+                                      na_janela=na_janela,
+                                      score_atual=score_atual,
+                                      sim=sim_v, delta=delta))
+
+    # ── DECISÃO 3: resto → ignora ──
+    return _com_midia(Decisao(IGNORAR, "SCORE_NAO_EVOLUI",
+                              na_janela=na_janela, score_atual=score_atual))
+              
