@@ -126,9 +126,11 @@ async def _busca_unica(
         for vitrine, `descobrir` pede a página como sempre pediu;
       sem redirecionamento, ou destino que o expansor seguiria adiante
         (outro encurtador) → caminho anterior inteiro, cache intocado;
-      erro de rede → o desfecho que o caminho anterior teria com a mesma
-        falha, SEM nova tentativa: antes do documento, o do expansor (que
-        devolvia a própria URL); lendo o documento, o da descoberta (None);
+      erro de rede ANTES da resposta da vitrine → o desfecho do expansor
+        com a mesma falha (a própria URL), SEM nova tentativa;
+      erro de rede LENDO o documento → o caminho anterior, que lia o
+        documento num GET independente: grava a expansão e `descobrir`
+        pede a página, como sempre pediu (mesmo número de pedidos);
       defeito (exceção que não é de rede) → caminho anterior, intocado: a
         otimização nunca tira uma conversão por defeito dela mesma.
 
@@ -147,14 +149,14 @@ async def _busca_unica(
 
     if busca.erro is not None:
         log_nrm.warning(f"🛒 ML busca única falhou: {type(busca.erro).__name__}")
-        estourou = isinstance(busca.erro, TimeoutError)
         if not final:
+            estourou = isinstance(busca.erro, TimeoutError)
             medicao_desempenho.motivo("timeout_expansao" if estourou else "falha_expansao")
             return chave
-        url_resolver._set_raw(chave, final)
-        medicao_desempenho.motivo("timeout_descoberta" if estourou else "falha_descoberta")
-        log_nrm.info("🛒 ML vitrine sem destino reconhecível → ausente")
-        return None
+        # Falhou LENDO o documento: a vitrine já respondeu e a expansão está
+        # feita. O caminho anterior lia o documento num GET INDEPENDENTE, que
+        # não herda a falha desta leitura; segue para ele, como qualquer
+        # vitrine sem destino (abaixo: grava a expansão e devolve _SEGUIR).
 
     if final == chave or url_resolver._eh_intermediario(final):
         return _SEGUIR

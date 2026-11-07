@@ -18,10 +18,12 @@ documentados).
       do GET de expansão; depois dela, o corpo tem o prazo INTEIRO da
       descoberta. Resposta lenta (no meli.la ou na vitrine) + corpo lento
       dentro do prazo dele → converte; resposta passa de 2,0 → falha da
-      expansão, sem segunda requisição; corpo passa de 2,5 → falha da
-      descoberta; vitrine 503 depois de 2,0 → falha aos 2,0, sem pedido a
-      mais; cancelamento externo propaga. Sempre: conexão devolvida,
-      _SEM_HTTP devolvido, etapa = tempo real
+      expansão, sem segunda requisição; vitrine 503 depois de 2,0 → falha
+      aos 2,0, sem pedido a mais; corpo passa de 2,5 em toda resposta → o
+      GET independente de antes também falha (desfecho da descoberta);
+      corpo cortado ou travado SÓ na 1ª resposta → converte, como o caminho
+      anterior, com os mesmos pedidos; cancelamento externo propaga.
+      Sempre: conexão devolvida, _SEM_HTTP devolvido, etapa = tempo real
   03  produto: destino, 1 GET, cabeçalhos/saltos da descoberta, aiohttp sem
       prazo próprio, cache de resolução gravado como o expansor gravaria
   04  lista (seeMoreLink)
@@ -29,7 +31,10 @@ documentados).
   06  vitrine com HTTP ≠ 200 → caminho anterior
   07  documento acima do teto → caminho anterior
   08  erro de rede ANTES do documento → desfecho do expansor (a própria URL),
-      sem nova tentativa; LENDO o documento → o da descoberta (None)
+      sem nova tentativa; LENDO o documento → o GET independente do caminho
+      anterior: falha permanente dá o desfecho da descoberta; falha
+      TRANSITÓRIA (payload, desconexão, reset, timeout só na 1ª resposta)
+      converte, como o caminho anterior convertia
   09  redirecionamento para não-vitrine (lista de afiliado, produto direto,
       fora do domínio): cache gravado, caminho anterior sem rede
   10  sem redirecionamento / outro encurtador no fim: caminho anterior
@@ -37,7 +42,8 @@ documentados).
   11  cache de resolução já preenchido → não busca
   12  defeito (não é rede) → caminho anterior intocado, sem etapa medida
   13  links do ML fora do meli.la e Amazon/Shopee/Magalu → nunca busca
-  14  EQUIVALÊNCIA: 14 mundos × (caminho anterior forçado | busca única):
+  14  EQUIVALÊNCIA: 18 mundos × (caminho anterior forçado | busca única),
+      inclusive 4 falhas TRANSITÓRIAS lendo o corpo:
       mesmo alvo, mesmo cache de resolução, mesmo motivo; requisições
       comparadas uma a uma
   15  afilia de ponta a ponta: mesma Afiliacao, createLink com o MESMO alvo
@@ -170,10 +176,11 @@ def _anterior():
 # A REDE DO ML COMO O AIOHTTP A ENTREGA (sessão falsa)
 # ══════════════════════════════════════════════════════════════════
 class _Resposta:
-    def __init__(self, mundo, pedida, final, status, corpo, saltos):
+    def __init__(self, mundo, pedida, final, status, corpo, saltos, quebrada=False):
         self.mundo, self.pedida = mundo, pedida
         self.url, self.status, self.corpo = final, status, corpo
         self.history = tuple(object() for _ in range(saltos))
+        self.quebrada = quebrada
 
     async def __aenter__(self):
         if self.mundo.falha and self.mundo.falha[0] == "antes":
@@ -185,17 +192,20 @@ class _Resposta:
 
     async def text(self, errors=None):
         self.mundo.leituras.append(self.url)
-        if self.mundo.falha and self.mundo.falha[0] == "corpo":
+        if self.quebrada:
             raise self.mundo.falha[1]
         return self.corpo
 
 
 class _Mundo:
     """Segue o redirecionamento HTTP inteiro (allow_redirects=True) e entrega
-    status e corpo da resposta FINAL. Conta cada GET e cada leitura de corpo."""
+    status e corpo da resposta FINAL. Conta cada GET e cada leitura de corpo.
+    Falha no corpo: "corpo" quebra TODA resposta (permanente); "corpo_1a" só a
+    PRIMEIRA resposta da vitrine (transitória) — leia-se ou não o corpo dela."""
     def __init__(self, saltos, paginas, falha=None):
         self.saltos, self.paginas, self.falha = saltos, paginas, falha
         self.gets, self.leituras, self.kwargs = [], [], []
+        self.vitrines = 0
 
     def _pedir(self, metodo, url, k):
         self.gets.append((metodo, url))
@@ -204,7 +214,12 @@ class _Mundo:
         while final in self.saltos and n < 20:
             final, n = self.saltos[final], n + 1
         status, corpo = self.paginas.get(final, (200, ""))
-        return _Resposta(self, url, final, status, corpo, n)
+        if "/social/" in final:
+            self.vitrines += 1
+        tipo = self.falha[0] if self.falha else None
+        quebrada = tipo == "corpo" or (tipo == "corpo_1a" and "/social/" in final
+                                       and self.vitrines == 1)
+        return _Resposta(self, url, final, status, corpo, n, quebrada)
 
     def get(self, url, **k):
         return self._pedir("get", url, k)
@@ -232,6 +247,16 @@ def _mundo(nome):
             "antes", aiohttp.ClientConnectionError("conexão recusada"))),
         "timeout_corpo": lambda: _Mundo(vitrine, {social: (200, _DOC_PRODUTO)},
                                         ("corpo", asyncio.TimeoutError())),
+        # Transitórias: só a 1ª resposta da vitrine quebra no corpo; um GET
+        # independente depois recebe o documento.
+        "transitoria_payload": lambda: _Mundo(vitrine, {social: (200, _DOC_PRODUTO)}, (
+            "corpo_1a", aiohttp.ClientPayloadError("Response payload is not completed"))),
+        "transitoria_desconexao": lambda: _Mundo(vitrine, {social: (200, _DOC_PRODUTO)}, (
+            "corpo_1a", aiohttp.ServerDisconnectedError())),
+        "transitoria_reset": lambda: _Mundo(vitrine, {social: (200, _DOC_PRODUTO)}, (
+            "corpo_1a", aiohttp.ClientOSError(104, "Connection reset by peer"))),
+        "transitoria_timeout": lambda: _Mundo(vitrine, {social: (200, _DOC_PRODUTO)}, (
+            "corpo_1a", asyncio.TimeoutError())),
         "lista_afiliado": lambda: _Mundo(
             {curta: f"https://www.mercadolivre.com.br/social/promotom/lists/{t}"}, {}),
         "produto_direto": lambda: _Mundo(
@@ -246,7 +271,12 @@ def _mundo(nome):
 
 # Diferença de GETs (busca única − caminho anterior), por mundo. Negativa
 # só onde a busca única concluiu; positiva só nos dois casos raros do 10.
-_DELTA_GETS = {"produto": -1, "lista": -1, "timeout_corpo": -1,
+# Falha LENDO o documento (permanente ou transitória): 0 — o GET independente
+# à vitrine, que o caminho anterior sempre fazia, continua acontecendo.
+_TRANSITORIAS = ("transitoria_payload", "transitoria_desconexao", "transitoria_reset",
+                 "transitoria_timeout")
+_DELTA_GETS = {"produto": -1, "lista": -1, "timeout_corpo": 0,
+               **{nome: 0 for nome in _TRANSITORIAS},
                "estrutura": 0, "http403": 0, "http500": 0, "teto": 0,
                "timeout_antes": 0, "conexao_antes": 0, "lista_afiliado": 0,
                "produto_direto": 0, "fora": 0, "sem_salto": +1, "encadeado": +1}
@@ -296,10 +326,12 @@ class _Servidor:
     a vitrine serve o documento. Conta pedidos e CONEXÕES TCP por host.
     Atrasos por fase: antes do 302, antes do cabeçalho da vitrine e no meio
     do corpo (o cabeçalho e o começo do corpo saem antes da pausa)."""
-    def __init__(self, documento, atraso_meli=0.0, atraso_cab=0.0, corpo=0.0, status=200):
+    def __init__(self, documento, atraso_meli=0.0, atraso_cab=0.0, corpo=0.0, status=200,
+                 quebra_1a=None):
         self.documento, self.atraso_meli, self.atraso_cab = documento, atraso_meli, atraso_cab
-        self.corpo, self.status = corpo, status
+        self.corpo, self.status, self.quebra_1a = corpo, status, quebra_1a
         self.pedidos, self.conexoes, self.uas = Counter(), {}, []
+        self.vitrines = 0
 
     async def _tratar(self, req):
         if req.path == "/ping":
@@ -314,14 +346,19 @@ class _Servidor:
             return web.Response(status=302, headers={
                 "Location": f"http://www.mercadolivre.com.br:{self.porta}/social/terceiro?ref={ref}"})
         await asyncio.sleep(self.atraso_cab)
-        if not self.corpo:
+        self.vitrines += 1
+        quebra = self.quebra_1a if self.vitrines == 1 else None    # SÓ a 1ª resposta
+        if not self.corpo and not quebra:
             return web.Response(text=self.documento, status=self.status, content_type="text/html")
         dados = self.documento.encode()
         resp = web.StreamResponse(status=self.status, headers={"Content-Type": "text/html"})
         resp.content_length = len(dados)
         await resp.prepare(req)
         await resp.write(dados[:1000])
-        await asyncio.sleep(self.corpo)
+        if quebra == "corta":                       # conexão cortada no meio do corpo
+            req.transport.close()
+            return resp
+        await asyncio.sleep(5.0 if quebra == "trava" else self.corpo)
         await resp.write(dados[1000:])
         return resp
 
@@ -399,7 +436,7 @@ class _SemContado:
         return False
 
 
-def _dois_prazos(direto=False, cancelar_em=None, **servidor):
+def _dois_prazos(direto=False, cancelar_em=None, anterior=False, **servidor):
     """Um link do meli.la contra o servidor local, na escala 1/10 dos prazos
     (20 s → 2,0 s; 25 s → 2,5 s). Conector de UMA conexão: se a busca vazasse
     a conexão, o pedido de conferência logo depois travaria."""
@@ -424,6 +461,9 @@ def _dois_prazos(direto=False, cancelar_em=None, **servidor):
                         saida = exc
                 elif direto:
                     saida = await asyncio.wait_for(ml_desc.buscar(curta, sessao), 15)
+                elif anterior:                       # o caminho de ANTES, forçado
+                    with _anterior():
+                        saida = await asyncio.wait_for(ml._resolver_alvo(curta, sessao), 15)
                 else:
                     saida = await asyncio.wait_for(ml._resolver_alvo(curta, sessao), 15)
                 dt = time.perf_counter() - t0
@@ -442,8 +482,11 @@ def _dois_prazos(direto=False, cancelar_em=None, **servidor):
     return _rodar(corpo)
 
 
-def _conferir_recursos(r, nome, x):
-    r.check(x["sem"] == (0, 1, 1), f"02.{nome}.sem_http_devolvido", x["sem"])
+def _conferir_recursos(r, nome, x, entradas=1):
+    """_SEM_HTTP devolvido e nunca segurado em dobro (em uso 0, pico 1). No
+    caminho anterior são 3 entradas: busca, expansão (pelo cache, sem rede —
+    `_expandir` passa pelo semáforo de qualquer jeito) e `descobrir`."""
+    r.check(x["sem"] == (0, 1, entradas), f"02.{nome}.sem_http_devolvido", x["sem"])
     r.check(x["livre"], f"02.{nome}.conexao_devolvida")
 
 
@@ -483,11 +526,35 @@ def test_02_aiohttp_real_dois_prazos_independentes(r):
 
     # Corpo passa de 2,5 (contados da resposta): falha da DESCOBERTA, sem nova
     # tentativa; a expansão já entrou no cache, como o expansor teria gravado.
+    # Corpo passa de 2,5 (contados da resposta) em TODA resposta: a expansão
+    # entra no cache e o caminho anterior pede a página num GET independente,
+    # como sempre pediu — que falha também: desfecho da descoberta. Mesmos
+    # pedidos do caminho anterior (meli.la 1, vitrine 2); 2,5 + 2,5 s.
+    duas = {"meli.la": 1, "www.mercadolivre.com.br": 2}
     x = _dois_prazos(corpo=3.5)
     r.check(x["saida"] is None and x["motivo"] == "timeout_descoberta" and x["cache"] is not None
-            and x["pedidos"] == ambos, "02.corpo_passa.falha_da_descoberta", x)
-    r.check(2.3 <= x["dt"] <= 3.0, "02.corpo_passa.aos_2_5_da_resposta", x["dt"])
-    _conferir_recursos(r, "corpo_passa", x)
+            and x["pedidos"] == duas, "02.corpo_passa_sempre.falha_da_descoberta", x)
+    r.check(4.6 <= x["dt"] <= 5.8, "02.corpo_passa_sempre.2_5_mais_2_5", x["dt"])
+    _conferir_recursos(r, "corpo_passa_sempre", x, entradas=3)
+
+    # Falha TRANSITÓRIA lendo o corpo — só a 1ª resposta da vitrine quebra
+    # (conexão cortada no meio, ou corpo que trava uma vez). O caminho
+    # anterior convertia com o seu GET independente; a busca única também,
+    # com os MESMOS pedidos, conexão e _SEM_HTTP devolvidos.
+    for nome, kw, faixa in (("corpo_cortado_uma_vez", dict(quebra_1a="corta"), (0.0, 1.0)),
+                            ("corpo_trava_uma_vez", dict(quebra_1a="trava"), (2.4, 3.4))):
+        antigo = _dois_prazos(anterior=True, **kw)
+        x = _dois_prazos(**kw)
+        r.check(antigo["saida"] == _PRODUTO and antigo["pedidos"] == duas,
+                f"02.{nome}.o_caminho_anterior_convertia", antigo)
+        r.check(x["saida"] == _PRODUTO and x["motivo"] is None and x["pedidos"] == duas,
+                f"02.{nome}.converte_com_os_mesmos_pedidos", x)
+        r.check(faixa[0] <= x["dt"] <= faixa[1], f"02.{nome}.tempo", x["dt"])
+        r.check([(n, ok) for n, _, ok in x["etapas"]]
+                == [("busca_unica", False), ("expandir", True), ("descoberta", True)]
+                and abs(sum(ms for _, ms, _ in x["etapas"]) - x["dt"] * 1000) <= 60,
+                f"02.{nome}.etapas_somam_o_tempo_real", (x["etapas"], x["dt"]))
+        _conferir_recursos(r, nome, x, entradas=3)
 
     # Cancelamento EXTERNO no meio de cada fase: propaga como cancelamento
     # (não vira timeout, não é engolido) e devolve conexão e _SEM_HTTP.
@@ -586,9 +653,29 @@ def test_08_erro_de_rede(r):
         r.check(x["alvo"] == "<CURTA>" and x["motivo"] == motivo and x["cache"] is None
                 and x["gets"] == 1, f"08.{nome}.desfecho_do_expansor_sem_nova_tentativa", x)
         r.check(x["etapas"] == [("busca_unica", False)], f"08.{nome}.etapa_falha", x["etapas"])
+    # Falha LENDO o documento: a vitrine respondeu, a expansão está feita; o
+    # caminho anterior pede a página num GET INDEPENDENTE, como sempre pediu.
+    # Permanente: esse GET falha também → o desfecho da descoberta, 2 GETs.
     x = _rodada("timeout_corpo", anterior=False)
     r.check(x["alvo"] is None and x["motivo"] == "timeout_descoberta" and x["cache"] == "<SOCIAL>"
-            and x["gets"] == 1, "08.lendo.desfecho_da_descoberta_sem_nova_tentativa", x)
+            and x["gets"] == 2, "08.lendo_permanente.desfecho_da_descoberta_com_o_get_independente", x)
+    r.check(x["etapas"] == [("busca_unica", False), ("expandir", True), ("descoberta", False)],
+            "08.lendo_permanente.etapas", x["etapas"])
+    # Transitória (só a 1ª resposta da vitrine quebra): o caminho anterior
+    # convertia; a busca única converte igual, com o mesmo número de GETs.
+    for nome in _TRANSITORIAS:
+        with _Captura() as cap:
+            novo = _rodada(nome, anterior=False)
+        antigo = _rodada(nome, anterior=True)
+        r.check(antigo["alvo"] == _PRODUTO and antigo["gets"] == 2,
+                f"08.{nome}.o_caminho_anterior_convertia", antigo)
+        r.check(novo["alvo"] == _PRODUTO and novo["motivo"] is None and novo["cache"] == "<SOCIAL>"
+                and novo["gets"] == antigo["gets"] == 2, f"08.{nome}.converte_como_antes", novo)
+        r.check(novo["etapas"] == [("busca_unica", False), ("expandir", True), ("descoberta", True)],
+                f"08.{nome}.etapas", novo["etapas"])
+        r.check(any(l.startswith("🛒 ML busca única falhou:") for l in cap.linhas)
+                and not any("vitrine sem destino" in l for l in cap.linhas), f"08.{nome}.log",
+                cap.linhas)
 
 
 def test_09_redirecionamento_para_nao_vitrine(r):
@@ -686,7 +773,8 @@ def test_14_equivalencia_matriz(r):
                     (novo[campo], antigo[campo]))
         r.check(novo["gets"] - antigo["gets"] == delta, f"14.{nome}.gets_{delta:+d}",
                 (novo["gets"], antigo["gets"]))
-        r.check(novo["leituras"] <= antigo["leituras"] + (1 if nome in ("estrutura", "teto") else 0),
+        relida = nome in ("estrutura", "teto", "timeout_corpo") + _TRANSITORIAS
+        r.check(novo["leituras"] <= antigo["leituras"] + (1 if relida else 0),
                 f"14.{nome}.leituras", (novo["leituras"], antigo["leituras"]))
 
 
