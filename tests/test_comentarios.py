@@ -44,8 +44,9 @@ produto e tem hora que não"):
   16  imediato, caso real fadapromos/14598 "Ótimo preço!" (36 s depois da TV
       LG) → resposta nela; depois de um ÁLBUM (fotos sem texto) também; anterior
       velho (> 2 min), que não é oferta ou que é post de cupom → não sai
-  17  fala de cupom ou de loja ("Cupom R$300 OFF esgotado", "Só precin na
-      Amazon") → não sai
+  17  fala de cupom ("Cupom R$300 OFF esgotado") ou de loja que NÃO converte
+      ("Kabum surtou") → não sai; elogio de loja que converte ("Só precin na
+      Amazon") → a oferta mais nova DESSA loja; sem oferta dela → não sai
   18  Fada dos Cupons: solto não sai nunca (estado de cupom entre códigos)
   19  nomeia produto que não está no lote → não sai (não cai para o imediato)
   20  memória: reinício zera (solto sem nada antes não sai); limite por fonte
@@ -54,6 +55,8 @@ produto e tem hora que não"):
   22  vocabulário único: toda frase de destaque da curadoria é sinal aqui
   23  pureza da política (sem Telegram, banco, log)
   24  casos reais do corpus (set → nov/2026), um a um, com o alvo esperado
+  25  dona do post (primeiro grupo que comenta), mesma fonte comenta de novo,
+      outro grupo não, mesmo texto não repete, limite de 3 por post
 
     python3 tests/test_comentarios.py
 """
@@ -80,6 +83,9 @@ from database_conexao import _db                                # noqa: E402
 from pipeline import comentario_sinal as sinal                  # noqa: E402
 from pipeline import comentarios, exclusao, saida               # noqa: E402
 from globals import _init_globals                               # noqa: E402
+import plataformas                                              # noqa: E402
+
+plataformas.inicializar()          # a loja da memória vem do registry, como no main
 
 PROMOTOM, FADA, FADA_CUPONS = -1001825680721, -1002389711530, -1002050488946
 SAMUEL, FUMOTOM = -1001768101197, -1003775401737
@@ -196,6 +202,14 @@ def test_01_sinais_aceitos(r):
         "Esse não vai durar nada": "urgencia",             # fadadoscupons/12879
         "Subiram o limite do cupom!!": "preco_mudou",      # fadadoscupons/9379
         "otimos preços nos monitores dell": "preco",       # promotom/103426
+        # informação de preço e de uso do cupom — decisão do Léo, 09/11/2026
+        "3300 com cupom": "info",                          # promotom/107886
+        "Custa 700 em média": "info",                      # promotom/111422
+        "Menos de R$1 cada": "info",                       # fadapromos/12545
+        "Pode usar várias vezes!!": "info",                # fadadoscupons/13946
+        "Desconto aparece na finalização do pedido": "info",  # fadadoscupons/11994
+        "Somente no APP": "info",                          # fadadoscupons/10780
+        "TESTEM!": "info",                                 # SamuelF3lipePromo/122314
     }
     falhas = {t: sinal.avaliar(t, "promotom", 1) for t, fam in casos.items()
               if not (sinal.avaliar(t, "promotom", 1).aceito
@@ -207,7 +221,9 @@ def test_01_sinais_aceitos(r):
 
 def test_02_recusados(r):
     casos = {
-        "TESTEM!": "sem_sinal_objetivo", "Post att": "sem_sinal_objetivo",
+        "Post att": "sem_sinal_objetivo", "Lista atualizada!": "sem_sinal_objetivo",
+        "Kabum surtou, precinho": "loja_que_nao_converte",
+        "Ativou ifood - pague menos": "loja_que_nao_converte",
         "Os comentários bugaram 😓": "grupo_falando_de_si",
         "Cupom FADA4MAF liberado!": "grupo_falando_de_si",
         "Preço subiu": "preco_piorou", "Ficou caro, mas ainda vale": "preco_piorou",
@@ -227,7 +243,7 @@ def test_02_recusados(r):
         "Receberam o R$30 OFF também?": "pergunta", "Precinho?": "pergunta",
         "Adicionei +1 cupom": "primeira_pessoa", "Comprei 10, bom preço": "primeira_pessoa",
         "Eita carai, precinho": "palavrao", "Esse parece que n ativou": "sinal_negado",
-        "Precinho " + "x" * 90: "longo", "": "vazio",
+        "Precinho " + "x" * 160: "longo", "": "vazio",
     }
     falhas = {t[:40]: sinal.avaliar(t, "promotom", 1).motivo for t, m in casos.items()
               if sinal.avaliar(t, "promotom", 1).aceito
@@ -297,6 +313,9 @@ def test_06_destaque_ja_no_post(r):
     rodar_eventos([evento(PROMOTOM, 801, "Precinho"), evento(FADA, 802, "Vai esgotar!")], esp)
     r.check(esp.enviados == [(dest, "Vai esgotar!")], "06.repetido_nao_sai_e_nao_ocupa",
             str(esp.enviados))
+    r.check(not sinal.ja_no_post(("info",), "🔥 Monitor LG\n\n✅ R$ 758\nlink")
+            and sinal.ja_no_post(("preco", "destaque"), "🔥 Precinho! Monitor LG\n✅ R$ 758"),
+            "06.info_nunca_ja_no_post")
 
 
 def test_07_concorrentes_caso_real_34670(r):
@@ -306,7 +325,7 @@ def test_07_concorrentes_caso_real_34670(r):
     esp = Espiao()
     DESFECHOS.clear()
     rodar_eventos([
-        evento(FADA, 14472, "TESTEM!"),                      # recusado: não ocupa
+        evento(FADA, 14472, "Post att"),                     # recusado: não ocupa
         evento(FADA, 14472, "Precinho"),                     # 03:18:27 — ganha
         evento(PROMOTOM, 113150, "Isso é preção de vdd"),    # 03:18:33 — vaga ocupada
     ], esp)
@@ -398,13 +417,16 @@ def test_12_falha_no_envio(r):
     dest = post(novo_dest())
     ancora(SAMUEL, 1301, dest)
     ancora(SAMUEL, 1302, dest)
-    rodar_eventos([evento(SAMUEL, 1301, "PREÇÃO")], Espiao(erro=RuntimeError("rede caiu")))
+    c1 = novo_msg()
+    rodar_eventos([evento(SAMUEL, 1301, "PREÇÃO", mid=c1)], Espiao(erro=RuntimeError("rede caiu")))
     with _db() as db:
         row = db.execute("SELECT estado FROM comentario_repasse WHERE dest=?", (dest,)).fetchone()
+    ancora(PROMOTOM, 1303, dest)
     esp = Espiao()
-    rodar_eventos([evento(SAMUEL, 1302, "CORREEE")], esp)
+    res = rodar_eventos([evento(PROMOTOM, 1303, "CORREEE"),            # outro grupo
+                         evento(SAMUEL, 1301, "PREÇÃO", mid=c1)], esp)    # o mesmo, de novo
     r.check(row == ("falhou",) and esp.enviados == [], "12.falhou_segura_a_vaga",
-            f"{row} {esp.enviados}")
+            f"{row} {res} {esp.enviados}")
 
 
 def test_13_midia_vai_so_o_texto(r):
@@ -517,17 +539,52 @@ def test_16_solto_imediato(r):
                 f"16.{nome}", f"{res} {esp.enviados}")
 
 
-def test_17_solto_fala_de_cupom_ou_loja(r):
-    for texto, chat in (("Cupom R$300 OFF esgotado", FADA), ("Só precin na Amazon", PROMOTOM),
-                        ("Só PREÇÃO no ML, CORRE que jaja esgota tudo!", SAMUEL)):
-        limpar_memoria()
-        o = novo_msg()
-        ancora(chat, o, post(novo_dest()))
-        esp = Espiao()
-        res = rodar_eventos([oferta(chat, "🔥 Smart Tv Semp 40 Qled", 30, mid=o),
-                             evento(chat, None, texto)], esp)
-        r.check(res[-1] == "solto_sem_alvo:fala_de_cupom_ou_loja" and esp.enviados == [],
-                f"17.{texto[:12]}", f"{res} {esp.enviados}")
+def test_17_solto_cupom_e_loja(r):
+    # fala de CUPOM → não sai (aponta para o post errado)
+    limpar_memoria()
+    o = novo_msg()
+    ancora(FADA, o, post(novo_dest()))
+    esp = Espiao()
+    res = rodar_eventos([oferta(FADA, "🔥 Smart Tv Semp 40 Qled", 30, mid=o),
+                         evento(FADA, None, "Cupom R$300 OFF esgotado")], esp)
+    r.check(res[-1] == "solto_sem_alvo:fala_de_cupom" and esp.enviados == [],
+            "17.cupom", f"{res} {esp.enviados}")
+    # post de produto sem link no texto (link num botão) não é comentário,
+    # mesmo com preço e com o mesmo produto logo antes
+    limpar_memoria()
+    f1 = novo_msg()
+    ancora(FUMOTOM, f1, post(novo_dest()))
+    esp = Espiao()
+    res = rodar_eventos([
+        oferta(FUMOTOM, "Fonte Gamer Rise Mode Elektra, 650W, Bronze", 60, mid=f1),
+        evento(FUMOTOM, None, "Fonte Gamer Rise Mode Elektra, 650W, Bronze\n\nR$ 299\n\n-Anúncio"),
+    ], esp)
+    r.check(res[-1] == "solto_sem_alvo:parece_post" and esp.enviados == [],
+            "17.post_sem_link_nao_e_comentario", f"{res} {esp.enviados}")
+    # loja que NÃO converte → não sai nunca
+    limpar_memoria()
+    res = rodar_eventos([oferta(PROMOTOM, "Monitor Gamer LG", 30, link="https://tidd.ly/4BPQQwd"),
+                         evento(PROMOTOM, None, "Kabum surtou, precinho")], Espiao())
+    r.check(res[-1] == "recusado:loja_que_nao_converte", "17.loja_que_nao_converte", str(res))
+    # elogio de LOJA que converte ("Só precin na Amazon", promotom/103723) → a
+    # oferta mais nova DESSA loja no lote, mesmo com outra loja depois dela
+    limpar_memoria()
+    amz, ml = novo_msg(), novo_msg()
+    d_amz = post(novo_dest())
+    ancora(PROMOTOM, amz, d_amz)
+    ancora(PROMOTOM, ml, post(novo_dest()))
+    esp = Espiao()
+    res = rodar_eventos([
+        oferta(PROMOTOM, "Fone Bluetooth JBL Tune 520BT", 90, mid=amz, link="https://amzn.to/3AbC"),
+        oferta(PROMOTOM, "Air Fryer Mondial 4L", 40, mid=ml, link="https://meli.la/1abc"),
+        evento(PROMOTOM, None, "Só precin na Amazon"),
+    ], esp)
+    r.check(esp.enviados == [(d_amz, "Só precin na Amazon")], "17.loja_que_converte",
+            f"{res} {esp.enviados}")
+    esp = Espiao()
+    res = rodar_eventos([evento(SAMUEL, None, "Só PREÇÃO no ML, CORRE que jaja esgota tudo!")], esp)
+    r.check(res[-1] == "solto_sem_alvo:loja_sem_post" and esp.enviados == [],
+            "17.loja_sem_oferta_dela", f"{res} {esp.enviados}")
 
 
 def test_18_fada_dos_cupons_solto_nunca(r):
@@ -619,8 +676,8 @@ def test_24_casos_reais_do_corpus(r):
                            encoding="utf-8"))
     erros = []
     for c in casos:
-        recentes = [sinal.Recente(x["id"], c["ts"] - x["antes_s"], x["titulo"], x["oferta"])
-                    for x in c["anteriores"]]
+        recentes = [sinal.Recente(x["id"], c["ts"] - x["antes_s"], x["titulo"], x["oferta"],
+                                  x.get("loja", "")) for x in c["anteriores"]]
         d = sinal.avaliar(c["texto"], c["canal"], 0)
         if not d.aceito:
             got = ([], "recusado:" + d.motivo)
@@ -630,6 +687,31 @@ def test_24_casos_reais_do_corpus(r):
         if [got[0], got[1]] != [c["alvo"], c["como"]]:
             erros.append(f"{c['post']} {c['texto'][:30]!r}: {got} ≠ {c['alvo']} {c['como']}")
     r.check(len(casos) >= 40 and erros == [], "24.um_a_um", f"{len(casos)} casos\n" + "\n".join(erros))
+
+
+def test_25_dona_do_post_mesmo_texto_e_limite(r):
+    """Decisão do Léo, 09/11/2026: o primeiro grupo que comenta é o dono das
+    respostas do post; ele pode comentar de novo (Fada dos Cupons:
+    "Liberado!" e depois "Esgotado"); outro grupo não; o mesmo texto não
+    repete; no máximo 3 por post."""
+    dest = post(novo_dest(), "🚨 CUPOM SHOPEE 🚨\n\n🎟 R$20 OFF\nlink")
+    alvo = novo_msg()
+    ancora(FADA_CUPONS, alvo, dest)
+    ancora(PROMOTOM, alvo, dest)
+    esp = Espiao()
+    DESFECHOS.clear()
+    rodar_eventos([
+        evento(FADA_CUPONS, alvo, "Liberado!"),             # dona do post
+        evento(PROMOTOM, alvo, "Precinho"),                 # outro grupo → não
+        evento(FADA_CUPONS, alvo, "❌ Esgotado"),            # mesma fonte → sai
+        evento(FADA_CUPONS, alvo, "Esgotado ❌"),            # mesmo texto → não
+        evento(FADA_CUPONS, alvo, "Voltou!"),               # 3ª → sai
+        evento(FADA_CUPONS, alvo, "Vai esgotar rápido!"),   # 4ª → limite
+    ], esp)
+    r.check([t for _, t in esp.enviados] == ["Liberado!", "❌ Esgotado", "Voltou!"],
+            "25.enviados", str(esp.enviados))
+    r.check(DESFECHOS == ["enviado", "vaga_ocupada", "enviado", "mesmo_texto", "enviado",
+                          "limite"], "25.desfechos", str(DESFECHOS))
 
 
 if __name__ == "__main__":

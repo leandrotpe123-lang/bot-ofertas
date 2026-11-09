@@ -28,6 +28,9 @@ seu estado. Família → exemplos reais:
   elogio       a fonte dizendo que o preço é muito bom sem a palavra "preço"
                — decisão do Léo, 09/11: "Isso tá absurdo", "Mt monitor no
                preço", "Cupom top!", "Slk", "Eita", "Raridade", "insano"
+  info         informação de preço e de uso do cupom — decisão do Léo, 09/11:
+               "3300 com cupom", "Custa 700 em média", "Pode usar várias
+               vezes", "Desconto aparece na finalização", "Somente no app"
 Todo o resto é recusado, mesmo que pareça bom: autopromoção do grupo vem de
 jeitos demais, e uma lista aberta uma hora deixa escapar. "Esse aí
 forrou... saiu primeiro aqui!" (Promotom 109960, chamando pro Fumotom) é
@@ -35,7 +38,8 @@ recusado.
 
 Recusa explícita, mesmo com sinal: o grupo falando de si (grupo, canal,
 chat, notificações, "saiu primeiro", nome de grupo...), cupom com o nome de
-um grupo (pipeline.institucional.cupom_do_grupo), @ de qualquer conta, link
+um grupo (pipeline.institucional.cupom_do_grupo), loja que NÃO converte para
+o afiliado do Léo (Kabum, AliExpress, iFood...), @ de qualquer conta, link
 de loja (comentário com link é OFERTA — vai pelo pipeline, nunca por aqui),
 link para OUTRO post, primeira pessoa, pergunta, palavrão, sinal negado
 ("n ativou"), preço que piorou ("subiu", "caro") e texto longo.
@@ -49,7 +53,9 @@ from typing import NamedTuple, Sequence, Tuple
 from pipeline.destaque import frase_de_destaque
 from pipeline.institucional import cupom_do_grupo
 
-TAMANHO_MAX = 80
+# Informação de uso do cupom é mais longa que um "Precinho" ("Tentem usar
+# o cupom dnv, o desconto aparece na finalização…"): até 160 caracteres.
+TAMANHO_MAX = 160
 
 # Família → padrão, sobre o texto SEM acento e minúsculo.
 FAMILIAS = {
@@ -57,7 +63,7 @@ FAMILIAS = {
         r"\bprecin\w*|\bprecao+\b|\b(?:bo[mn]s?|otimos?)\s+precos?\b|"
         r"\bbarat(?:o+|a|os|as|inho|inha|issimo|issima)\b|\bde\s+graca\b"),
     "urgencia": re.compile(
-        r"\bcorr+e+\b|\bcorram\b|\bvai\s+esgotar\b|\besgota\s+rapido+\b|\besgotando+\b|"
+        r"\bcorr+e+\b|\bcorram\b|\bvai\s+esgotar\b|\besgota\b|\besgota\s+rapido+\b|\besgotando+\b|"
         r"\baproveit(?:a+|em+|e+)\b|\bso\s+vai\b|\bnao\s+vai\s+durar\b|\bencerra\s+em\b|"
         r"\bultimos\s+minutos\b"),
     "estoque": re.compile(
@@ -79,7 +85,23 @@ FAMILIAS = {
         r"\b(?:mt|muito)\s+bo[am]\b|\bforte\b|\bapelacao\b|"
         r"\bta\s+(?:bo[am]|legal|valendo|compensando)\b|\bbo[am]\s+(?:hein|ein|em)\b|"
         r"\bcupo(?:m|n)zao\b|\b(?:otimo|excelente)\s+cupom\b|\blimite\s+(?:bom|alto)\b|"
-        r"\bdescontinho\s+bom\b"),
+        r"\bdescontinho\s+bom\b|\bamassando\b|\bsurt(?:ou|ando)\b"),
+    # Informação de preço e de uso do cupom — decisão do Léo, 09/11/2026:
+    # "informação de preço poderia deixar passar", "pode usar várias vezes",
+    # "desconto aparece na finalização" (casos reais das prévias).
+    "info": re.compile(
+        r"\br\$\s*\d|\b\d+(?:[.,]\d+)?\s*(?:conto|contos|reais|centavos|pila)\b|"
+        r"\bcusta(?:va|ndo)?\b|\b\d{2,}\s+com\s+(?:o\s+)?cupom\b|\bsaindo\s+(?:a\s+|por\s+)?\d|"
+        r"\bpode\s+(?:ser\s+)?usa(?:r|do)\s+(?:varias|mais|\+|\d|duas)|"
+        r"\bda\s+(?:pra|para)\s+(?:usar|pegar)\s+(?:varias|mais|\d|duas)|\bmais\s+de\s+(?:uma|1)\s*(?:vez|x)\b|"
+        r"\bdesconto\s+(?:esta\s+)?aparec|\baparece\s+na\s+finaliza|"
+        r"\bsomente\s+(?:no|na|pelo|para|pra|p/)\b|\bso\s+no\s+app\b|"
+        r"\bvalid[oa]\s+(?:para|pra|em|apenas|somente|so)\b|\bprimeira\s+compra\b|"
+        r"\b(?:aplica|aplicando|funciona|funcionando)\s+em\b|"
+        r"\b(?:pro|pra|para\s+o)\s+app\s+todo\b|\btodo\s+o\s+app\b|\btodos\s+os\s+produtos\b|"
+        r"\blimitado\s+a\b|\bacima\s+de\s+r\$|\bcontas?\s+(?:selecionadas|antigas|novas)\b|"
+        r"\bassinantes\b|\bnao\s+precisa\s+ser\b|\btestem+\b|"
+        r"\bfiquem\s+(?:clicando|tentando)\b|\btentem\s+(?:de\s+novo|dnv|novamente)\b"),
 }
 
 _NEGACAO = re.compile(r"\b(?:n|nao|nem|nunca)\s+(?:\w+\s+){0,2}(?:ativou|ativaram|liberou|voltou|"
@@ -151,6 +173,8 @@ def avaliar(texto: str, canal_fonte: str, alvo_msg_id: int) -> Decisao:
     n = _sa(limpo)
     if _AUTOPROMO.search(n) or cupom_do_grupo(limpo):
         return Decisao(False, "grupo_falando_de_si", "", ())
+    if _LOJA_QUE_NAO_CONVERTE.search(n):
+        return Decisao(False, "loja_que_nao_converte", "", ())
     if _PALAVRAO.search(n):
         return Decisao(False, "palavrao", "", ())
     if len(limpo) > TAMANHO_MAX:
@@ -169,13 +193,20 @@ def avaliar(texto: str, canal_fonte: str, alvo_msg_id: int) -> Decisao:
     return Decisao(True, "", limpo, fams)
 
 
+# "info" não é destaque: todo post tem "R$" — "Custa 700 em média" e "Pode
+# usar várias vezes" nunca estão "já no post".
+_NAO_E_DESTAQUE = frozenset({"info"})
+
+
 def ja_no_post(familias, texto_post: str) -> bool:
-    """O destaque já está no post: TODA família do comentário já aparece
-    no texto publicado ("Precinho" num post que já diz "Precinho!")."""
-    if not familias:
+    """O destaque já está no post: TODA família de destaque do comentário
+    já aparece no texto publicado ("Precinho" num post que já diz
+    "Precinho!"). Comentário só de informação nunca está."""
+    fams = [f for f in (familias or ()) if f not in _NAO_E_DESTAQUE]
+    if not fams:
         return False
     tem = set(familias_de(texto_post or ""))
-    return all(f in tem for f in familias)
+    return all(f in tem for f in fams)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -184,8 +215,12 @@ def ja_no_post(familias, texto_post: str) -> bool:
 # Medido nas prévias públicas (set → nov/2026): o comentário solto sai de
 # 0 a 1,1 min depois do post de que fala, ou fala do LOTE que acabou de
 # sair ("Precin nos monitores" depois de 5 monitores em 3,5 min). Regra:
-#   1. fala de CUPOM ou de LOJA ("Cupom R$300 OFF esgotado", "Só precin na
-#      Amazon") → não sai: apontaria para o post errado;
+#   0. mais de LINHAS_MAX_SOLTO linhas → é post sem link, não comentário;
+#   1. fala de CUPOM ("Cupom R$300 OFF esgotado") ou de loja que NÃO
+#      converte ("Kabum surtou") → não sai;
+#   1b. fala de LOJA que converte ("Só precin na Amazon", "Bons preços no
+#      Mercado Livre!") → as ofertas DESSA loja da mesma fonte nos últimos
+#      JANELA_LOTE_S, mais nova primeiro (com produto nomeado, as dele);
 #   2. NOMEIA o produto ("nas TV's", "nos monitores", "Malas no precinho")
 #      → os posts de oferta da MESMA fonte, nos últimos JANELA_LOTE_S, com
 #      essa palavra no título (mais novo primeiro). Nenhum → não sai (não
@@ -197,6 +232,10 @@ def ja_no_post(familias, texto_post: str) -> bool:
 JANELA_LOTE_S = 600.0
 JANELA_IMEDIATO_S = 120.0
 ALVOS_MAX = 5
+# Comentário solto tem 1–2 linhas ("Saindo R$26 o KG, precinho" / "Esgotado").
+# Mais que isso é POST (título, preço, cupom…) cujo link não está no texto
+# (botão): nunca vira resposta — fumotom/40283 "Fonte Gamer Rise Mode…".
+LINHAS_MAX_SOLTO = 2
 
 
 class Recente(NamedTuple):
@@ -206,12 +245,26 @@ class Recente(NamedTuple):
     ts: float
     titulo: str
     oferta: bool          # tem link de loja (não Telegram)
+    loja: str = ""        # plataforma que converte (registry), "" se nenhuma/desconhecida
 
 
-_FALA_DE_CUPOM_OU_LOJA = re.compile(
-    r"\bcupo(?:m|ns)\b|\bcodigo\b|\bamazon\b|\bml\b|\bmeli\b|\bmercado\s*livre\b|"
-    r"\bshopee\b|\bmagalu\b|\bmagazine\b|\bkabum\b|\baliexpress\b|\bpichau\b|\bterabyte\b|"
-    r"\bifood\b|\bsite\s+todo\b|\btodo\s+(?:o\s+)?site\b")
+_FALA_DE_CUPOM = re.compile(r"\bcupo(?:m|ns)\b|\bcodigo\b")
+# Loja que CONVERTE para o afiliado do Léo (o identificador de
+# plataformas.registry) → como o comentário a chama. Elogio de loja ("Só
+# precin na Amazon", "Bons preços no Mercado Livre!") vai para a oferta mais
+# nova DESSA loja no lote — decisão do Léo, 09/11/2026.
+LOJAS = {
+    "amazon": re.compile(r"\bamazon\b|\bamz\b"),
+    "mercadolivre": re.compile(r"\bml\b|\bmeli\b|\bmercado\s*livre\b"),
+    "shopee": re.compile(r"\bshopee\b"),
+    "magalu": re.compile(r"\bmagalu\b|\bmagazine(?:\s+luiza)?\b"),
+    "netshoes": re.compile(r"\bnetshoes\b"),
+}
+# Loja que NÃO converte: o comentário fala dela → não sai nunca.
+_LOJA_QUE_NAO_CONVERTE = re.compile(
+    r"\bkabum\b|\baliexpress\b|\bali\s+express\b|\bpichau\b|\bterabyte\b|\bifood\b|"
+    r"\bze\s+delivery\b|\bcasas\s+bahia\b|\bamericanas\b|\bsubmarino\b|\bcarrefour\b|"
+    r"\bfast\s*shop\b|\bponto\s+frio\b|\btemu\b|\bshein\b|\bpicpay\b|\bpague\s+menos\b")
 # O que NÃO é nome de produto no comentário: ligação, intensidade, risada,
 # tempo e as palavras de sinal (essas saem antes, pelo próprio vocabulário).
 _VAZIAS = frozenset("""
@@ -219,7 +272,7 @@ a o as os um uma uns umas de da do das dos d no na nos nas em e é ta tah esta i
 essa esses essas ai aqui la ja so mt muito muita muitos muitas demais dms dmais dnv denovo novo
 vdd verdade hoje agora ne pra pro para pras pros com que q mais tudo tbm tambem bem mesmo
 ein hein nossa mds gente galera pessoal oh olha olhem ve vejam viu ai cara mano kk kkk hj
-haha hahaha rs pq por tao bom boa bons boas preco precos valor ainda cara
+haha hahaha rs pq por tao bom boa bons boas preco precos valor ainda cara jaja ja
 """.split())
 _RISO = re.compile(r"^(?:k+|(?:ha)+h?|(?:he)+|(?:rs)+|a+h+|o+h+)$")
 _SINONIMO = {"televisao": "tv", "televisor": "tv", "televisoe": "tv", "tele": "tv",
@@ -246,7 +299,7 @@ def _palavras(texto: str):
 def _nomes(texto: str) -> Tuple[str, ...]:
     """As palavras de PRODUTO do comentário (sem sinal, ligação nem riso)."""
     n = _sa(texto)
-    for rx in FAMILIAS.values():
+    for rx in list(FAMILIAS.values()) + list(LOJAS.values()):
         n = rx.sub(" ", n)
     frase = frase_de_destaque(n)
     if frase:
@@ -264,24 +317,35 @@ def alvo_solto(texto: str, msg_id: int, ts: float,
     """Os posts da fonte (msg_id, mais provável primeiro) de que o
     comentário SOLTO fala, e como achou: ((ids), "lote"|"imediato"), ou
     ((), motivo) quando não sai. `recentes`: mensagens da MESMA fonte."""
+    if len([l for l in (texto or "").splitlines() if l.strip()]) > LINHAS_MAX_SOLTO:
+        return (), "parece_post"
     n = _sa(texto)
-    if _FALA_DE_CUPOM_OU_LOJA.search(n):
-        return (), "fala_de_cupom_ou_loja"
+    if _FALA_DE_CUPOM.search(n):
+        return (), "fala_de_cupom"
+    if _LOJA_QUE_NAO_CONVERTE.search(n):
+        return (), "loja_que_nao_converte"
+    lojas = {nome for nome, rx in LOJAS.items() if rx.search(n)}
     antes = sorted((r for r in recentes if r.msg_id < msg_id and r.ts <= ts),
                    key=lambda r: r.msg_id, reverse=True)
     nomes = _nomes(texto)
-    if nomes:
+    if nomes or lojas:
         alvos = []
         for r in antes:
             if ts - r.ts > JANELA_LOTE_S:
                 break
-            if r.oferta and not _eh_cupom(r.titulo) and set(nomes) & set(_palavras(r.titulo)):
-                alvos.append(r.msg_id)
-                if len(alvos) >= ALVOS_MAX:
-                    break
+            if not r.oferta or _eh_cupom(r.titulo):
+                continue
+            if lojas and r.loja not in lojas:
+                continue
+            if nomes and not set(nomes) & set(_palavras(r.titulo)):
+                continue
+            alvos.append(r.msg_id)
+            if len(alvos) >= ALVOS_MAX:
+                break
+        como = "lote" if nomes else "loja"
         if alvos:
-            return tuple(alvos), "lote"
-        return (), "lote_sem_post"
+            return tuple(alvos), como
+        return (), como + "_sem_post"
     if antes:
         r = antes[0]
         if r.oferta and not _eh_cupom(r.titulo) and ts - r.ts <= JANELA_IMEDIATO_S:

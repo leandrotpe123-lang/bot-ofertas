@@ -19,9 +19,10 @@ pela curadoria — até 300 s) e desiste: comentário sem destino não sai.
 SOLTO — a fonte também comenta SEM marcar: "Precin nas TV's!" (Promotom
 113626) logo depois de duas TVs. Para saber de que post ele fala, este
 módulo lembra, em memória, as últimas mensagens de cada fonte (id, hora,
-título, se é oferta — `_RECENTES`, limitado) e pergunta a
-comentario_sinal.alvo_solto (regra fixa: o lote que o comentário nomeia,
-ou a oferta imediatamente anterior). Daí em diante é o mesmo caminho do
+título, se é oferta e de que loja que converte — `_RECENTES`, limitado) e
+pergunta a comentario_sinal.alvo_solto (regra fixa: o lote que o
+comentário nomeia, a loja que ele elogia, ou a oferta imediatamente
+anterior). Daí em diante é o mesmo caminho do
 marcado: âncora, lock do post, uma resposta. Fada dos Cupons fica FORA do
 solto: lá o solto é estado de cupom ("Esgotado", "CORRE") entre mensagens
 que são só o código — pela posição, erraria o post. Reinício zera a
@@ -141,6 +142,18 @@ def _titulo(texto: str) -> str:
     return ""
 
 
+def _loja(urls) -> str:
+    """A plataforma que CONVERTE (plataformas.registry, puro, sem rede) do
+    primeiro link reconhecido; "" se nenhum (encurtador desconhecido, loja
+    que não converte)."""
+    from plataformas import registry
+    for u in urls:
+        p = registry.resolver(u)
+        if p is not None:
+            return p.identificador
+    return ""
+
+
 def _lembrar(chat, m):
     """Guarda a mensagem na memória curta da fonte (para o solto) e a
     devolve. Barato: o mesmo texto e as mesmas URLs que a ingestão lê."""
@@ -152,8 +165,8 @@ def _lembrar(chat, m):
             return None
         data = getattr(m, "date", None)
         ts = data.timestamp() if data is not None else time.time()
-        oferta = any(not _TG.search(u) for u in links_de(texto))
-        r = sinal.Recente(int(m.id), ts, _titulo(texto), oferta)
+        urls = [u for u in links_de(texto) if not _TG.search(u)]
+        r = sinal.Recente(int(m.id), ts, _titulo(texto), bool(urls), _loja(urls))
         fila = _RECENTES.get(chat)
         if fila is None:
             fila = _RECENTES[chat] = collections.deque(maxlen=RECENTES_MAX)
