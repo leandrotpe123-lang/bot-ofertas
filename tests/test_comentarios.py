@@ -187,6 +187,15 @@ def test_01_sinais_aceitos(r):
         "Menor preço em tempos": "destaque",               # promotom/111276
         "Esgotando!": "destaque",                          # fadadoscupons/13029
         "Precin": "preco",                                 # promotom/113202
+        # vocabulário completado nas famílias já aprovadas (casos reais)
+        "Esgotadoo!": "estoque",                           # fadadoscupons/2217
+        "ATIVOUUU": "estoque",                             # fadadoscupons/7391
+        "AINDA TEM!": "estoque",                           # fadadoscupons/4616
+        "Ativado!": "estoque",                             # fadadoscupons/9030
+        "Saiuuu o 100% cashback": "cupom_bug",             # fadadoscupons/6632
+        "Esse não vai durar nada": "urgencia",             # fadadoscupons/12879
+        "Subiram o limite do cupom!!": "preco_mudou",      # fadadoscupons/9379
+        "otimos preços nos monitores dell": "preco",       # promotom/103426
     }
     falhas = {t: sinal.avaliar(t, "promotom", 1) for t, fam in casos.items()
               if not (sinal.avaliar(t, "promotom", 1).aceito
