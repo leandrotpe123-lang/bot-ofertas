@@ -31,6 +31,18 @@ Casos reais (prévias públicas, 26/10–04/11/2026):
   08  sem_convites() — o mesmo para o texto do comentário repassado
   09  regressão do #43: roleta, mídia visual, texto curto sem mídia
 
+CUPOM DO GRUPO (decisão do Léo, 09/11/2026: "pode barrar"):
+  10  código com o nome de um grupo monitorado — inclusive escrito com
+      números (F3LIPE, S4MU3L, PR0M0T0M) e marcado como código (T0) — é
+      achado; casos reais: PROMOTOM2 (fumotom/46348), SAMUELF3LIPE2
+      (SamuelF3lipePromo/125978), FADA4MAF (fadadoscupons/17714), FADAM97AF
+  11  NÃO é cupom do grupo: palavra comum (ALMOFADA, ALMOFADA10, "Varinha de
+      Fada"), cupom de loja (MELIMAIS0711, S4M4N401AF) e — o mais importante —
+      URL: "tag=promotom05-20" (todo link Amazon do Fumotom) e
+      go.promotom.com.br (o encurtador do Promotom, trocado pelo nosso)
+  12  normalizar() de ponta a ponta: oferta com PROMOTOM2 / SAMUELF3LIPE2 não
+      passa; a mesma oferta com cupom de loja passa
+
     python3 tests/test_convites.py
 """
 from __future__ import annotations
@@ -64,7 +76,7 @@ import plataformas                                              # noqa: E402
 from pipeline import normalizacao                               # noqa: E402
 from pipeline.filtros_linha import filtrar, sem_convites        # noqa: E402
 from pipeline.ingestao import MensagemBruta, links_de           # noqa: E402
-from pipeline.institucional import tem_contexto                 # noqa: E402
+from pipeline.institucional import cupom_do_grupo, tem_contexto  # noqa: E402
 from pipeline.normalizacao_texto import limpar_texto            # noqa: E402
 
 plataformas.inicializar()
@@ -253,6 +265,69 @@ def test_09_regressao_do_43(r):
             "09.legenda_curta_com_midia_visual")
     r.check(tem_contexto("Libera 17h\n\nhttps://meli.la/2a2yYw1") is False,
             "09.curta_sem_midia_continua_no_filtro")
+
+
+# ── 10–12: cupom com o nome de um grupo monitorado ───────────────
+def test_10_cupom_do_grupo_achado(r):
+    casos = {
+        "Processador AMD Ryzen 9 9900X3D AM5\n\nR$ 2723\n-CUPOM: PROMOTOM2\n\n"
+        "https://cutt.ly/4yI0gmC9\n\n-Anúncio": "PROMOTOM2",                  # fumotom/46348
+        "🔥 Processador AMD Ryzen 9 9900X3D AM5\n\n💵 R$ 2723\n🎟 Cupom: SAMUELF3LIPE2\n"
+        "https://tidd.ly/4AjXglK\n\nanúncio": "SAMUELF3LIPE2",               # Samuel/125978
+        "🚨 CUPOM SHOPEE 🚨\n\n🎟 R$ 20 OFF: FADA4MAF\nhttps://s.shopee.com.br/x": "FADA4MAF",
+        "FADAM97AF": "FADAM97AF",                                            # fadadoscupons/15789
+        "🎟 Cupom: S4MU3L10\nhttps://s.shopee.com.br/x": "S4MU3L10",
+        "Cupom: F3L1P3OFF": "F3L1P3OFF", "Cupom PR0M0T0M15": "PR0M0T0M15",
+        "Use FUMOTOM no carrinho": "FUMOTOM", "LEOPROMOTOM5": "LEOPROMOTOM5",
+    }
+    erros = {t[:30]: cupom_do_grupo(t) for t, esp in casos.items() if cupom_do_grupo(t) != esp}
+    r.check(erros == {}, "10.achado", str(erros))
+    r.check(cupom_do_grupo("Smart TV 50", ["FADA4MAF"]) == "FADA4MAF", "10.codigo_marcado_T0")
+
+
+def test_11_nao_e_cupom_do_grupo(r):
+    textos = [
+        "Kit 4 Almofadas Decorativas\nR$ 49\nCupom: ALMOFADA10\nhttps://meli.la/x",
+        "Almofada Atividade Bebê TummyTime\n✅ R$ 78\nhttps://link.amazon/B0dkWKIqU",
+        "Varinha de Fada Infantil Rosa\nR$ 19\nhttps://meli.la/x",
+        "Caixa de Som JBL\n\nR$ 1142\n\nhttps://www.amazon.com.br/dp/B0FL2QF7YJ?tag=promotom05-20",
+        "Disney Mickey Pelúcia\n\nR$ 78\n\nhttps://go.promotom.com.br/C8ffGy\n\n-Anúncio",
+        "[Resgate aqui](https://t.me/fadapromos/1)",
+        "🎟 Cupom: MELIMAIS0711", "Cupom: TODO0811SITE", "S4M4N401AF", "C4SHSH05010AF",
+        "-CUPOM: FAVORITO + Seguir a loja",
+    ]
+    pegos = {t[:30]: cupom_do_grupo(t) for t in textos if cupom_do_grupo(t)}
+    r.check(pegos == {}, "11.nao_achado", str(pegos))
+    r.check(cupom_do_grupo("Smart TV 50", ["ALMOFADA10"]) == "", "11.codigo_comum_marcado")
+
+
+def test_12_normalizar_barra_a_oferta(r):
+    async def resolver(converter, msg_id=0):
+        from plataformas import registry
+        mapa = {u: "https://afiliado.teste/" + str(abs(hash(u)) % 10 ** 8)
+                for u in converter if registry.resolver(u) is not None}
+        return mapa, dict(mapa), ["mercadolivre"] * len(mapa)
+
+    def norm(texto, codigos=None):
+        b = MensagemBruta(msg_id=971000, chat="-1003775401737", texto=texto,
+                          links=links_de(texto), tem_midia=False, media_obj=None,
+                          code_entities=codigos or [])
+        return asyncio.run(normalizacao.normalizar(b))
+
+    real = normalizacao.resolver_e_afiliar
+    normalizacao.resolver_e_afiliar = resolver
+    try:
+        base = "Processador AMD Ryzen 9 9900X3D AM5\n\nR$ 2723\n-CUPOM: {c}\n\nhttps://meli.la/4yI0gmC9"
+        r.check(norm(base.format(c="PROMOTOM2"), ["PROMOTOM2"]) is None, "12.promotom2_barrado")
+        r.check(norm(base.format(c="SAMUELF3LIPE2")) is None, "12.samuel_sem_marcacao_barrado")
+        n = norm(base.format(c="MELIMAIS0711"), ["MELIMAIS0711"])
+        r.check(n is not None and "MELIMAIS0711" in n.texto_limpo, "12.cupom_de_loja_passa",
+                str(n and n.texto_limpo))
+        n2 = norm("Caixa de Som JBL\n\nR$ 1142\n\n"
+                  "https://www.amazon.com.br/dp/B0FL2QF7YJ?tag=promotom05-20")
+        r.check(n2 is not None, "12.link_com_tag_do_grupo_passa")
+    finally:
+        normalizacao.resolver_e_afiliar = real
 
 
 if __name__ == "__main__":
