@@ -886,6 +886,8 @@ _INVENTARIO = {
     # [Comentários] repasse seletivo da resposta da fonte ao nosso post
     ("pipeline/comentarios.py", "_agendar", "create_task"): "INDEPENDENTE: contexto vazio (repasse do comentário)",
     ("pipeline/comentarios.py", "_agendar", "add_done_callback"): "CALLBACK: _TAREFAS.discard",
+    ("pipeline/comentarios.py", "encerrar", "wait"): "shutdown: repasses em curso (aguardado, com prazo)",
+    ("pipeline/comentarios.py", "encerrar", "gather"): "shutdown: repasses cancelados (aguardado)",
     ("pipeline/curadoria.py", "encerrar", "gather"): "shutdown: varredura e liberações canceladas (aguardado)",
     ("pipeline/curadoria.py", "_identificar", "gather"): "AGUARDADA dentro da observação do aval (contexto vazio)",
     ("pipeline/post_apagado.py", "encerrar", "gather"): "shutdown: tasks da frente M canceladas (aguardado)",

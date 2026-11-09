@@ -13,8 +13,35 @@ nunca vira oferta: este módulo não chama o pipeline e não cria post.
 ÂNCORA — só o vínculo de origem (origem_post: chat, msg_id → nosso post),
 o mesmo que roteia as edições. Inclui a duplicata: a resposta do Fada ao
 post dele que caiu como DUP_SILENCIOSO no nosso post 34670 acha o 34670.
-Sem âncora, espera em segundo plano (o post pode estar saindo, ou segurado
-pela curadoria — até 300 s) e desiste: comentário sem destino não sai.
+Sem post nosso, nada sai: loja que não converte nunca vira post, logo nunca
+recebe comentário.
+
+LOTE — o comentário fala de um ou mais posts da fonte (o respondido; no
+solto, o lote de comentario_sinal.alvo_solto). Antes de responder, TODOS
+eles chegam a um estado FINAL (decisão do Léo, 09/11/2026):
+  1. BARREIRA da lane da fonte (orchestrator_fila.aguardar_lane, injetada
+     no instalar): tudo o que chegou antes do comentário terminou de rodar
+     o pipeline — o alvo publicou, caiu como duplicata, foi descartado
+     (loja que não converte…) ou ficou segurado na curadoria;
+  2. SINAL POSITIVO (comentario_sinal.positivo) da própria fonte solta as
+     seguradas dela que ele identificou: curadoria.liberar_por_sinal (só o
+     mesmo chat, só esses ids, só a até 300 s da data do comentário — o
+     lote de 10 min não alarga a janela). A soltura é a do aval: reinjeção
+     pelo ponto de entrada e o pipeline de sempre (deduplicação, lojas…);
+  3. ESPERA, em degraus, com nova barreira a cada volta: o alvo é
+       PUBLICADO  tem post nosso vivo (nem fundido nem apagado);
+       FORA       não tem e não terá (rodou sem virar post; a curadoria
+                  expirou, a fonte apagou, a soltura falhou; post fundido
+                  ou apagado);
+       PENDENTE   segurado na curadoria dentro da janela, ou sendo solto —
+                  inclusive a EDIÇÃO de um post já publicado (a fonte trocou
+                  o produto): o post ainda vai mudar.
+     Enquanto houver PENDENTE, nada sai. Prazo limitado (ESPERA_LOTE_S, a
+     janela da curadoria + a folga + margem): vencido com pendente, o
+     desfecho é o seguro — nenhuma resposta;
+  4. UMA resposta, ao ÚLTIMO post publicado do lote (o mais novo no canal).
+     Dois produtos publicados = dois posts e uma resposta, no último. Nenhum
+     publicado: nada sai.
 
 SOLTO — a fonte também comenta SEM marcar: "Precin nas TV's!" (Promotom
 113626) logo depois de duas TVs. Para saber de que post ele fala, este
@@ -28,11 +55,17 @@ solto: lá o solto é estado de cupom ("Esgotado", "CORRE") entre mensagens
 que são só o código — pela posição, erraria o post. Reinício zera a
 memória: solto que chega antes de a fonte postar de novo não sai.
 
-UM POR POST — database_comentarios: o primeiro comentário ELEGÍVEL reserva
-a vaga (UNIQUE dest); o mesmo comentário nunca reserva duas vezes (evento
-repetido, edição, reinício: PRIMARY KEY chat, msg_id). Edição de comentário
-não é ouvida (só NewMessage). Destaque que o post já tem não repete e não
-ocupa a vaga.
+DONA DO LOTE — database_comentarios: a primeira fonte que reserva um lote
+vira dona de todos os posts dele (persistente, numa transação); ela pode
+repassar vários comentários distintos; outra fonte não repassa nada sobre
+esses posts; o mesmo comentário nunca reserva duas vezes (evento repetido,
+edição, reinício: PRIMARY KEY chat, msg_id); o mesmo texto não repete;
+lote sem post em comum é independente. Edição de comentário não é ouvida
+(só NewMessage). Destaque que o post já tem não repete e não reserva nada.
+
+ENCERRAMENTO — encerrar() (main._encerrar, antes da curadoria, do HTTP, do
+Telegram e do banco): fecha a admissão, dá DRENO_S às tarefas, cancela e
+aguarda as restantes, limpa _TAREFAS e _EM_VOO. Nenhuma tarefa órfã.
 
 Fontes: as 5 públicas onde o corpus foi medido. Fora: o Nerd (só aval da
 curadoria — nunca publica) e o Oferta Convertida (canal de teste/manual).
@@ -48,12 +81,14 @@ from typing import Optional, Sequence
 
 import config
 import globals as g
-from database import db_get_post
+from database import db_curadoria_estado, db_get_post
 from database_comentarios import (ENVIADO, FALHOU, OK_RESERVA, db_comentario_desfecho,
                                   db_comentario_reservar)
+from database_curadoria import ERRO as CURADORIA_ERRO
+from database_curadoria import LIBERANDO, REAVALIANDO, RETIDA
 from logger import log_out
 from pipeline import comentario_sinal as sinal
-from pipeline import origem, saida
+from pipeline import curadoria, origem, saida
 from pipeline.exclusao import lock_post
 from pipeline.filtros_linha import sem_convites
 from pipeline.ingestao import links_de
@@ -68,20 +103,40 @@ _RECENTES: dict = {}
 _TG = re.compile(r"^(?:https?://)?(?:t\.me|telegram\.(?:me|dog))/|^tg://", re.I)
 
 IDADE_MAX_S = 600.0          # comentário mais velho que isso (reentrega) não sai
-# Espera pela âncora: ~6 min no total (curadoria segura até 300 s). Uma
-# consulta local por degrau; o caso comum acha na primeira.
-ESPERA_ANCORA_S = (1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 128.0)
+# Espera do LOTE: a segurada mais velha que o comentário pode soltar tem
+# a janela da curadoria (300 s) mais a folga de ver o aval (120 s) — depois
+# disso ela é FORA. Margem de 60 s para a reinjeção rodar o pipeline.
+ESPERA_LOTE_S = float(config.CURADORIA_JANELA_S) + 120.0 + 60.0
+# Degraus entre as consultas (cada uma com barreira de lane); o último se
+# repete até o prazo. O caso comum resolve na primeira.
+PASSOS_S = (0.0, 1.0, 2.0, 4.0, 8.0, 15.0)
 PENDENTES_MAX = 50
+DRENO_S = 5.0                # encerramento: prazo para as tarefas terminarem
+
+PUBLICADO, FORA, PENDENTE = "publicado", "fora", "pendente"
 
 _TAREFAS: set = set()
 _EM_VOO: set = set()
+_aberto = True
+# Injetados no instalar (main): a barreira da lane da fonte. Relógio e
+# espera ficam trocáveis para os testes controlarem o tempo sem sleep longo.
+_estado: dict = {"barreira": None}
+_relogio = time.monotonic
+_dormir = asyncio.sleep
 
 
-def instalar(client, fontes) -> int:
+def instalar(client, fontes, barreira=None) -> int:
     """Handler próprio, UMA vez por processo (main._preparar_processo),
-    só sobre as fontes autorizadas. Devolve quantas."""
+    só sobre as fontes autorizadas. `barreira(chat_id)`: a barreira da lane
+    da fonte (orchestrator_fila.aguardar_lane) — sem ela o lote não sabe
+    quando o pipeline terminou os alvos (o log diz). Devolve quantas."""
+    global _aberto
     from telethon import events
     from telethon.utils import get_peer_id
+    _estado["barreira"] = barreira
+    _aberto = True
+    if barreira is None:
+        log_out.error("❌ comentários: sem a barreira da lane — o lote não espera o pipeline")
     alvos = [f for f in fontes if get_peer_id(f) in FONTES]
     if not alvos:
         log_out.warning("⚠️ comentários: nenhuma fonte autorizada resolvida")
@@ -104,6 +159,8 @@ def ao_receber(event, agora: Optional[float] = None) -> str:
     chat = event.chat_id
     if chat not in FONTES:
         return "fonte_fora"
+    if not _aberto or g._encerrando:
+        return "encerrando"
     lembrada = _lembrar(chat, m)
     rt = getattr(m, "reply_to", None)
     alvo = getattr(rt, "reply_to_msg_id", None) if rt is not None else None
@@ -132,7 +189,7 @@ def ao_receber(event, agora: Optional[float] = None) -> str:
     texto = sem_convites(d.texto)               # garantia final (nunca convite)
     if not texto:
         return "recusado:vazio"
-    return _agendar_repasse(chat, m, (int(alvo),), texto, d.familias, "marcado")
+    return _agendar_repasse(chat, m, (int(alvo),), texto, d, "marcado")
 
 
 def _titulo(texto: str) -> str:
@@ -209,10 +266,10 @@ def _solto(chat, m, agora) -> str:
         log_out.info(f"💬 [COMENTARIO_SOLTO_SEM_ALVO] {nome or chat} id={m.id} "
                      f"motivo={como} texto={texto!r}")
         return "solto_sem_alvo:" + como
-    return _agendar_repasse(chat, m, alvos, texto, d.familias, como)
+    return _agendar_repasse(chat, m, alvos, texto, d, como)
 
 
-def _agendar_repasse(chat, m, alvos, texto, familias, como) -> str:
+def _agendar_repasse(chat, m, alvos, texto, decisao, como) -> str:
     chave = (str(chat), int(m.id))
     if chave in _EM_VOO:
         return "em_voo"
@@ -220,38 +277,130 @@ def _agendar_repasse(chat, m, alvos, texto, familias, como) -> str:
         log_out.warning(f"⚠️ [COMENTARIO_CHEIO] {_NOME.get(chat, chat)} id={m.id} — "
                         f"{PENDENTES_MAX} pendentes")
         return "cheio"
+    data = getattr(m, "date", None)
+    ts_sinal = data.timestamp() if data is not None else time.time()
+    coro = _repassar(str(chat), int(m.id), tuple(alvos), texto, decisao.familias, como,
+                     ts_sinal, sinal.positivo(decisao))
+    if not _agendar(coro):
+        return "encerrando"
     _EM_VOO.add(chave)
-    _agendar(_repassar(str(chat), int(m.id), tuple(alvos), texto, familias, como))
     return "agendado"
 
 
-def _agendar(coro) -> None:
+def _agendar(coro) -> bool:
     """Task própria, contexto VAZIO (o padrão da casa: curadoria,
     origem_apagada): vive mais que o handler que a pediu e não leva execução
-    nenhuma. O término só tira a task do conjunto."""
+    nenhuma. O término só tira a task do conjunto. Admissão fechada: a
+    corrotina é fechada sem rodar."""
+    if not _aberto or g._encerrando:
+        coro.close()
+        return False
     t = asyncio.get_running_loop().create_task(coro, context=contextvars.Context())
     _TAREFAS.add(t)
     t.add_done_callback(_TAREFAS.discard)
+    return True
 
 
-def _primeira_ancora(chat: str, alvos: Sequence[int]):
-    for alvo in alvos:
-        dest = origem.consultar(chat, alvo)
-        if dest is not None:
-            return alvo, dest
-    return None, None
+async def encerrar(prazo: Optional[float] = None) -> None:
+    """Shutdown (main._encerrar, antes da curadoria, do HTTP, do Telegram e
+    do banco — também quando o drain geral não converge): fecha a admissão,
+    dá até `prazo` (DRENO_S) às tarefas — a espera do lote vê a admissão
+    fechada e desiste sem responder —, cancela e AGUARDA as restantes e
+    limpa _TAREFAS e _EM_VOO. Nenhuma tarefa órfã. O comentário que estava
+    reservado e não saiu não é reenviado (no máximo uma vez). Nunca levanta."""
+    global _aberto
+    _aberto = False
+    try:
+        loop = asyncio.get_running_loop()
+        fim = loop.time() + (DRENO_S if prazo is None else prazo)
+        pendentes: list = []
+        while True:
+            pendentes = [t for t in list(_TAREFAS) if not t.done()]
+            restante = fim - loop.time()
+            if not pendentes or restante <= 0:
+                break
+            await asyncio.wait(pendentes, timeout=restante)
+        for t in pendentes:
+            t.cancel()
+        if pendentes:
+            await asyncio.gather(*pendentes, return_exceptions=True)
+            log_out.warning(f"⚠️ [COMENTARIO_ENCERRADO] {len(pendentes)} tarefa(s) "
+                            f"cancelada(s) no encerramento — não respondem")
+    except Exception as e:                                  # noqa: BLE001
+        log_out.error(f"❌ comentários: encerrar {type(e).__name__}: {e}")
+    finally:
+        _TAREFAS.clear()
+        _EM_VOO.clear()
 
 
-async def _esperar_ancora(chat: str, alvos: Sequence[int]):
-    """(alvo, nosso post) do primeiro candidato, na ordem, que tem post
-    nosso; espera em degraus (o post pode estar saindo ou na curadoria)."""
-    alvo, dest = _primeira_ancora(chat, alvos)
-    for espera in ESPERA_ANCORA_S:
-        if dest is not None or g._encerrando:
-            break
-        await asyncio.sleep(espera)
-        alvo, dest = _primeira_ancora(chat, alvos)
-    return alvo, dest
+async def _barreira(chat) -> None:
+    b = _estado.get("barreira")
+    if b is None:
+        await asyncio.sleep(0)
+        return
+    await b(int(chat))
+
+
+def _estado_alvo(chat: str, msg_id: int):
+    """(PUBLICADO, dest) | (FORA, motivo) | (PENDENTE, motivo) do alvo —
+    SÍNCRONO, lido logo depois da barreira (nenhum pipeline da fonte em
+    voo). Falha do banco é PENDENTE: nunca vira "não publicado".
+
+    Post vivo com a EDIÇÃO da mensagem ainda na curadoria (segurada dentro
+    da janela, ou sendo solta — a fonte trocou o produto do post publicado)
+    é PENDENTE: o post ainda vai mudar; a resposta espera a edição sair ou
+    vencer (e o sinal positivo do próprio comentário a solta)."""
+    dest = origem.consultar(chat, msg_id)
+    linha = db_curadoria_estado(chat, msg_id)
+    if linha == CURADORIA_ERRO:
+        return PENDENTE, "banco_indisponivel"
+    na_curadoria = _na_curadoria(linha)
+    if dest:
+        post = db_get_post(dest)
+        if not _vivo(post):
+            return FORA, "post_fundido_ou_apagado"
+        if na_curadoria:
+            return PENDENTE, "edicao_" + na_curadoria
+        return PUBLICADO, int(dest)
+    if linha is None:
+        return FORA, "rodou_sem_virar_post"
+    if na_curadoria:
+        return PENDENTE, "curadoria_" + na_curadoria
+    estado, _ = linha
+    if estado == RETIDA:
+        return FORA, "curadoria_expirou"
+    return FORA, f"curadoria_{estado}"
+
+
+def _na_curadoria(linha) -> str:
+    """"segurada" (retida e ainda pode ser solta), "soltando" (liberando /
+    reavaliando) ou "" (sem linha, estado final, ou curadoria que não segura
+    — em SOMBRA a linha `retida` é só registro: a mensagem seguiu)."""
+    if not linha or not curadoria.ativa():
+        return ""
+    estado, ts_ref = linha
+    if estado == RETIDA:
+        return "segurada" if time.time() <= curadoria.fim_da_segurada(ts_ref) else ""
+    if estado in (LIBERANDO, REAVALIANDO):
+        return "soltando"
+    return ""
+
+
+async def _aguardar_lote(chat: str, alvos) -> Optional[dict]:
+    """Espera TODOS os alvos chegarem a estado final: {alvo: (estado, x)}.
+    None = prazo vencido (ou encerramento) com alvo PENDENTE — o desfecho
+    seguro é não responder."""
+    fim = _relogio() + ESPERA_LOTE_S
+    passos = iter(PASSOS_S)
+    while True:
+        await _barreira(chat)
+        estados = {a: _estado_alvo(chat, a) for a in alvos}      # sem await: consistente
+        if all(e != PENDENTE for e, _ in estados.values()):
+            return estados
+        if not _aberto or g._encerrando or _relogio() >= fim:
+            return None
+        espera = next(passos, PASSOS_S[-1])
+        await _dormir(max(0.0, min(espera, fim - _relogio())))
 
 
 def _vivo(post) -> bool:
@@ -259,10 +408,14 @@ def _vivo(post) -> bool:
 
 
 async def _repassar(chat: str, msg_id: int, alvos, texto: str, familias,
-                    como: str = "marcado") -> str:
+                    como: str = "marcado", ts_sinal: Optional[float] = None,
+                    positivo: bool = False) -> str:
     nome = _NOME.get(int(chat), chat)
     try:
-        return await _repassar_um(chat, msg_id, tuple(alvos), texto, familias, nome, como)
+        return await _repassar_um(chat, msg_id, tuple(alvos), texto, familias, nome, como,
+                                  time.time() if ts_sinal is None else ts_sinal, positivo)
+    except asyncio.CancelledError:
+        raise
     except Exception as e:
         log_out.error(f"❌ [COMENTARIO_FALHOU] {nome} id={msg_id}: {type(e).__name__}: {e}")
         return "erro"
@@ -271,12 +424,31 @@ async def _repassar(chat: str, msg_id: int, alvos, texto: str, familias,
 
 
 async def _repassar_um(chat: str, msg_id: int, alvos, texto: str, familias,
-                       nome, como: str) -> str:
-    alvo, dest = await _esperar_ancora(chat, alvos)
-    if dest is None:
-        log_out.info(f"💬 [COMENTARIO_SEM_DESTINO] {nome} id={msg_id} → "
-                     f"id={'/'.join(map(str, alvos))} ({como}) — o post não está no canal")
+                       nome, como: str, ts_sinal: float, positivo: bool) -> str:
+    rotulo = "/".join(map(str, alvos))
+    # 1. tudo o que a fonte mandou antes do comentário já rodou o pipeline
+    await _barreira(chat)
+    # 2. sinal positivo da própria fonte solta as seguradas DELA deste lote
+    if positivo:
+        soltas = curadoria.liberar_por_sinal(chat, alvos, msg_id, ts_sinal)
+        if soltas:
+            log_out.info(f"💬 [COMENTARIO_SOLTA_CURADORIA] {nome} id={msg_id} → "
+                         f"solta={soltas} ({como})")
+    # 3. todos os alvos em estado final
+    estados = await _aguardar_lote(chat, alvos)
+    if estados is None:
+        pend = {a: x for a, (e, x) in _estados_txt(chat, alvos).items() if e == PENDENTE}
+        log_out.info(f"💬 [COMENTARIO_LOTE_INDEFINIDO] {nome} id={msg_id} → id={rotulo} "
+                     f"({como}) pendentes={pend} — prazo vencido ou encerrando: não responde")
+        return "indefinido"
+    publicados = sorted({x for e, x in estados.values() if e == PUBLICADO})
+    if not publicados:
+        log_out.info(f"💬 [COMENTARIO_SEM_DESTINO] {nome} id={msg_id} → id={rotulo} "
+                     f"({como}) — nenhum post do lote no canal: "
+                     f"{ {a: x for a, (_, x) in estados.items()} }")
         return "sem_destino"
+    # 4. UMA resposta, ao último post publicado do lote
+    dest = publicados[-1]
     lk = await lock_post(dest)
     async with lk:
         post = db_get_post(dest)
@@ -287,9 +459,10 @@ async def _repassar_um(chat: str, msg_id: int, alvos, texto: str, familias,
             log_out.info(f"💬 [COMENTARIO_JA_NO_POST] {nome} id={msg_id} → post:{dest} "
                          f"{'/'.join(familias)}")
             return "ja_no_post"
-        r = db_comentario_reservar(chat, msg_id, dest, texto, time.time())
+        r = db_comentario_reservar(chat, msg_id, publicados, dest, texto, time.time())
         if r != OK_RESERVA:
-            log_out.info(f"💬 [COMENTARIO_{r.upper()}] {nome} id={msg_id} → post:{dest}")
+            log_out.info(f"💬 [COMENTARIO_{r.upper()}] {nome} id={msg_id} → "
+                         f"lote={publicados} post:{dest}")
             return r
         try:
             resp = await saida.responder(dest, texto)
@@ -305,6 +478,13 @@ async def _repassar_um(chat: str, msg_id: int, alvos, texto: str, familias,
                           f"sem prova do envio")
             return "falhou"
         db_comentario_desfecho(chat, msg_id, ENVIADO, int(rid), time.time())
-        log_out.info(f"💬 [COMENTARIO_OK] {nome} id={msg_id} → id={alvo} post:{dest} "
-                     f"({como}) resposta={rid} texto={texto!r}")
+        log_out.info(f"💬 [COMENTARIO_OK] {nome} id={msg_id} → lote={publicados} "
+                     f"post:{dest} ({como}) resposta={rid} texto={texto!r}")
         return "enviado"
+
+
+def _estados_txt(chat: str, alvos) -> dict:
+    try:
+        return {a: _estado_alvo(chat, a) for a in alvos}
+    except Exception:                                       # noqa: BLE001
+        return {}

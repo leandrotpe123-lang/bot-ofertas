@@ -61,6 +61,7 @@ from globals import _init_globals
 from logger import log_sys, log_hc
 
 from pipeline.orchestrator import processar, _iniciar_orchestrator
+from pipeline.orchestrator_fila import aguardar_lane
 from pipeline.identidade import precarregar_usernames
 from pipeline import comentarios
 from pipeline import completude
@@ -262,6 +263,13 @@ async def _encerrar() -> None:
         log_sys.warning(
             f"⏳ deadline vencido | vivas={len(g._buf)} — teardown abortado; "
             f"terminacao externa decide")
+        # [Comentários] Mesmo sem teardown: fecha a admissão e cancela, com
+        # espera, as tarefas de repasse — nada destrutivo (não fecha HTTP,
+        # Telegram nem banco) e nenhuma tarefa de comentário fica órfã.
+        try:
+            await comentarios.encerrar()
+        except Exception as e:
+            log_sys.error(f"❌ encerrar comentarios: {e}")
         return
 
     log_sys.info("🧹 drain concluido")
@@ -296,6 +304,14 @@ async def _encerrar() -> None:
         await post_apagado.encerrar()
     except Exception as e:
         log_sys.error(f"❌ encerrar frente M: {e}")
+
+    # [Comentários] repasses em curso — ANTES da curadoria (o sinal da fonte
+    # solta seguradas por ela), do HTTP, do Telegram e do banco: admissão
+    # fechada, prazo curto, cancelamento aguardado.
+    try:
+        await comentarios.encerrar()
+    except Exception as e:
+        log_sys.error(f"❌ encerrar comentarios: {e}")
 
     # [Curadoria] varredura do canal de aval e liberações em curso — antes
     # do canal de cupons, do HTTP, do Telegram e do banco.
@@ -487,9 +503,11 @@ async def _preparar_processo() -> bool:
     # [Comentários] A resposta da fonte ao próprio post que é SINAL OBJETIVO
     # ("Precinho", "Esgotado") vira resposta ao nosso post. Handler próprio,
     # depois dos da casa: só decide e agenda — nunca espera, nunca entra no
-    # pipeline da oferta.
+    # pipeline da oferta. A barreira da lane da fonte diz quando o pipeline
+    # terminou os alvos do lote; o sinal positivo solta a curadoria pelo
+    # mesmo ponto de entrada (curadoria.liberar_por_sinal → processar).
     try:
-        comentarios.instalar(client, fontes)
+        comentarios.instalar(client, fontes, barreira=aguardar_lane)
     except Exception as e:
         log_sys.error(f"❌ comentarios: {e}")
 

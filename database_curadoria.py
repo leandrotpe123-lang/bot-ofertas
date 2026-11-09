@@ -1,8 +1,8 @@
 """
 Camada 7 — Banco: estado da CURADORIA (pipeline.curadoria).
 
-Responsabilidade ÚNICA: as tabelas `curadoria_aval`, `curadoria_retida` e
-`curadoria_chave`.
+Responsabilidade ÚNICA: as tabelas `curadoria_aval`, `curadoria_retida`,
+`curadoria_chave` e `curadoria_sinal`.
 
   curadoria_aval    um canal avalista (Fada Promoções, Nerd Ofertas) pôs o
                     produto `chave` na mensagem dele no instante `ts` (data
@@ -45,6 +45,14 @@ Responsabilidade ÚNICA: as tabelas `curadoria_aval`, `curadoria_retida` e
                     janela); a que SAIU e depois VOLTA é uma entrada nova,
                     com a data da edição que a reintroduziu — o aval da
                     ocorrência antiga não vale para ela.
+
+  curadoria_sinal   a PRÓPRIA fonte comentou com sinal positivo
+                    (pipeline.comentario_sinal) sobre a mensagem segurada
+                    (chat, msg_id) dela — o comentário `sinal_id`, de data
+                    `ts_sinal` (Telegram) —, e foi isso que a soltou. Um por
+                    mensagem: é auditoria e idempotência. NÃO é aval: não
+                    entra em curadoria_aval, não tem chave de produto e não
+                    solta mensagem de outro chat (decisão do Léo, 09/11/2026).
 
 A REGRA, em uma frase: a versão atual passa se ALGUMA chave atual tem aval
 (mesma chave = mesma loja + mesmo id) com data a até `janela` da entrada
@@ -426,3 +434,69 @@ def db_curadoria_retomar(desde: float, agora: float,
     except Exception as e:
         log_db.error(f"❌ db_curadoria_retomar: {type(e).__name__}: {e}")
         return []
+
+
+def db_curadoria_liberar_por_sinal(chat: str, msg_ids: Sequence[int], sinal_id: int,
+                                   ts_sinal: float, janela: float, agora: float
+                                   ) -> Optional[List[Tuple[str, int, str, str]]]:
+    """SINAL DA PRÓPRIA FONTE, numa transação: das mensagens `msg_ids` DO
+    MESMO `chat` (as que o comentário identificou — o post respondido, ou o
+    lote do comentário solto), passam a `liberando` só as que ainda estão
+    `retida` e cuja referência da versão atual (`ts_ref`, data do Telegram)
+    está a até `janela` (300 s) da data do comentário (`ts_sinal`, Telegram).
+    O lote de 10 min do comentário solto NÃO alarga isto: cada mensagem é
+    conferida contra a janela da curadoria.
+
+    Idempotente: a que já saiu de `retida` (liberando, liberada, expirada,
+    ausente…) não muda e não volta; o sinal fica em curadoria_sinal (um por
+    mensagem — o primeiro). Nada em curadoria_aval, nada de chave: não solta
+    outro chat nem o mesmo produto em outra mensagem. Devolve
+    [(chat, msg_id, categoria, tipo)] das soltas (a reinjeção é do chamador);
+    None = banco indisponível (nada foi solto)."""
+    ids = sorted({int(m) for m in msg_ids or () if m})
+    if not ids:
+        return []
+    try:
+        with _db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                soltas: List[Tuple[str, int, str, str]] = []
+                for mid in ids:
+                    row = db.execute(
+                        "SELECT estado, ts_ref, categoria, tipo FROM curadoria_retida"
+                        " WHERE chat=? AND msg_id=?", (str(chat), mid)).fetchone()
+                    if row is None or row[0] != RETIDA:
+                        continue
+                    if abs(float(ts_sinal) - float(row[1])) > float(janela):
+                        continue
+                    cur = db.execute("UPDATE curadoria_retida SET estado=?, ts_estado=?"
+                                     " WHERE chat=? AND msg_id=? AND estado=?",
+                                     (LIBERANDO, agora, str(chat), mid, RETIDA))
+                    if cur.rowcount != 1:
+                        continue
+                    db.execute("INSERT OR IGNORE INTO curadoria_sinal(chat,msg_id,sinal_id,"
+                               "ts_sinal,ts) VALUES(?,?,?,?,?)",
+                               (str(chat), mid, int(sinal_id), float(ts_sinal), agora))
+                    soltas.append((str(chat), mid, row[2], row[3]))
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+        return soltas
+    except Exception as e:
+        log_db.error(f"❌ db_curadoria_liberar_por_sinal: {type(e).__name__}: {e}")
+        return None
+
+
+def db_curadoria_estado(chat: str, msg_id: int):
+    """(estado, ts_ref) da linha da mensagem, None se ela nunca foi segurada,
+    ou ERRO (texto) se o banco falhou — quem chama trata ERRO como
+    INDEFINIDO, nunca como "não segurada"."""
+    try:
+        with _db() as db:
+            row = db.execute("SELECT estado, ts_ref FROM curadoria_retida"
+                             " WHERE chat=? AND msg_id=?", (str(chat), int(msg_id))).fetchone()
+        return (row[0], float(row[1])) if row is not None else None
+    except Exception as e:
+        log_db.error(f"❌ db_curadoria_estado: {type(e).__name__}: {e}")
+        return ERRO

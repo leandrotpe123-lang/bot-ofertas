@@ -19,7 +19,8 @@ from __future__ import annotations
 from database_conexao import _db, _fechar_db, _init_db
 from database_completude import db_completude_carregar, db_completude_gravar
 from database_curadoria import (db_curadoria_avaliar, db_curadoria_desfecho,
-                                db_curadoria_em_liberacao, db_curadoria_expirar,
+                                db_curadoria_em_liberacao, db_curadoria_estado,
+                                db_curadoria_expirar, db_curadoria_liberar_por_sinal,
                                 db_curadoria_reavaliar, db_curadoria_registrar_aval,
                                 db_curadoria_retomar, db_curadoria_seguiu)
 from database_espelho import (db_espelho_del, db_espelho_get,

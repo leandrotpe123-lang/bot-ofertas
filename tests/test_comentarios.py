@@ -55,8 +55,8 @@ produto e tem hora que não"):
   22  vocabulário único: toda frase de destaque da curadoria é sinal aqui
   23  pureza da política (sem Telegram, banco, log)
   24  casos reais do corpus (set → nov/2026), um a um, com o alvo esperado
-  25  dona do post (primeiro grupo que comenta), mesma fonte comenta de novo,
-      outro grupo não, mesmo texto não repete, limite de 3 por post
+  25  dona do post (primeiro grupo que comenta), mesma fonte comenta de novo
+      várias vezes, outro grupo não, mesmo texto não repete, teto de 5
 
     python3 tests/test_comentarios.py
 """
@@ -144,12 +144,38 @@ class Espiao:
 DESFECHOS: list = []        # o que cada tarefa de repasse devolveu, em ordem
 
 
-def rodar_eventos(eventos, espiao, espera=(0.01, 0.01)):
+class Rapido:
+    """O tempo do lote em escala de teste (sem sleep longo): prazo e degraus
+    curtos, o envio trocado pelo espião. Restaura tudo na saída."""
+    def __init__(self, espiao, prazo=0.3, passos=(0.0, 0.01)):
+        self.novo = (espiao, prazo, passos)
+
+    def __enter__(self):
+        self.velho = (saida.responder, comentarios.ESPERA_LOTE_S, comentarios.PASSOS_S)
+        saida.responder, comentarios.ESPERA_LOTE_S, comentarios.PASSOS_S = self.novo
+        comentarios._aberto = True
+        exclusao._POST_LOCKS.clear()
+        exclusao._POST_LOCKS_TS.clear()
+        return self
+
+    def __exit__(self, *exc):
+        saida.responder, comentarios.ESPERA_LOTE_S, comentarios.PASSOS_S = self.velho
+        return False
+
+
+def retida_pendente(chat: int, msg_id: int, estado: str = "retida", idade_s: float = 5.0):
+    """A mensagem está SEGURADA na curadoria (linha real de curadoria_retida)."""
+    t = time.time() - idade_s
+    with _db() as db:
+        db.execute("INSERT OR REPLACE INTO curadoria_retida(chat,msg_id,tipo,categoria,ts,ts_ref,"
+                   "estado,ts_estado) VALUES(?,?,?,?,?,?,?,?)",
+                   (str(chat), msg_id, "nova", "monitor_gamer", t, t, estado, time.time()))
+
+
+def rodar_eventos(eventos, espiao, prazo=0.3):
     """Entrega os eventos ao handler (na ordem) e espera o segundo plano."""
-    real_resp, real_esp = saida.responder, comentarios.ESPERA_ANCORA_S
-    saida.responder, comentarios.ESPERA_ANCORA_S = espiao, espera
-    exclusao._POST_LOCKS.clear()
-    exclusao._POST_LOCKS_TS.clear()
+    rapido = Rapido(espiao, prazo=prazo)
+    rapido.__enter__()
 
     async def corpo():
         res = []
@@ -165,7 +191,7 @@ def rodar_eventos(eventos, espiao, espera=(0.01, 0.01)):
     try:
         return asyncio.run(corpo())
     finally:
-        saida.responder, comentarios.ESPERA_ANCORA_S = real_resp, real_esp
+        rapido.__exit__()
 
 
 def aceito(texto, canal="promotom", alvo=1):
@@ -244,11 +270,24 @@ def test_02_recusados(r):
         "Adicionei +1 cupom": "primeira_pessoa", "Comprei 10, bom preço": "primeira_pessoa",
         "Eita carai, precinho": "palavrao", "Esse parece que n ativou": "sinal_negado",
         "Precinho " + "x" * 160: "longo", "": "vazio",
+        # negação de QUALQUER sinal do vocabulário (Léo, 09/11: "negado não
+        # libera nada") — nem repasse, nem soltura da curadoria
+        "Não tá barato": "sinal_negado", "Não é precinho": "sinal_negado",
+        "n ta barato": "sinal_negado", "Nem tá absurdo": "sinal_negado",
+        "Não vai esgotar tão cedo": "sinal_negado", "Não tá bom preço": "sinal_negado",
+        "Ainda não voltou": "sinal_negado", "Não esgotou": "sinal_negado",
     }
     falhas = {t[:40]: sinal.avaliar(t, "promotom", 1).motivo for t, m in casos.items()
               if sinal.avaliar(t, "promotom", 1).aceito
               or sinal.avaliar(t, "promotom", 1).motivo != m}
     r.check(falhas == {}, "02.recusas_com_motivo", str(falhas))
+    # o negador perto de OUTRA coisa não derruba o sinal (casos reais)
+    for t in ("Esse não vai durar nada", "Não vai durar", "Bom preço pra quem n pegou ontem",
+              "Aproveita que não é sempre que aplica",
+              "Voltouuuu! Aproveita quem ainda não resgatou 🔥"):
+        d = sinal.avaliar(t, "promotom", 1)
+        r.check(d.aceito and sinal.positivo(d), "02.negador_longe_do_sinal_" + t[:20],
+                d.motivo)
 
 
 def test_03_link_do_proprio_post_sai(r):
@@ -331,7 +370,7 @@ def test_07_concorrentes_caso_real_34670(r):
     ], esp)
     r.check(esp.enviados == [(dest, "Precinho")], "07.primeiro_elegivel_ganha",
             str(esp.enviados))
-    r.check(DESFECHOS == ["enviado", "vaga_ocupada"], "07.segundo_vaga_ocupada",
+    r.check(DESFECHOS == ["enviado", "lote_de_outra_fonte"], "07.segundo_lote_de_outra_fonte",
             str(DESFECHOS))
 
 
@@ -340,9 +379,7 @@ def test_08_evento_duplicado(r):
     ancora(SAMUEL, 901, dest)
     esp = Espiao()
     ev = evento(SAMUEL, 901, "CORREEE")
-    real_resp, real_esp = saida.responder, comentarios.ESPERA_ANCORA_S
-    saida.responder, comentarios.ESPERA_ANCORA_S = esp, (0.01,)
-    exclusao._POST_LOCKS.clear()
+    rapido = Rapido(esp).__enter__()
 
     async def em_voo():
         _init_globals()               # primitivas asyncio no loop do teste
@@ -355,7 +392,7 @@ def test_08_evento_duplicado(r):
     try:
         a, b, c = asyncio.run(em_voo())
     finally:
-        saida.responder, comentarios.ESPERA_ANCORA_S = real_resp, real_esp
+        rapido.__exit__()
     r.check((a, b) == ("agendado", "em_voo") and c == "agendado", "08.desfechos", f"{a} {b} {c}")
     r.check(esp.enviados == [(dest, "CORREEE")], "08.um_envio", str(esp.enviados))
 
@@ -373,7 +410,7 @@ def test_09_reinicio(r):
     dest2 = post(novo_dest())
     ancora(FADA, 1003, dest2)
     from database_comentarios import db_comentario_reservar
-    r.check(db_comentario_reservar(str(FADA), 1004, dest2, "Precinho", time.time())
+    r.check(db_comentario_reservar(str(FADA), 1004, [dest2], dest2, "Precinho", time.time())
             == "reservado", "09.caiu_entre_reserva_e_envio")
     esp2 = Espiao()
     rodar_eventos([evento(FADA, 1003, "Precinho", mid=1004)], esp2)
@@ -381,27 +418,38 @@ def test_09_reinicio(r):
 
 
 def test_10_sem_destino_e_ancora_tardia(r):
+    # sem post e sem nada pendente na curadoria: o alvo rodou sem virar post
+    # (loja que não converte, duplicata descartada) — desfecho imediato
     esp = Espiao()
+    DESFECHOS.clear()
     res = rodar_eventos([evento(FUMOTOM, 1101, "Esgotado")], esp)
-    r.check(res == ["agendado"] and esp.enviados == [], "10.sem_destino_nao_sai", str(esp.enviados))
+    r.check(res == ["agendado"] and esp.enviados == [] and DESFECHOS == ["sem_destino"],
+            "10.sem_destino_nao_sai", f"{DESFECHOS} {esp.enviados}")
+    # o alvo está SEGURADO na curadoria: espera; a curadoria solta e o post
+    # sai durante a espera → responde
     dest = post(novo_dest())
+    retida_pendente(FUMOTOM, 1102)
     esp2 = Espiao()
     ev = evento(FUMOTOM, 1102, "Esgotado")
 
     async def tardia():
         _init_globals()               # primitivas asyncio no loop do teste
-        real_resp, real_esp = saida.responder, comentarios.ESPERA_ANCORA_S
-        saida.responder, comentarios.ESPERA_ANCORA_S = esp2, (0.02, 0.02, 0.05, 0.05)
-        exclusao._POST_LOCKS.clear()
-        try:
+        with Rapido(esp2, prazo=1.0, passos=(0.0, 0.02)):
             comentarios.ao_receber(ev)
-            await asyncio.sleep(0.03)
+            await asyncio.sleep(0.05)
+            r.check(not esp2.enviados, "10.nao_responde_com_alvo_pendente", str(esp2.enviados))
             ancora(FUMOTOM, 1102, dest)               # a curadoria soltou o post
+            retida_pendente(FUMOTOM, 1102, estado="liberada")
             await asyncio.gather(*list(comentarios._TAREFAS))
-        finally:
-            saida.responder, comentarios.ESPERA_ANCORA_S = real_resp, real_esp
     asyncio.run(tardia())
     r.check(esp2.enviados == [(dest, "Esgotado")], "10.ancora_tardia_envia", str(esp2.enviados))
+    # segurado e o prazo do lote venceu: desfecho seguro, nenhuma resposta
+    retida_pendente(FUMOTOM, 1103)
+    esp3 = Espiao()
+    DESFECHOS.clear()
+    rodar_eventos([evento(FUMOTOM, 1103, "Esgotado")], esp3, prazo=0.05)
+    r.check(esp3.enviados == [] and DESFECHOS == ["indefinido"], "10.prazo_vencido_nao_responde",
+            f"{DESFECHOS} {esp3.enviados}")
 
 
 def test_11_post_fundido_ou_apagado(r):
@@ -471,7 +519,8 @@ def limpar_memoria():
 def test_15_solto_lote_caso_real_tvs(r):
     limpar_memoria()
     hisense, philco, coment = 113624 + 10**6, 113625 + 10**6, 113626 + 10**6
-    d_philco, d_hisense = post(novo_dest()), post(novo_dest())
+    d_hisense = post(novo_dest())        # publicada primeiro (04:21)
+    d_philco = post(novo_dest())         # publicada depois (04:23): o ÚLTIMO post do lote
     ancora(PROMOTOM, philco, d_philco)
     ancora(PROMOTOM, hisense, d_hisense)
     esp = Espiao()
@@ -691,9 +740,10 @@ def test_24_casos_reais_do_corpus(r):
 
 def test_25_dona_do_post_mesmo_texto_e_limite(r):
     """Decisão do Léo, 09/11/2026: o primeiro grupo que comenta é o dono das
-    respostas do post; ele pode comentar de novo (Fada dos Cupons:
-    "Liberado!" e depois "Esgotado"); outro grupo não; o mesmo texto não
-    repete; no máximo 3 por post."""
+    respostas do post; ele pode comentar de novo, VÁRIAS vezes, com textos
+    distintos (Fada dos Cupons: "Liberado!" e depois "Esgotado"); outro grupo
+    não; o mesmo texto não repete; teto de segurança de MAX_POR_POST (5)."""
+    from database_comentarios import MAX_POR_POST, db_comentario_dono
     dest = post(novo_dest(), "🚨 CUPOM SHOPEE 🚨\n\n🎟 R$20 OFF\nlink")
     alvo = novo_msg()
     ancora(FADA_CUPONS, alvo, dest)
@@ -701,18 +751,23 @@ def test_25_dona_do_post_mesmo_texto_e_limite(r):
     esp = Espiao()
     DESFECHOS.clear()
     rodar_eventos([
-        evento(FADA_CUPONS, alvo, "Liberado!"),             # dona do post
+        evento(FADA_CUPONS, alvo, "Liberado!"),             # dona do post (1)
         evento(PROMOTOM, alvo, "Precinho"),                 # outro grupo → não
-        evento(FADA_CUPONS, alvo, "❌ Esgotado"),            # mesma fonte → sai
+        evento(FADA_CUPONS, alvo, "❌ Esgotado"),            # mesma fonte → sai (2)
         evento(FADA_CUPONS, alvo, "Esgotado ❌"),            # mesmo texto → não
-        evento(FADA_CUPONS, alvo, "Voltou!"),               # 3ª → sai
-        evento(FADA_CUPONS, alvo, "Vai esgotar rápido!"),   # 4ª → limite
+        evento(FADA_CUPONS, alvo, "Voltou!"),               # (3)
+        evento(FADA_CUPONS, alvo, "Vai esgotar rápido!"),   # (4)
+        evento(FADA_CUPONS, alvo, "BUG"),                   # (5)
+        evento(FADA_CUPONS, alvo, "Ainda tem!"),            # 6ª → teto
     ], esp)
-    r.check([t for _, t in esp.enviados] == ["Liberado!", "❌ Esgotado", "Voltou!"],
+    r.check(MAX_POR_POST == 5 and [t for _, t in esp.enviados] ==
+            ["Liberado!", "❌ Esgotado", "Voltou!", "Vai esgotar rápido!", "BUG"],
             "25.enviados", str(esp.enviados))
-    r.check(DESFECHOS == ["enviado", "vaga_ocupada", "enviado", "mesmo_texto", "enviado",
-                          "limite"], "25.desfechos", str(DESFECHOS))
-
+    r.check(DESFECHOS == ["enviado", "lote_de_outra_fonte", "enviado", "mesmo_texto",
+                          "enviado", "enviado", "enviado", "limite"], "25.desfechos",
+            str(DESFECHOS))
+    r.check(db_comentario_dono(dest) == str(FADA_CUPONS), "25.dona_persistida",
+            str(db_comentario_dono(dest)))
 
 if __name__ == "__main__":
     sys.exit(rodar(globals(), "COMENTÁRIOS · repasse seletivo · caso real 34670"))
