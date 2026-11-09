@@ -16,6 +16,17 @@ post dele que caiu como DUP_SILENCIOSO no nosso post 34670 acha o 34670.
 Sem âncora, espera em segundo plano (o post pode estar saindo, ou segurado
 pela curadoria — até 300 s) e desiste: comentário sem destino não sai.
 
+SOLTO — a fonte também comenta SEM marcar: "Precin nas TV's!" (Promotom
+113626) logo depois de duas TVs. Para saber de que post ele fala, este
+módulo lembra, em memória, as últimas mensagens de cada fonte (id, hora,
+título, se é oferta — `_RECENTES`, limitado) e pergunta a
+comentario_sinal.alvo_solto (regra fixa: o lote que o comentário nomeia,
+ou a oferta imediatamente anterior). Daí em diante é o mesmo caminho do
+marcado: âncora, lock do post, uma resposta. Fada dos Cupons fica FORA do
+solto: lá o solto é estado de cupom ("Esgotado", "CORRE") entre mensagens
+que são só o código — pela posição, erraria o post. Reinício zera a
+memória: solto que chega antes de a fonte postar de novo não sai.
+
 UM POR POST — database_comentarios: o primeiro comentário ELEGÍVEL reserva
 a vaga (UNIQUE dest); o mesmo comentário nunca reserva duas vezes (evento
 repetido, edição, reinício: PRIMARY KEY chat, msg_id). Edição de comentário
@@ -28,9 +39,11 @@ curadoria — nunca publica) e o Oferta Convertida (canal de teste/manual).
 from __future__ import annotations
 
 import asyncio
+import collections
 import contextvars
+import re
 import time
-from typing import Optional
+from typing import Optional, Sequence
 
 import config
 import globals as g
@@ -42,10 +55,16 @@ from pipeline import comentario_sinal as sinal
 from pipeline import origem, saida
 from pipeline.exclusao import lock_post
 from pipeline.filtros_linha import sem_convites
+from pipeline.ingestao import links_de
 
 FONTES = frozenset(config.GRUPO_ID[n] for n in (
     "promotom", "fumotom", "SamuelF3lipePromo", "fadapromos", "fadadoscupons"))
 _NOME = {cid: nome.lower() for nome, cid in config.GRUPO_ID.items()}
+# Solto: as fontes de produto. Fada dos Cupons fora (ver o topo).
+FONTES_SOLTO = FONTES - {config.GRUPO_ID["fadadoscupons"]}
+RECENTES_MAX = 60          # por fonte; a janela do lote é 10 min
+_RECENTES: dict = {}
+_TG = re.compile(r"^(?:https?://)?(?:t\.me|telegram\.(?:me|dog))/|^tg://", re.I)
 
 IDADE_MAX_S = 600.0          # comentário mais velho que isso (reentrega) não sai
 # Espera pela âncora: ~6 min no total (curadoria segura até 300 s). Uma
@@ -81,13 +100,16 @@ def instalar(client, fontes) -> int:
 def ao_receber(event, agora: Optional[float] = None) -> str:
     """SÍNCRONO e barato: decide e agenda. Devolve o desfecho imediato."""
     m = event.message
-    rt = getattr(m, "reply_to", None)
-    alvo = getattr(rt, "reply_to_msg_id", None) if rt is not None else None
-    if not alvo:
-        return "nao_e_resposta"                 # 99% das mensagens saem aqui
     chat = event.chat_id
     if chat not in FONTES:
         return "fonte_fora"
+    lembrada = _lembrar(chat, m)
+    rt = getattr(m, "reply_to", None)
+    alvo = getattr(rt, "reply_to_msg_id", None) if rt is not None else None
+    if not alvo:
+        if lembrada is None or lembrada.oferta:
+            return "nao_e_resposta"              # 99% (as ofertas) saem aqui
+        return _solto(chat, m, agora)
     peer = getattr(rt, "reply_to_peer_id", None)
     if peer is not None:
         from telethon.utils import get_peer_id
@@ -109,6 +131,71 @@ def ao_receber(event, agora: Optional[float] = None) -> str:
     texto = sem_convites(d.texto)               # garantia final (nunca convite)
     if not texto:
         return "recusado:vazio"
+    return _agendar_repasse(chat, m, (int(alvo),), texto, d.familias, "marcado")
+
+
+def _titulo(texto: str) -> str:
+    for linha in (texto or "").splitlines():
+        if re.search(r"[^\W\d_]", linha):
+            return linha.strip()[:120]
+    return ""
+
+
+def _lembrar(chat, m):
+    """Guarda a mensagem na memória curta da fonte (para o solto) e a
+    devolve. Barato: o mesmo texto e as mesmas URLs que a ingestão lê."""
+    try:
+        texto = getattr(m, "text", None) or getattr(m, "message", "") or ""   # = texto_de
+        data = getattr(m, "date", None)
+        ts = data.timestamp() if data is not None else time.time()
+        oferta = any(not _TG.search(u) for u in links_de(texto))
+        r = sinal.Recente(int(m.id), ts, _titulo(texto), oferta)
+        fila = _RECENTES.get(chat)
+        if fila is None:
+            fila = _RECENTES[chat] = collections.deque(maxlen=RECENTES_MAX)
+        fila.append(r)
+        return r
+    except Exception as e:                       # memória é ajuda, nunca derruba
+        log_out.debug(f"comentário: memória da fonte falhou {type(e).__name__}: {e}")
+        return None
+
+
+def _solto(chat, m, agora) -> str:
+    """Comentário SEM marcar: só nas fontes de produto, só sinal objetivo,
+    só com alvo pela regra fixa (comentario_sinal.alvo_solto)."""
+    texto_cru = getattr(m, "message", "") or ""
+    if not texto_cru.strip():
+        return "nao_e_resposta"
+    if chat not in FONTES_SOLTO:
+        return "solto_fora"
+    if not getattr(m, "post", False):
+        return "nao_e_post_do_canal"
+    if g._encerrando:
+        return "encerrando"
+    agora = time.time() if agora is None else agora
+    data = getattr(m, "date", None)
+    if data is None or agora - data.timestamp() > IDADE_MAX_S:
+        return "velho"
+    nome = _NOME.get(chat, "")
+    d = sinal.avaliar(texto_cru, nome, 0)
+    if not d.aceito:
+        if d.motivo != "sem_sinal_objetivo":
+            log_out.info(f"💬 [COMENTARIO_RECUSADO] {nome or chat} id={m.id} solto "
+                         f"motivo={d.motivo}")
+        return "recusado:" + d.motivo
+    texto = sem_convites(d.texto)
+    if not texto:
+        return "recusado:vazio"
+    alvos, como = sinal.alvo_solto(texto, int(m.id), data.timestamp(),
+                                   list(_RECENTES.get(chat, ())))
+    if not alvos:
+        log_out.info(f"💬 [COMENTARIO_SOLTO_SEM_ALVO] {nome or chat} id={m.id} "
+                     f"motivo={como} texto={texto!r}")
+        return "solto_sem_alvo:" + como
+    return _agendar_repasse(chat, m, alvos, texto, d.familias, como)
+
+
+def _agendar_repasse(chat, m, alvos, texto, familias, como) -> str:
     chave = (str(chat), int(m.id))
     if chave in _EM_VOO:
         return "em_voo"
@@ -117,7 +204,7 @@ def ao_receber(event, agora: Optional[float] = None) -> str:
                         f"{PENDENTES_MAX} pendentes")
         return "cheio"
     _EM_VOO.add(chave)
-    _agendar(_repassar(str(chat), int(m.id), int(alvo), texto, d.familias))
+    _agendar(_repassar(str(chat), int(m.id), tuple(alvos), texto, familias, como))
     return "agendado"
 
 
@@ -130,24 +217,35 @@ def _agendar(coro) -> None:
     t.add_done_callback(_TAREFAS.discard)
 
 
-async def _esperar_ancora(chat: str, alvo: int) -> Optional[int]:
-    dest = origem.consultar(chat, alvo)
+def _primeira_ancora(chat: str, alvos: Sequence[int]):
+    for alvo in alvos:
+        dest = origem.consultar(chat, alvo)
+        if dest is not None:
+            return alvo, dest
+    return None, None
+
+
+async def _esperar_ancora(chat: str, alvos: Sequence[int]):
+    """(alvo, nosso post) do primeiro candidato, na ordem, que tem post
+    nosso; espera em degraus (o post pode estar saindo ou na curadoria)."""
+    alvo, dest = _primeira_ancora(chat, alvos)
     for espera in ESPERA_ANCORA_S:
         if dest is not None or g._encerrando:
             break
         await asyncio.sleep(espera)
-        dest = origem.consultar(chat, alvo)
-    return dest
+        alvo, dest = _primeira_ancora(chat, alvos)
+    return alvo, dest
 
 
 def _vivo(post) -> bool:
     return bool(post) and not post.get("fused_into") and not post.get("delete_status")
 
 
-async def _repassar(chat: str, msg_id: int, alvo: int, texto: str, familias) -> str:
+async def _repassar(chat: str, msg_id: int, alvos, texto: str, familias,
+                    como: str = "marcado") -> str:
     nome = _NOME.get(int(chat), chat)
     try:
-        return await _repassar_um(chat, msg_id, alvo, texto, familias, nome)
+        return await _repassar_um(chat, msg_id, tuple(alvos), texto, familias, nome, como)
     except Exception as e:
         log_out.error(f"❌ [COMENTARIO_FALHOU] {nome} id={msg_id}: {type(e).__name__}: {e}")
         return "erro"
@@ -155,12 +253,12 @@ async def _repassar(chat: str, msg_id: int, alvo: int, texto: str, familias) -> 
         _EM_VOO.discard((chat, msg_id))
 
 
-async def _repassar_um(chat: str, msg_id: int, alvo: int, texto: str, familias,
-                       nome) -> str:
-    dest = await _esperar_ancora(chat, alvo)
+async def _repassar_um(chat: str, msg_id: int, alvos, texto: str, familias,
+                       nome, como: str) -> str:
+    alvo, dest = await _esperar_ancora(chat, alvos)
     if dest is None:
-        log_out.info(f"💬 [COMENTARIO_SEM_DESTINO] {nome} id={msg_id} → id={alvo} — "
-                     f"o post respondido não está no canal")
+        log_out.info(f"💬 [COMENTARIO_SEM_DESTINO] {nome} id={msg_id} → "
+                     f"id={'/'.join(map(str, alvos))} ({como}) — o post não está no canal")
         return "sem_destino"
     lk = await lock_post(dest)
     async with lk:
@@ -190,6 +288,6 @@ async def _repassar_um(chat: str, msg_id: int, alvo: int, texto: str, familias,
                           f"sem prova do envio")
             return "falhou"
         db_comentario_desfecho(chat, msg_id, ENVIADO, int(rid), time.time())
-        log_out.info(f"💬 [COMENTARIO_OK] {nome} id={msg_id} → post:{dest} "
-                     f"resposta={rid} texto={texto!r}")
+        log_out.info(f"💬 [COMENTARIO_OK] {nome} id={msg_id} → id={alvo} post:{dest} "
+                     f"({como}) resposta={rid} texto={texto!r}")
         return "enviado"
