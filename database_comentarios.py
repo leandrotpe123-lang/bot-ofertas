@@ -12,16 +12,27 @@ Responsabilidade ÚNICA: a tabela `comentario_repasse`.
                                    nossa mensagem no canal (a prova)
                         falhou     o envio falhou; a vaga continua dele
 
-IDEMPOTÊNCIA — as duas garantias moram no esquema, não em memória:
+IDEMPOTÊNCIA E DUPLICIDADE — numa transação, contra o banco (não memória):
   PRIMARY KEY(chat, msg_id)  o mesmo comentário nunca reserva duas vezes
                              (evento repetido, edição, reentrega, reinício);
-  UNIQUE(dest)               um post tem UMA resposta: o primeiro comentário
-                             ELEGÍVEL que reserva ganha. Comentário recusado
-                             pela política nunca chega aqui — não ocupa vaga.
-No máximo uma vez: `reservado` e `falhou` seguram a vaga (um reinício no
-meio do envio não reenvia — a resposta duplicada é pior que a perdida).
+  DONA DO POST               o primeiro grupo que comenta é o dono das
+                             respostas do post: comentário de OUTRO grupo
+                             no mesmo post não sai (VAGA_OCUPADA); a mesma
+                             fonte pode comentar de novo — Fada dos Cupons:
+                             "Liberado!" e depois "Esgotado" (decisão do
+                             Léo, 09/11/2026);
+  MESMO TEXTO                o mesmo texto (sem acento, maiúscula, emoji
+                             ou pontuação) não sai duas vezes no post;
+  MAX_POR_POST               no máximo 3 respostas por post (no corpus, a
+                             mesma fonte comentou no máximo 2 vezes o
+                             mesmo post).
+Comentário recusado pela política nunca chega aqui — não ocupa vaga.
+No máximo uma vez: `reservado` e `falhou` contam (um reinício no meio do
+envio não reenvia — a resposta duplicada é pior que a perdida).
 """
 from __future__ import annotations
+
+import unicodedata
 
 from database_conexao import _db
 from logger import log_db
@@ -29,13 +40,23 @@ from logger import log_db
 RESERVADO, ENVIADO, FALHOU = "reservado", "enviado", "falhou"
 # Respostas de db_comentario_reservar
 OK_RESERVA, REPETIDO, VAGA_OCUPADA, ERRO = "reservado", "repetido", "vaga_ocupada", "erro"
+MESMO_TEXTO, LIMITE = "mesmo_texto", "limite"
+MAX_POR_POST = 3
+
+
+def _chave_texto(texto: str) -> str:
+    """O texto sem acento, maiúscula, emoji ou pontuação ("❌ Esgotado!" ==
+    "Esgotado ❌")."""
+    t = unicodedata.normalize("NFD", (texto or "").lower())
+    return "".join(c for c in t if c.isalnum() and unicodedata.category(c) != "Mn")
 
 
 def db_comentario_reservar(chat: str, msg_id: int, dest: int, texto: str,
                            agora: float) -> str:
     """Reserva a resposta ao post `dest` para o comentário (chat, msg_id),
-    numa transação. OK_RESERVA | REPETIDO | VAGA_OCUPADA | ERRO (banco fora:
-    o chamador NÃO envia)."""
+    numa transação. OK_RESERVA | REPETIDO | VAGA_OCUPADA (outro grupo é o
+    dono do post) | MESMO_TEXTO | LIMITE | ERRO (banco fora: o chamador NÃO
+    envia)."""
     try:
         with _db() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -44,10 +65,18 @@ def db_comentario_reservar(chat: str, msg_id: int, dest: int, texto: str,
                               (str(chat), int(msg_id))).fetchone():
                     db.execute("COMMIT")
                     return REPETIDO
-                if db.execute("SELECT 1 FROM comentario_repasse WHERE dest=?",
-                              (int(dest),)).fetchone():
+                do_post = db.execute("SELECT chat, texto FROM comentario_repasse WHERE dest=?",
+                                     (int(dest),)).fetchall()
+                motivo = None
+                if any(c != str(chat) for c, _ in do_post):
+                    motivo = VAGA_OCUPADA
+                elif any(_chave_texto(t) == _chave_texto(texto) for _, t in do_post):
+                    motivo = MESMO_TEXTO
+                elif len(do_post) >= MAX_POR_POST:
+                    motivo = LIMITE
+                if motivo:
                     db.execute("COMMIT")
-                    return VAGA_OCUPADA
+                    return motivo
                 db.execute(
                     "INSERT INTO comentario_repasse(chat,msg_id,dest,estado,resposta,texto,"
                     "ts,ts_estado) VALUES(?,?,?,?,NULL,?,?,?)",
@@ -75,11 +104,11 @@ def db_comentario_desfecho(chat: str, msg_id: int, estado: str, resposta,
 
 
 def db_comentario_de_post(dest: int):
-    """(chat, msg_id, estado, resposta) da resposta do post, ou None."""
+    """(chat, msg_id, estado, resposta) da PRIMEIRA resposta do post, ou None."""
     try:
         with _db() as db:
             return db.execute("SELECT chat,msg_id,estado,resposta FROM comentario_repasse"
-                              " WHERE dest=?", (int(dest),)).fetchone()
+                              " WHERE dest=? ORDER BY ts, rowid LIMIT 1", (int(dest),)).fetchone()
     except Exception as e:
         log_db.error(f"❌ db_comentario_de_post: {type(e).__name__}: {e}")
         return None
