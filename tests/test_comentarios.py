@@ -42,8 +42,8 @@ produto e tem hora que não"):
       duas TVs) → resposta no post da TV mais nova; se ela não saiu no
       canal, no da outra TV do lote
   16  imediato, caso real fadapromos/14598 "Ótimo preço!" (36 s depois da TV
-      LG) → resposta nela; anterior velho (> 2 min), anterior que não é
-      oferta e anterior que é post de cupom → não sai
+      LG) → resposta nela; depois de um ÁLBUM (fotos sem texto) também; anterior
+      velho (> 2 min), que não é oferta ou que é post de cupom → não sai
   17  fala de cupom ou de loja ("Cupom R$300 OFF esgotado", "Só precin na
       Amazon") → não sai
   18  Fada dos Cupons: solto não sai nunca (estado de cupom entre códigos)
@@ -489,6 +489,17 @@ def test_16_solto_imediato(r):
         evento(FADA, None, "Ótimo preço!", mid=c),
     ], esp)
     r.check(esp.enviados == [(d, "Ótimo preço!")], "16.oferta_logo_antes", str(esp.enviados))
+    # álbum: a oferta com legenda e as outras fotos SEM texto logo depois —
+    # as fotos não viram "a mensagem anterior"
+    limpar_memoria()
+    alb, c2 = novo_msg(), None
+    d2 = post(novo_dest())
+    ancora(FADA, alb, d2)
+    esp2 = Espiao()
+    fotos = [evento(FADA, None, "", idade_s=39), evento(FADA, None, "", idade_s=39)]
+    rodar_eventos([oferta(FADA, "🔥 Air Fryer Mondial 5L", 40, mid=alb)] + fotos
+                  + [evento(FADA, None, "Precinho!")], esp2)
+    r.check(esp2.enviados == [(d2, "Precinho!")], "16.album", str(esp2.enviados))
     casos = {
         "anterior_velho": [oferta(SAMUEL, "🔥 Monitor Gamer Alienware 27", 1000)],
         "anterior_nao_e_oferta": [oferta(SAMUEL, "🔥 Monitor Gamer Alienware 27", 60),
