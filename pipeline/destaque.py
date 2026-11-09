@@ -24,6 +24,12 @@ Expressões inteiras, com fronteira de palavra: "Bombril", "Correia",
 "Barata" fica de fora ("Mata Barata" é inseticida); "caiu" só com preço
 ("Caiu Perdeu" é brinquedo). Código de cupom ("Cupom: APROVEITA") não é
 frase. "Esgotou" (acabou) não é destaque — é o contrário.
+
+"Precin" (a forma curta de "precinho", a palavra que o Promotom mais usa:
+"Precin! Placa de Vídeo RX 7600", promotom/113340) é destaque — decisão do
+Léo, 09/11/2026: "precinho quer dizer que o produto tá num preço muito bom".
+O repasse de comentários (pipeline.comentario_sinal) lê ESTE vocabulário:
+toda frase daqui também é sinal no comentário.
 """
 from __future__ import annotations
 
@@ -36,7 +42,7 @@ _DESTAQUE = re.compile(
     r"\bainda\s+ativ[oa]s?\b"
     r"|\b(?:bom|boa|otimo|excelente|melhor|super)\s+preco\b"
     r"|\bpreco\s+(?:muito\s+)?(?:bom|otimo|top|baixo|imperdivel|incrivel|absurdo)\b"
-    r"|\bprecao+\b|\bprecinho+\b"
+    r"|\bprecao+\b|\bprecin+(?:ho+s?)?\b"
     r"|\bbarat(?:o+|inho+|eou)\b"
     r"|\b(?:abaixou|baixou)\b|\bcaiu\s+(?:o\s+)?preco\b|\bpreco\s+caiu\b"
     r"|\bmenor\s+preco\b|\bminimo\s+historico\b"

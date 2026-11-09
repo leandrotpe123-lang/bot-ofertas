@@ -68,6 +68,12 @@ REAIS = [
     ("nerdofertas", "PREÇÃOOOO!!"),
     ("dono", "Menor preço! SSD Kingston NV3 1TB"),
     ("dono", "Últimas unidades — Fonte XPG 850W"),
+    # "precin" — decisão do Léo, 09/11/2026 (a forma curta do Promotom)
+    ("promotom/113340", "Precin! Placa de Vídeo RX 7600 Challenger ASRock AMD Radeon, 8GB GDDR6"),
+    ("promotom/113512", "Precin dms"),
+    ("promotom/113626", "Precin nas TV's!"),
+    ("promotom/112097", "PRECIN NOS MONITORES"),
+    ("promotom", "Precinn"),
 ]
 
 NAO = [
@@ -90,6 +96,9 @@ NAO = [
     "Caiu Perdeu Pro 45 Pçs",
     "🔥 Ar Split Inverter 12000 Midea\n✅ R$ 1596\n🎟 Cupom: APROVEITA",
     "-CUPOM: PRECINHO10",
+    "-CUPOM: PRECIN10",
+    "Trena a Laser Precisão 40m Bosch",
+    "Mouse Logitech G Pro Precision",
 ]
 
 
