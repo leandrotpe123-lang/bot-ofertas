@@ -100,15 +100,16 @@ def test_01_leitura_da_resposta_real(r):
 
     async def corpo():
         _init_globals()
-        real, espera = saida.responder, comentarios.ESPERA_ANCORA_S
-        saida.responder, comentarios.ESPERA_ANCORA_S = espiao, (0.01,)
+        velho = (saida.responder, comentarios.ESPERA_LOTE_S, comentarios.PASSOS_S)
+        saida.responder, comentarios.ESPERA_LOTE_S, comentarios.PASSOS_S = espiao, 0.3, (0.0,)
+        comentarios._aberto = True
         exclusao._POST_LOCKS.clear()
         try:
             res = [comentarios.ao_receber(Ev(m)) for m in (ok, cruzada, usuario)]
             await asyncio.gather(*list(comentarios._TAREFAS))
             return res
         finally:
-            saida.responder, comentarios.ESPERA_ANCORA_S = real, espera
+            saida.responder, comentarios.ESPERA_LOTE_S, comentarios.PASSOS_S = velho
     res = asyncio.run(corpo())
     r.check(res == ["agendado", "resposta_de_outro_chat", "nao_e_post_do_canal"],
             "01.desfechos", str(res))

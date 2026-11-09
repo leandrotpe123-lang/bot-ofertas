@@ -106,6 +106,32 @@ FAMILIAS = {
 
 _NEGACAO = re.compile(r"\b(?:n|nao|nem|nunca)\s+(?:\w+\s+){0,2}(?:ativou|ativaram|liberou|voltou|"
                       r"baixou|esgotou|liberad[oa]|disponivel|top|bom|vale)\b")
+# Negação de QUALQUER sinal do vocabulário (decisão do Léo, 09/11/2026:
+# "negado não libera nada"): "Não tá barato", "Não é precinho", "Nem tá
+# absurdo", "Não vai esgotar tão cedo". O negador e, em até 2 palavras, o
+# começo de uma frase de sinal (FAMILIAS, menos "info", ou a frase de
+# destaque). No corpus (66 mil mensagens) nenhum sinal legítimo cai aqui:
+# "Esse não vai durar nada", "Aproveita que não é sempre que aplica",
+# "Bom preço pra quem n pegou ontem" continuam aceitos.
+_NEGADOR = re.compile(r"\b(?:n|nao|nem|nunca|jamais)\b")
+_NEGAVEIS = ("preco", "urgencia", "estoque", "preco_mudou", "cupom_bug", "elogio")
+
+
+def _sinal_negado(n: str) -> bool:
+    """`n` sem acento e minúsculo. Há negador seguido, a até 2 palavras, do
+    começo de um sinal?"""
+    for m in _NEGADOR.finditer(n):
+        palavras = n[m.end():].split()
+        for k in range(3):
+            trecho = " ".join(palavras[k:k + 3])
+            if not trecho:
+                break
+            if any(FAMILIAS[f].match(trecho) for f in _NEGAVEIS):
+                return True
+            frase = frase_de_destaque(trecho)
+            if frase and trecho.startswith(frase):
+                return True
+    return False
 # Preço que PIOROU: o sinal é o contrário de "está bom".
 _PIOROU = re.compile(r"\b(?:subiu|aumentou)\b(?!\s+o\s+(?:limite|desconto))|\bcaros?\b|"
                      r"\bcarissim[oa]s?\b|\bpiorou\b")
@@ -183,7 +209,7 @@ def avaliar(texto: str, canal_fonte: str, alvo_msg_id: int) -> Decisao:
         return Decisao(False, "pergunta", "", ())
     if _PRIMEIRA_PESSOA.search(n):
         return Decisao(False, "primeira_pessoa", "", ())
-    if _NEGACAO.search(n):
+    if _NEGACAO.search(n) or _sinal_negado(n):
         return Decisao(False, "sinal_negado", "", ())
     if _PIOROU.search(n):
         return Decisao(False, "preco_piorou", "", ())
@@ -191,6 +217,33 @@ def avaliar(texto: str, canal_fonte: str, alvo_msg_id: int) -> Decisao:
     if not fams:
         return Decisao(False, "sem_sinal_objetivo", "", ())
     return Decisao(True, "", limpo, fams)
+
+
+# ══════════════════════════════════════════════════════════════════
+# POSITIVO — o sinal que pode SOLTAR a curadoria (pipeline.curadoria.
+# liberar_por_sinal; decisão do Léo, 09/11/2026)
+# ══════════════════════════════════════════════════════════════════
+# A fonte diz que o preço está bom, que é urgente, que voltou ou que o cupom
+# está valendo. NÃO é positivo: só informação ("Pode usar várias vezes",
+# "3300 com cupom"), estado de fim ("Esgotado", "Acabou", "Já foi" — mesmo
+# junto de "precinho": não se solta oferta esgotada) e tudo o que avaliar()
+# recusa (autopromoção, negado, pergunta, loja que não converte…).
+POSITIVAS = frozenset({"preco", "elogio", "destaque", "preco_mudou", "urgencia", "cupom_bug"})
+_VOLTOU = re.compile(r"\bvolt(?:ou+|ando)\b|\bde\s+volta\b|\bativ(?:ou+|aram|ad[oa]+)\b|"
+                     r"\bainda\s+te+m+\b")
+_ACABOU = re.compile(r"\besgot(?:ado+|ada+|ados|adas|ou+)\b|\bacab(?:ou+|o+u+)\b(?!\s+de\b)|"
+                     r"\bja\s+foi\b")
+
+
+def positivo(decisao: "Decisao") -> bool:
+    """O comentário ACEITO é sinal POSITIVO (pode soltar a curadoria)?"""
+    if not decisao or not decisao.aceito:
+        return False
+    n = _sa(decisao.texto)
+    if _ACABOU.search(n):
+        return False
+    fams = set(decisao.familias)
+    return bool(fams & POSITIVAS) or ("estoque" in fams and bool(_VOLTOU.search(n)))
 
 
 # "info" não é destaque: todo post tem "R$" — "Custa 700 em média" e "Pode
