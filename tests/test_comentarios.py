@@ -36,6 +36,25 @@ Caso real que guia tudo (04/11/2026, UTC):
   14  comentário nunca vira oferta: nenhum post novo; o módulo não toca o
       pipeline de publicação
 
+SOLTO (comentário sem marcar — Léo, 09/11/2026: "tem hora que ele marca o
+produto e tem hora que não"):
+  15  lote, caso real promotom/113626 "Precin nas TV's!" (2,6 min depois de
+      duas TVs) → resposta no post da TV mais nova; se ela não saiu no
+      canal, no da outra TV do lote
+  16  imediato, caso real fadapromos/14598 "Ótimo preço!" (36 s depois da TV
+      LG) → resposta nela; anterior velho (> 2 min), anterior que não é
+      oferta e anterior que é post de cupom → não sai
+  17  fala de cupom ou de loja ("Cupom R$300 OFF esgotado", "Só precin na
+      Amazon") → não sai
+  18  Fada dos Cupons: solto não sai nunca (estado de cupom entre códigos)
+  19  nomeia produto que não está no lote → não sai (não cai para o imediato)
+  20  memória: reinício zera (solto sem nada antes não sai); limite por fonte
+  21  autopromoção solta do grupo ("Fumotom pocando t.me/fumotom", "so preçao
+      no grupo") → nunca sai
+  22  vocabulário único: toda frase de destaque da curadoria é sinal aqui
+  23  pureza da política (sem Telegram, banco, log)
+  24  casos reais do corpus (set → nov/2026), um a um, com o alvo esperado
+
     python3 tests/test_comentarios.py
 """
 from __future__ import annotations
@@ -157,6 +176,17 @@ def test_01_sinais_aceitos(r):
         "Esgotado ❌": "estoque", "VOLTOU!": "estoque", "Ativou": "estoque",
         "Baixou no PIX": "preco_mudou", "Baixou": "preco_mudou",
         "Liberado para resgate": "cupom_bug", "BUG": "cupom_bug",
+        # elogio — decisão do Léo, 09/11/2026: "tá indicando que o produto tá
+        # num preço muito, muito bom mesmo" (casos reais das prévias)
+        "Isso tá absurdo": "elogio",                       # promotom/113509
+        "Mt monitor no preço": "elogio",                   # promotom/113308
+        "Cupom top!": "elogio",                            # fadadoscupons/18230
+        "Raridade": "elogio",                              # fadadoscupons/17320
+        "Esse preço tá insano, celular absurdo!": "elogio",  # promotom/107843
+        # o vocabulário da curadoria (pipeline.destaque) também é sinal aqui
+        "Menor preço em tempos": "destaque",               # promotom/111276
+        "Esgotando!": "destaque",                          # fadadoscupons/13029
+        "Precin": "preco",                                 # promotom/113202
     }
     falhas = {t: sinal.avaliar(t, "promotom", 1) for t, fam in casos.items()
               if not (sinal.avaliar(t, "promotom", 1).aceito
@@ -168,8 +198,14 @@ def test_01_sinais_aceitos(r):
 
 def test_02_recusados(r):
     casos = {
-        "Raridade": "sem_sinal_objetivo", "TESTEM!": "sem_sinal_objetivo",
-        "Cupom top!": "sem_sinal_objetivo", "Os comentários bugaram 😓": "grupo_falando_de_si",
+        "TESTEM!": "sem_sinal_objetivo", "Post att": "sem_sinal_objetivo",
+        "Os comentários bugaram 😓": "grupo_falando_de_si",
+        "Cupom FADA4MAF liberado!": "grupo_falando_de_si",
+        "Preço subiu": "preco_piorou", "Ficou caro, mas ainda vale": "preco_piorou",
+        "Nem tá tão bom": "sinal_negado",
+        # "acabou de" = "agora há pouco", não "esgotou" (fadadoscupons/15234)
+        "⚠️ Acabou de passar na TV, deve ativar daqui a pouco! fiquem atentos!":
+            "sem_sinal_objetivo",
         "Esse aí forrou. 32GB DDR5 6000MHz Corsair RGB que saiu a 800 conto. "
         "Essa saiu primeiro aqui!": "grupo_falando_de_si",
         "Esse aí forrou... saiu primeiro aqui!": "grupo_falando_de_si",
@@ -239,8 +275,8 @@ def test_05_fontes_e_formas_fora(r):
     ], esp)
     r.check(res[:2] == ["fonte_fora", "fonte_fora"], "05.nerd_e_teste_fora", str(res))
     r.check(res[2] == "nao_e_post_do_canal", "05.usuario_comum_fora", str(res))
-    r.check(res[3] == "velho" and res[4] == "nao_e_resposta", "05.velho_e_nao_resposta",
-            str(res))
+    r.check(res[3] == "velho" and res[4] == "solto_sem_alvo:imediato_sem_post",
+            "05.velho_e_solto_sem_alvo", str(res))
     r.check(esp.enviados == [], "05.nada_enviado_pelos_fora", str(esp.enviados))
 
 
@@ -261,7 +297,7 @@ def test_07_concorrentes_caso_real_34670(r):
     esp = Espiao()
     DESFECHOS.clear()
     rodar_eventos([
-        evento(FADA, 14472, "Cupom top!"),                   # recusado: não ocupa
+        evento(FADA, 14472, "TESTEM!"),                      # recusado: não ocupa
         evento(FADA, 14472, "Precinho"),                     # 03:18:27 — ganha
         evento(PROMOTOM, 113150, "Isso é preção de vdd"),    # 03:18:33 — vaga ocupada
     ], esp)
@@ -389,6 +425,191 @@ def test_14_nunca_vira_oferta(r):
     proibidos = {"publicacao", "orchestrator", "orchestrator_pipeline", "normalizacao",
                  "processar", "pipeline.publicacao", "pipeline.orchestrator"}
     r.check(not (importados & proibidos), "14.nao_toca_o_pipeline", str(importados & proibidos))
+
+
+# ── 15–24: o comentário SOLTO ─────────────────────────────────────
+def oferta(chat, titulo, idade_s, mid=None, link="https://meli.la/1abc"):
+    """Mensagem de OFERTA da fonte (entra na memória; o pipeline é outro)."""
+    return evento(chat, None, f"{titulo}\n\nR$ 999\n{link}", mid=mid, idade_s=idade_s)
+
+
+def limpar_memoria():
+    comentarios._RECENTES.clear()
+
+
+def test_15_solto_lote_caso_real_tvs(r):
+    limpar_memoria()
+    hisense, philco, coment = 113624 + 10**6, 113625 + 10**6, 113626 + 10**6
+    d_philco, d_hisense = post(novo_dest()), post(novo_dest())
+    ancora(PROMOTOM, philco, d_philco)
+    ancora(PROMOTOM, hisense, d_hisense)
+    esp = Espiao()
+    res = rodar_eventos([
+        oferta(PROMOTOM, "Liquidificador Arno Powermix 700W LQ35", 815),
+        oferta(PROMOTOM, 'Smart TV Hisense 50Q6QVV 50" 4K QLED Preto', 305, mid=hisense),
+        oferta(PROMOTOM, 'Smart TV Philco PTV50VA4RG 50" 4K DLED Dolby Audio', 161, mid=philco),
+        evento(PROMOTOM, None, "Precin nas TV's!", mid=coment),
+    ], esp)
+    r.check(res[-1] == "agendado" and esp.enviados == [(d_philco, "Precin nas TV's!")],
+            "15.tv_mais_nova", f"{res} {esp.enviados}")
+    r.check(res[:3] == ["nao_e_resposta"] * 3, "15.oferta_nunca_e_comentario", str(res))
+    # a Philco não saiu no nosso canal (curadoria, filtro…): vai para a Hisense
+    limpar_memoria()
+    h2, p2, c2 = novo_msg(), novo_msg(), novo_msg()
+    d_h2 = post(novo_dest())
+    ancora(PROMOTOM, h2, d_h2)
+    esp2 = Espiao()
+    rodar_eventos([
+        oferta(PROMOTOM, 'Smart TV Hisense 50Q6QVV 50" 4K QLED Preto', 305, mid=h2),
+        oferta(PROMOTOM, 'Smart TV Philco PTV50VA4RG 50" 4K DLED Dolby Audio', 161, mid=p2),
+        evento(PROMOTOM, None, "Precin nas TV's!", mid=c2),
+    ], esp2)
+    r.check(esp2.enviados == [(d_h2, "Precin nas TV's!")], "15.outra_tv_do_lote",
+            str(esp2.enviados))
+
+
+def test_16_solto_imediato(r):
+    limpar_memoria()
+    tv, c = novo_msg(), novo_msg()
+    d = post(novo_dest())
+    ancora(FADA, tv, d)
+    esp = Espiao()
+    rodar_eventos([
+        oferta(FADA, "🔥 Panela De Pressão Mimo Style Presscook 6,8l", 1300),
+        oferta(FADA, "🔥 Smart Tv LG Qned Mini Led Ai 4k Qned70 75 Polegadas 2026", 41, mid=tv),
+        evento(FADA, None, "Ótimo preço!", mid=c),
+    ], esp)
+    r.check(esp.enviados == [(d, "Ótimo preço!")], "16.oferta_logo_antes", str(esp.enviados))
+    casos = {
+        "anterior_velho": [oferta(SAMUEL, "🔥 Monitor Gamer Alienware 27", 1000)],
+        "anterior_nao_e_oferta": [oferta(SAMUEL, "🔥 Monitor Gamer Alienware 27", 60),
+                                  evento(SAMUEL, None, "Bom dia, pessoal", idade_s=30)],
+        "anterior_e_cupom": [oferta(SAMUEL, "🔥 Cupom Mercado Livre", 40)],
+    }
+    for nome, antes in casos.items():
+        limpar_memoria()
+        for ev in antes:
+            if hasattr(ev, "message") and ev.message.id:
+                ancora(SAMUEL, ev.message.id, post(novo_dest()))
+        esp = Espiao()
+        res = rodar_eventos(antes + [evento(SAMUEL, None, "PRECINHO!!!!")], esp)
+        r.check(res[-1] == "solto_sem_alvo:imediato_sem_post" and esp.enviados == [],
+                f"16.{nome}", f"{res} {esp.enviados}")
+
+
+def test_17_solto_fala_de_cupom_ou_loja(r):
+    for texto, chat in (("Cupom R$300 OFF esgotado", FADA), ("Só precin na Amazon", PROMOTOM),
+                        ("Só PREÇÃO no ML, CORRE que jaja esgota tudo!", SAMUEL)):
+        limpar_memoria()
+        o = novo_msg()
+        ancora(chat, o, post(novo_dest()))
+        esp = Espiao()
+        res = rodar_eventos([oferta(chat, "🔥 Smart Tv Semp 40 Qled", 30, mid=o),
+                             evento(chat, None, texto)], esp)
+        r.check(res[-1] == "solto_sem_alvo:fala_de_cupom_ou_loja" and esp.enviados == [],
+                f"17.{texto[:12]}", f"{res} {esp.enviados}")
+
+
+def test_18_fada_dos_cupons_solto_nunca(r):
+    limpar_memoria()
+    o = novo_msg()
+    ancora(FADA_CUPONS, o, post(novo_dest()))
+    esp = Espiao()
+    res = rodar_eventos([oferta(FADA_CUPONS, "🚨 CUPOM SHOPEE 🚨", 20, mid=o),
+                         evento(FADA_CUPONS, None, "Esgotado ❌"),
+                         evento(FADA_CUPONS, None, "CORREEEEEEEEEEEEE")], esp)
+    r.check(res[1:] == ["solto_fora", "solto_fora"] and esp.enviados == [],
+            "18.nao_sai", f"{res} {esp.enviados}")
+    # nas fontes de produto: solto de usuário comum e solto velho também não saem
+    limpar_memoria()
+    o2 = novo_msg()
+    ancora(PROMOTOM, o2, post(novo_dest()))
+    esp2 = Espiao()
+    res2 = rodar_eventos([oferta(PROMOTOM, "Monitor Gamer LG UltraGear 24", 20, mid=o2),
+                          evento(PROMOTOM, None, "Precinho!", post_canal=False),
+                          evento(PROMOTOM, None, "Precinho!", idade_s=3600)], esp2)
+    r.check(res2[1:] == ["nao_e_post_do_canal", "velho"] and esp2.enviados == [],
+            "18.usuario_e_velho_fora", f"{res2} {esp2.enviados}")
+
+
+def test_19_nomeia_produto_fora_do_lote(r):
+    limpar_memoria()
+    o = novo_msg()
+    ancora(PROMOTOM, o, post(novo_dest()))
+    esp = Espiao()
+    res = rodar_eventos([oferta(PROMOTOM, "Liquidificador Arno Powermix 700W LQ35", 40, mid=o),
+                         evento(PROMOTOM, None, "Precin nas TV's!")], esp)
+    r.check(res[-1] == "solto_sem_alvo:lote_sem_post" and esp.enviados == [],
+            "19.nao_cai_para_o_imediato", f"{res} {esp.enviados}")
+
+
+def test_20_memoria(r):
+    limpar_memoria()                       # reinício: nada na memória
+    esp = Espiao()
+    res = rodar_eventos([evento(PROMOTOM, None, "Precinho!")], esp)
+    r.check(res == ["solto_sem_alvo:imediato_sem_post"] and esp.enviados == [],
+            "20.reinicio_nao_sai", str(res))
+    limpar_memoria()
+    evs = [oferta(PROMOTOM, f"Produto {i}", 500 - i) for i in range(comentarios.RECENTES_MAX + 30)]
+    rodar_eventos(evs, Espiao())
+    fila = comentarios._RECENTES[PROMOTOM]
+    r.check(len(fila) == comentarios.RECENTES_MAX and fila[-1].titulo.startswith("Produto"),
+            "20.limite_por_fonte", str(len(fila)))
+    limpar_memoria()
+
+
+def test_21_autopromocao_solta_nunca(r):
+    limpar_memoria()
+    o = novo_msg()
+    ancora(PROMOTOM, o, post(novo_dest()))
+    esp = Espiao()
+    res = rodar_eventos([
+        oferta(PROMOTOM, "Monitor Gamer LG UltraGear 24", 30, mid=o),
+        evento(PROMOTOM, None, "Fumotom pocando\nhttps://t.me/fumotom"),     # promotom/101528
+        evento(PROMOTOM, None, "Pocando! https://t.me/fumotom/23632"),       # promotom/108195
+        evento(PROMOTOM, None, "so preçao no grupo"),                        # promotom/103587
+        evento(PROMOTOM, None, "Vem pro Fumo https://t.me/fumotom/18526"),   # promotom/106043
+        evento(PROMOTOM, None, "Cupom PROMOTOM2 liberado!"),
+    ], esp)
+    r.check(esp.enviados == [] and all(x.startswith("recusado:") for x in res[1:]),
+            "21.nada_sai", f"{res} {esp.enviados}")
+
+
+def test_22_vocabulario_unico_com_a_curadoria(r):
+    import importlib
+    td = importlib.import_module("test_destaque")
+    falhas = [(o, t) for o, t in td.REAIS
+              if len(t) <= sinal.TAMANHO_MAX and "?" not in t
+              and not sinal.avaliar(t, "promotom", 1).aceito]
+    r.check(falhas == [], "22.destaque_e_sinal", str(falhas))
+
+
+def test_23_politica_pura(r):
+    arvore = ast.parse(open(os.path.join(RAIZ, "pipeline", "comentario_sinal.py"),
+                            encoding="utf-8").read())
+    mods = {n.module for n in ast.walk(arvore) if isinstance(n, ast.ImportFrom) and n.module}
+    mods |= {a.name for n in ast.walk(arvore) if isinstance(n, ast.Import) for a in n.names}
+    r.check(mods <= {"__future__", "re", "unicodedata", "typing", "pipeline.destaque",
+                     "pipeline.institucional"}, "23.so_stdlib_e_vocabulario", str(mods))
+
+
+def test_24_casos_reais_do_corpus(r):
+    import json
+    casos = json.load(open(os.path.join(RAIZ, "tests", "dados", "comentarios_soltos_reais.json"),
+                           encoding="utf-8"))
+    erros = []
+    for c in casos:
+        recentes = [sinal.Recente(x["id"], c["ts"] - x["antes_s"], x["titulo"], x["oferta"])
+                    for x in c["anteriores"]]
+        d = sinal.avaliar(c["texto"], c["canal"], 0)
+        if not d.aceito:
+            got = ([], "recusado:" + d.motivo)
+        else:
+            alvos, como = sinal.alvo_solto(d.texto, c["id"], c["ts"], recentes)
+            got = (list(alvos[:1]), como)
+        if [got[0], got[1]] != [c["alvo"], c["como"]]:
+            erros.append(f"{c['post']} {c['texto'][:30]!r}: {got} ≠ {c['alvo']} {c['como']}")
+    r.check(len(casos) >= 40 and erros == [], "24.um_a_um", f"{len(casos)} casos\n" + "\n".join(erros))
 
 
 if __name__ == "__main__":
