@@ -146,6 +146,10 @@ def _lembrar(chat, m):
     devolve. Barato: o mesmo texto e as mesmas URLs que a ingestão lê."""
     try:
         texto = getattr(m, "text", None) or getattr(m, "message", "") or ""   # = texto_de
+        if not texto.strip():
+            # Sem texto (as outras fotos de um álbum, mídia solta): não diz de
+            # que post se fala e não pode virar "a mensagem anterior".
+            return None
         data = getattr(m, "date", None)
         ts = data.timestamp() if data is not None else time.time()
         oferta = any(not _TG.search(u) for u in links_de(texto))
