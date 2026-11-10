@@ -54,8 +54,22 @@ A REGRA
     — curadoria_categoria.produtos_com_preco); frase de DESTAQUE no texto da
     PRÓPRIA mensagem ("Ainda ativo!", "Bom preço!" — pipeline.destaque);
     retorno de oferta ("Voltando!" — pipeline.reativacao). Quem passa por
-    exceção NUNCA vira aval. Nada de comentário, resposta ou outra mensagem
-    entra na conta: só a mensagem original.
+    exceção NUNCA vira aval. Na EXCEÇÃO só a mensagem original conta;
+  · SINAL DA PRÓPRIA FONTE (decisão do Léo, 09/11/2026): a fonte comenta com
+    sinal POSITIVO ("Precin nos monitores", "Preção" respondendo o post —
+    pipeline.comentario_sinal.positivo) sobre mensagens SEGURADAS DELA: só
+    as mensagens que o comentário identificou (o post respondido; no
+    comentário solto, o lote de comentario_sinal.alvo_solto), só do mesmo
+    chat, e cada uma só se a data do comentário está a até 300 s da
+    referência dela (datas do Telegram: o lote de 10 min não alarga a
+    janela). Operação própria no banco (db_curadoria_liberar_por_sinal,
+    tabela curadoria_sinal): NÃO é aval, não grava curadoria_aval, não tem
+    chave e não solta outro chat nem o mesmo produto em outra mensagem. A
+    soltura é a MESMA do aval (liberando → reinjeção → portão). Quem chama
+    é pipeline.comentarios (liberar_por_sinal). O sinal é da MENSAGEM, não
+    da chave: como a frase de destaque no próprio texto, solta também a
+    segurada sem identidade exata; e a edição da segurada depois do sinal
+    volta a segurar (o portão só passa a reinjeção da versão soltada).
 
 ═══════════════════════════════════════════════════════════════════
 COMO SOLTA — reinjeção no ponto de entrada (CLAUDE.md §3)
@@ -149,6 +163,7 @@ import eventos
 import globals as g
 from database import (db_curadoria_avaliar, db_curadoria_desfecho,
                       db_curadoria_em_liberacao, db_curadoria_expirar,
+                      db_curadoria_liberar_por_sinal,
                       db_curadoria_reavaliar, db_curadoria_registrar_aval,
                       db_curadoria_retomar, db_curadoria_seguiu, db_exibida,
                       db_ofertas_de_post)
@@ -167,7 +182,8 @@ from plataformas.contrato import AUSENTE as SEM_ID, TipoLink
 from utils.categorias_universais import classificar_universal, eh_encurtador_generico
 from utils.url_resolver import desencurtar
 
-__all__ = ["instalar", "portao", "reinjecao", "encerrar", "fontes_sem_aval", "VIA"]
+__all__ = ["instalar", "portao", "reinjecao", "encerrar", "fontes_sem_aval", "VIA",
+           "liberar_por_sinal", "fim_da_segurada", "ativa"]
 
 ATIVO, SOMBRA, DESLIGADO = "ATIVO", "SOMBRA", "DESLIGADO"
 VIA = "CURADORIA"
@@ -806,6 +822,52 @@ def _registrar_aval(chat: str, msg_id: int, chaves: List[str], cat: str,
         {"categoria": cat, "produtos_n": len(chaves), "solta_n": len(soltas)}),
         local="curadoria.aval.registrado")
     _soltar(soltas, chat, agora)
+
+
+def liberar_por_sinal(chat, msg_ids, sinal_id: int, ts_sinal: float) -> List[int]:
+    """SINAL DA PRÓPRIA FONTE (pipeline.comentarios): o comentário positivo
+    `sinal_id` do canal `chat`, de data `ts_sinal` (Telegram), solta as
+    mensagens SEGURADAS desse mesmo canal entre `msg_ids` (as que o
+    comentário identificou) cuja referência está a até a janela (300 s) da
+    data dele. A soltura é a do aval: `liberando` no banco, reinjeção pelo
+    ponto de entrada (via CURADORIA) e o portão confere a versão. Devolve os
+    ids soltos. Curadoria desligada, fechada ou banco fora: nada solta (o
+    log diz). Nunca levanta."""
+    try:
+        if _modo() == DESLIGADO or not _aberto or g._encerrando:
+            return []
+        chat = str(chat)
+        agora = time.time()
+        soltas = db_curadoria_liberar_por_sinal(chat, msg_ids, sinal_id, ts_sinal,
+                                                _janela(), agora)
+        if soltas is None:
+            log_ded.error(f"❌ [CURADORIA_SINAL_SEM_BANCO] {_nome(chat)} sinal={sinal_id} "
+                          f"alvos={sorted(msg_ids)} — banco indisponível: nada solto")
+            return []
+        if soltas:
+            log_ded.info(f"✅ [CURADORIA_SINAL_DA_FONTE] {_nome(chat)} sinal={sinal_id} "
+                         f"solta={[m for _, m, _, _ in soltas]} de alvos={sorted(msg_ids)} — "
+                         f"o comentário positivo da própria fonte, dentro de {_janela():g}s")
+            _soltar(soltas, chat, agora)
+        return [m for _, m, _, _ in soltas]
+    except Exception as e:                              # noqa: BLE001
+        log_ded.error(f"❌ curadoria.liberar_por_sinal: {type(e).__name__}: {e}", exc_info=True)
+        return []
+
+
+def ativa() -> bool:
+    """A curadoria SEGURA de verdade (modo ATIVO)? Em SOMBRA ela só
+    registra — a linha `retida` existe, mas a mensagem segue normal;
+    DESLIGADO não registra nada."""
+    return _modo() == ATIVO
+
+
+def fim_da_segurada(ts_ref: float) -> float:
+    """Até quando uma segurada de referência `ts_ref` ainda pode ser solta:
+    a janela mais a folga de VER o aval — a mesma conta do portão
+    (db_curadoria_avaliar) e da expiração (_expirar). Depois disso ela não
+    vai ao canal."""
+    return float(ts_ref) + _janela() + _ATRASO_MAX_S
 
 
 def _soltar(soltas, quem: str, agora: float) -> None:

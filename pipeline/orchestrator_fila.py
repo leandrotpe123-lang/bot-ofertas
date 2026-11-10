@@ -165,6 +165,27 @@ async def _enfileirar(event, is_edit: bool) -> None:
     medicao_desempenho.admitida(tarefa)     # [P0] hora da admissão (sem await)
 
 
+async def _nada() -> None:
+    return None
+
+
+async def aguardar_lane(chat_id) -> None:
+    """[Comentários] BARREIRA da lane da origem `chat_id`: volta quando TUDO o
+    que já tinha entrado na lane dessa origem terminou de rodar o pipeline
+    (inclusive a reinjeção da curadoria, que entra pelo mesmo ponto).
+
+    Por quê funciona: a lane é utils.uma_por_vez(f"lane|{chat}"), um
+    asyncio.Lock — que atende em ORDEM de chegada (quem chega com fila não
+    fura a fila). A barreira entra na fila depois de todas as tasks já
+    criadas e roda uma operação VAZIA: não segura nada, não toma orçamento,
+    não toca em g._buf. Quem a chama lê o estado no banco logo depois do
+    retorno, sem await no meio — com nenhum pipeline daquela origem em voo.
+
+    Mesma chave da lane de _enfileirar (event.chat_id). NÃO é reentrante:
+    nunca chamar de dentro de um pipeline da mesma origem."""
+    await uma_por_vez(f"lane|{chat_id}", _nada)
+
+
 async def _iniciar_orchestrator() -> None:
     from config import _MAX_EDITS  # noqa: log only
     log_sys.info(

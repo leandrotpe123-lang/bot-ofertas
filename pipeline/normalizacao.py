@@ -178,10 +178,15 @@ async def normalizar(
     if not bruta.texto.strip():
         return None
 
-    from pipeline.institucional import deve_descartar, tem_contexto
+    from pipeline.institucional import cupom_do_grupo, deve_descartar, tem_contexto
     veto = deve_descartar(bruta.texto)
     if veto:
         log_nrm.info(f"🚫 Post vetado | motivo='{veto}' | @{bruta.chat}")
+        return None
+    do_grupo = cupom_do_grupo(bruta.texto, getattr(bruta, "code_entities", None))
+    if do_grupo:
+        log_nrm.info(f"🚫 [CUPOM_DO_GRUPO] id={bruta.msg_id} @{bruta.chat} "
+                     f"codigo={do_grupo} — oferta com cupom de grupo monitorado não passa")
         return None
 
     if not tem_contexto(bruta.texto):

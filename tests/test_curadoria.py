@@ -52,7 +52,9 @@ As regras do Léo (03/11/2026), uma por teste:
   23  o classificador custa menos de 2 ms por post
   24  lista de produtos distintos passa; um produto com dois links trava
   25  frase de destaque em qualquer ponto do texto da PRÓPRIA mensagem
-      passa; comentário (outra mensagem) e "Esgotou" não soltam
+      passa; comentário (outra mensagem) e "Esgotou" não soltam PELO
+      PIPELINE — o sinal do comentário da fonte é do pipeline.comentarios
+      (tests/test_comentarios_curadoria.py)
   26  retorno ("Voltando!") passa, pela pipeline.reativacao
   27  quem passa por exceção não vira aval
 Bateria da auditoria final (item 8 do fechamento):
@@ -1109,7 +1111,9 @@ def test_25_frase_de_destaque_no_texto_da_mensagem_passa(r):
         b = await chega(mundo, "promotom", "Esgotou! Placa de Vídeo RTX 5070\n\nR$ 3299",
                         amz("B0DEST0005"))
         c = await chega(mundo, "promotom", GPU, amz("B0DEST0006"))
-        # o comentário "Precinho!" é OUTRA mensagem (sem link): não solta nada
+        # o comentário "Precinho!" é OUTRA mensagem (sem link): o pipeline não
+        # solta nada com ela (quem lê o sinal é o pipeline.comentarios, que
+        # não está instalado aqui — ver test_comentarios_curadoria)
         coment = novo_id()
         m = mensagem("promotom", coment, "Precinho!")
         mundo.servidor[(PEER["promotom"], coment)] = m
