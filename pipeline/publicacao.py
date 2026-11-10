@@ -85,7 +85,8 @@ async def enviar(montada: MensagemMontada,
     # mutexes só serializam: nunca entram em `ofertas` (família, banco,
     # decisão). Ver familia.mutexes_de_adocao.
     travas = sorted(set(ofertas) | set(familia.mutexes_de_adocao(
-        ofertas, destinos, _container_de(norm, ofertas))))
+        ofertas, destinos, _container_de(norm, ofertas),
+        ancora=getattr(norm, "ancora_url", "") or "")))
 
 # ── Camada 0: ORIGEM (Fase 1 do MB) — lock mais externo (I6) ──
     if norm is not None:
@@ -236,11 +237,16 @@ async def _enviar_inner(montada: MensagemMontada,
         # Alvo FIXADO pelo vínculo de Origem (I2): edit de origem
         # vinculada nunca re-casa por conteúdo em outro post.
         container = _container_de(norm, ofertas)
+        ancora = getattr(norm, "ancora_url", "") or ""
         # O texto publicado traz o link da live: a composição EXIBIDA
         # inclui a chave do container (fraca — não conta como estrutura),
         # para que mensagens só-live do mesmo produto continuem achando o
         # post depois que um forte virou a referência dele.
-        exibidas_msg = list(ofertas) + ([container] if container else [])
+        # [Encontro por destino] O cupom sem código exibe, do mesmo jeito,
+        # o fato da página que publica (familia.link_exibido).
+        link = familia.link_exibido(ofertas, ancora, destinos, container)
+        exibidas_msg = (list(ofertas) + ([container] if container else [])
+                        + ([link] if link else []))
         msg_id_rel = familia.post_da_familia(ofertas, dest_fix, destinos,
                                              titulo=montada.texto,
                                              container=container)
@@ -250,10 +256,21 @@ async def _enviar_inner(montada: MensagemMontada,
         # nova não passa pela revalidação da ADOÇÃO (que a recusaria e
         # refaria a busca em laço).
         via_lancamento = False
+        via_destino = False
         if not dest_fix and not is_edit:
             msg_id_rel, via_lancamento = familia.lancamento_cupom(
                 ofertas, norm.texto_analise, norm.chat, norm.msg_id,
                 msg_id_rel, destinos=destinos, container=container)
+            if msg_id_rel is None:
+                # [Encontro por destino] cupom sem código × evento da mesma
+                # página e do mesmo lançamento. Só sem família. A NOVA da
+                # Frente M diz que a mensagem não é o lançamento do post que
+                # ELA julgou (cupom × cupom); não diz nada do post do outro
+                # lado da página, que esta regra julga com a mesma régua.
+                msg_id_rel = familia.encontro_por_destino(
+                    ofertas, ancora, norm.texto_analise, norm.chat,
+                    norm.msg_id, destinos=destinos, container=container)
+                via_destino = msg_id_rel is not None
         if msg_id_rel is not None:
             alvo_existente = True
             post_lock = await exclusao.lock_post(msg_id_rel)
@@ -274,7 +291,7 @@ async def _enviar_inner(montada: MensagemMontada,
                         f"({getattr(norm, 'chat', '')},{getattr(norm, 'msg_id', '')})"
                         f"→post:{msg_id_rel} — apagado pelo dono; nada vai ao canal")
                     return True
-                if (not dest_fix and not via_lancamento
+                if (not dest_fix and not via_lancamento and not via_destino
                         and familia.adocao_obsoleta(msg_id_rel, ofertas)):
                     # [Cupom sem nome] adoção revalidada sob o lock: o
                     # alvo deixou de ser complementar → nova busca.

@@ -210,6 +210,19 @@ def _valores_de(texto: str, plat: str) -> frozenset:
                      if a.startswith("v:"))
 
 
+def _tetos_de(texto: str, plat: str) -> frozenset:
+    """Tetos declarados por percentual: {("20", "50")} de "20% OFF, limite
+    R$ 50" (assinatura `p:20-50`, a MESMA que a identidade usa). Sem teto
+    declarado, nada — e nada não separa."""
+    tetos = set()
+    for a in assinatura_do_beneficio(texto):
+        if a.startswith("p:"):
+            pct, _, teto = a[2:].partition("-")
+            if teto:
+                tetos.add((pct, teto))
+    return frozenset(tetos)
+
+
 def _lembrete_de(texto: str, plat: str) -> bool:
     return bool(_RE_LEMBRETE.search(
         _sem_acento(texto[:_ESCOPO_LEMBRETE].lower())))
@@ -227,6 +240,7 @@ class Perfil:
       valores   assinaturas de valor ("v:30-299")
       lembrete  vocabulário de lembrete no começo do texto
       renovado  marcador "renovad…" no começo do texto (regra RENOVADOS)
+      tetos     tetos declarados por percentual ({("20", "50")})
 
     Vem dos valores (Perfil(nome, pct, valores, lembrete)) ou do texto
     (perfil()). Do texto, cada campo é calculado só quando a decisão o lê
@@ -234,14 +248,16 @@ class Perfil:
     percentuais, o valor nem é calculado. O resultado é o mesmo."""
     __slots__ = ("_texto", "_plat", "_campos")
     _CALCULO = {"nome": _nome_de, "pct": _pct_de, "valores": _valores_de,
-                "lembrete": _lembrete_de, "renovado": _renovado_de}
+                "lembrete": _lembrete_de, "renovado": _renovado_de,
+                "tetos": _tetos_de}
 
     def __init__(self, nome=_FALTA, pct=_FALTA, valores=_FALTA,
                  lembrete=_FALTA, renovado=_FALTA, *, texto: str = "",
-                 plat: str = ""):
+                 plat: str = "", tetos=_FALTA):
         self._texto, self._plat = texto, plat
         self._campos = {"nome": nome, "pct": pct, "valores": valores,
-                        "lembrete": lembrete, "renovado": renovado}
+                        "lembrete": lembrete, "renovado": renovado,
+                        "tetos": tetos}
 
     def _campo(self, nome):
         v = self._campos[nome]
@@ -255,6 +271,7 @@ class Perfil:
     valores = property(lambda self: self._campo("valores"))
     lembrete = property(lambda self: self._campo("lembrete"))
     renovado = property(lambda self: self._campo("renovado"))
+    tetos = property(lambda self: self._campo("tetos"))
 
     @property
     def tem_beneficio(self) -> bool:
@@ -354,7 +371,20 @@ def _beneficio(a: Perfil, b: Perfil) -> str:
     if not a.tem_beneficio or not b.tem_beneficio:
         return "sem_beneficio"
     if a.pct and b.pct:
-        return "igual" if a.pct == b.pct else "diferente"
+        if a.pct != b.pct:
+            return "diferente"
+        # Mesmo percentual com TETO declarado dos dois lados e diferente é
+        # outro cupom — o critério do mínimo em valor (_valor_compativel):
+        # "20% OFF, limite R$ 50" × "20% OFF, limite R$ 100" (cenário da
+        # auditoria de 10/11: viravam um post só). Teto de um lado só não
+        # separa: 252 pares do MESMO código entre fontes (03–09/11), 0 com
+        # os dois tetos declarados e diferentes; a extração perde o teto em
+        # "acima de R$ X, limite R$ Y", e o ausente é compatível.
+        ta = {t for p, t in a.tetos if p == a.pct}
+        tb = {t for p, t in b.tetos if p == b.pct}
+        if ta and tb and ta.isdisjoint(tb):
+            return "diferente"
+        return "igual"
     if a.valores and b.valores:
         if not any(_valor_compativel(x, y) for x in a.valores for y in b.valores):
             return "diferente"
