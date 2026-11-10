@@ -432,6 +432,9 @@ def test_07_shopee_e_magalu(r):
     async def api_nada(url, sessao):
         return None
 
+    async def salto_fallback(url, sessao):      # primeiro salto sem destino: o resolvedor
+        return shp.SALTO_FALLBACK, "simulado"
+
     casos = [("ok", desenc_ok, api_ok, [("expandir", True), ("api", True)], None),
              ("expansao_erro", desenc_erro, api_ok, [("expandir", False)], "falha_expansao"),
              ("nao_resolveu", desenc_curto, api_ok, [("expandir", False)], "falha_expansao"),
@@ -446,7 +449,8 @@ def test_07_shopee_e_magalu(r):
                 with md.link() as f:
                     res = await shp.afilia(curta, None)
                 return res, f
-            with _Troca((shp, "desencurtar", desenc), (shp, "_chamar_servico_afiliados", api)):
+            with _Troca((shp, "desencurtar", desenc), (shp, "_chamar_servico_afiliados", api),
+                        (shp, "_primeiro_salto", salto_fallback)):
                 if neutra:
                     with _neutralizada():
                         res, f = _rodar(corpo)
