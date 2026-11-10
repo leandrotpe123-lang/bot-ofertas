@@ -16,7 +16,9 @@ NÃO faz:
 Contrato público:
   post_da_familia(ofertas, dest_fix, destinos, titulo) -> int | None
   eh_chave_container(chave) / mesmo_titulo(a, b) / so_container(ofertas)
-  mutexes_de_adocao(ofertas, destinos, container) -> list[str]  (só lock)
+  mutexes_de_adocao(ofertas, destinos, container, ancora) -> list[str]  (só lock)
+  link_exibido(ofertas, ancora, destinos, container) -> str  (fato exibido)
+  encontro_por_destino(ofertas, ancora, texto, chat, msg_id, ...) -> int | None
   tem_destino(msg_id_dest)             -> bool
   unir(msg_id_dest, ofertas)           -> list[str]
   absorver(msg_id_dest, ofertas)       -> int
@@ -50,6 +52,8 @@ from utils.urls import _netloc
 
 __all__ = ["post_da_familia", "eh_chave_container", "mesmo_titulo",
            "so_container", "adocao_obsoleta", "mutexes_de_adocao",
+           "chave_link", "eh_chave_link", "link_exibido",
+           "encontro_por_destino",
            "unir", "absorver", "compartilhadas", "tem_destino", "fortes", "estrutura", "relacao_composicao",
            "plano_fusao", "Plano", "lancamento_cupom"]
 
@@ -422,8 +426,9 @@ def _filtrar_container(candidatos: list, ofertas: list, titulo: str) -> list:
 # ─────────────────────────────────────────────────────────────────
 def _so_cupom_sem_nome(chaves, plat: str):
     """"geral" | "assinatura" | None — a natureza das chaves quando TODAS
-    são cupom sem nome da plataforma, de um tipo só."""
-    chaves = set(chaves or ())
+    são cupom sem nome da plataforma, de um tipo só. O link exibido
+    (`eh_chave_link`) é fato do post, não âncora: não conta."""
+    chaves = {k for k in (chaves or ()) if not eh_chave_link(k)}
     if not chaves:
         return None
     if chaves == {chave_cupom_geral(plat)}:
@@ -498,19 +503,27 @@ def adocao_obsoleta(msg_id_dest: int, ofertas: list) -> bool:
 # Estas chaves entram SÓ no conjunto de locks de identidade de
 # publicacao.enviar(): nunca em ofertas, família, banco ou decisão.
 # Nenhuma é chave real: `*` não ocorre em `cupb` (geral | <x>:<y> |
-# tema) e a espécie `url*` não existe (eh_chave_container exige `url`).
+# tema) e as espécies `url*` e `link*` não existem (eh_chave_container
+# exige `url`; eh_chave_link exige `link`).
 # ─────────────────────────────────────────────────────────────────
-def mutexes_de_adocao(ofertas, destinos: tuple = (), container: str = "") -> list:
+def mutexes_de_adocao(ofertas, destinos: tuple = (), container: str = "",
+                      ancora: str = "") -> list:
     """Mutexes de adoção do candidato (lista ordenada; vazia = nenhum):
       · `<plat>|cupb|*` — quem pode entrar em _adotar_cupom_sem_nome
         (só genérico ou só assinatura, sem destino e sem container);
       · `<plat>|url*|<live>` — toda mensagem com container: o separado
         (live + forte, que adota) e o que está nas ofertas (só-live, que
-        é adotado) usam a MESMA chave."""
+        é adotado) usam a MESMA chave;
+      · `<plat>|link*|<url>` — quem pode entrar em encontro_por_destino
+        (cupom sem código ou evento da página `ancora`): os dois lados da
+        mesma página usam a MESMA chave."""
     ofs = set(ofertas or ())
     if not ofs:
         return []
     mutexes = set()
+    if _lado_do_destino(ofs, ancora, destinos, container):
+        plat = next(iter(ofs)).split("|", 1)[0]
+        mutexes.add(f"{plat}|link*|{ancora}")
     if not destinos and not container:
         plat = next(iter(ofs)).split("|", 1)[0]
         if _so_cupom_sem_nome(ofs, plat) is not None:
@@ -680,6 +693,131 @@ def _registrar_lancamento(d, ativo: bool, chat, msg_id, ofertas,
         f" lembrete={'sim' if c.lembrete else 'nao'}"
         f" fontes_post={sorted(p.fontes) if p else []}"
         f" produto_no_post={'sim' if _tem_produto(d.post) else 'nao'}")
+
+
+# ─────────────────────────────────────────────────────────────────
+# ENCONTRO POR DESTINO — cupom sem código × evento da MESMA página
+#
+# Incidente 06–10/11 (Shopee Figurinhas, posts 35161×35162, 35393×35397,
+# 35541×35542, 35951×35957): a mesma campanha, com o MESMO link publicado,
+# saiu duas vezes por noite. "🚨 NOVA CHANCE! SHOPEE FIGURINHAS" (Fada) é
+# evento — identidade `url|<página>`; "Shopee Figurinhas, ganhe cupons de
+# até R$ 100 OFF" (Promotom) é cupom sem código — identidade `cupb|<tema>`,
+# que nunca leva a página. As duas identidades são certas para a sua
+# natureza, e a natureza depende de como cada fonte escreve o título; o
+# que não muda entre as fontes é a PÁGINA e o BENEFÍCIO.
+#
+# A matriz de encontro entre ofertas sem produto e sem código tinha uma
+# casa vazia:
+#   cupom sem código × cupom sem código → lançamento (Frente M, acima);
+#   evento × evento                      → a âncora `url|<página>`;
+#   cupom sem código × evento            → NADA — esta regra.
+# Regra (genérica, sem plataforma e sem vocabulário): mensagem NOVA sem
+# família, de um dos dois lados, e post vivo do OUTRO lado com
+#   · a MESMA página (o link canônico que a normalização derivou);
+#   · o MESMO lançamento pela régua da Frente M (compativeis == "igual":
+#     benefício igual e nenhum nome em conflito);
+#   · fonte DIFERENTE (mensagem nova da mesma fonte é liberação nova);
+#   · nenhuma âncora forte no post; não apagado pelo dono;
+# → o post é a família. Mais de um → ninguém (na dúvida, não funde). Só
+# a página não basta: o mesmo link de resgate serve campanhas diferentes
+# (posts 35646 e 35650 de 09/11 exibem o mesmo). Só o benefício também
+# não: campanhas diferentes têm o mesmo valor. Sem benefício declarado
+# dos dois lados, nada muda. Página que é container (live) é da Frente
+# LIVE; destino declarado tem autoridade própria.
+#
+# Para o post de cupom sem código ser encontrado pela página, ele EXIBE o
+# fato `<plat>|link|<página>` (como o post da live exibe o container). Não
+# é âncora: nenhuma mensagem emite essa espécie, então ela nunca casa por
+# sobreposição — só esta regra a consulta. A composição exibida já segue o
+# post na evolução, substituição, renascimento e fusão.
+# ─────────────────────────────────────────────────────────────────
+def chave_link(plat: str, url: str) -> str:
+    """Fato `<plat>|link|<url>`: o link que o post de cupom sem código EXIBE."""
+    return f"{plat}|link|{url}"
+
+
+def eh_chave_link(chave: str) -> bool:
+    partes = (chave or "").split("|", 2)
+    return len(partes) == 3 and partes[1] == "link" and bool(partes[2])
+
+
+def _lado_do_destino(ofertas, ancora: str, destinos: tuple = (),
+                     container: str = "") -> str:
+    """"cupom" (só cupom sem código da plataforma) | "evento" (só a âncora
+    da própria página) | "" (fora da regra)."""
+    ofs = set(ofertas or ())
+    if not ofs or not ancora or destinos or container:
+        return ""
+    plat = next(iter(ofs)).split("|", 1)[0]
+    url = f"{plat}|url|{ancora}"
+    if eh_chave_container(url):
+        return ""
+    if ofs == {url}:
+        return "evento"
+    if cupom_lancamento.candidato(ofs) == plat:
+        return "cupom"
+    return ""
+
+
+def link_exibido(ofertas, ancora: str, destinos: tuple = (),
+                 container: str = "") -> str:
+    """O fato de link que a mensagem faz o post EXIBIR, ou "". Só o lado
+    cupom sem código: o evento já tem a página na própria âncora."""
+    if _lado_do_destino(ofertas, ancora, destinos, container) != "cupom":
+        return ""
+    plat = next(iter(ofertas)).split("|", 1)[0]
+    return chave_link(plat, ancora)
+
+
+def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
+                         destinos: tuple = (), container: str = ""):
+    """Post vivo do OUTRO lado, mesma página e mesmo lançamento, ou None.
+    Só para mensagem NOVA sem família (quem chama garante). Nunca levanta:
+    erro = comportamento de hoje (post novo)."""
+    lado = _lado_do_destino(ofertas, ancora, destinos, container)
+    if not lado:
+        return None
+    plat = next(iter(ofertas)).split("|", 1)[0]
+    procura = (f"{plat}|url|{ancora}" if lado == "cupom"
+               else chave_link(plat, ancora))
+    try:
+        chat = str(chat)
+        c = None
+        aceitos = []
+        for mid, _n in db_overlap_posts([procura]):
+            est = db_get_post(mid) or {}
+            if est.get("delete_status"):
+                continue                  # apagado pelo dono: nunca é escolhido
+            if fortes(set(db_ofertas_de_post(mid)) | db_exibida(mid)):
+                continue                  # o post tem identidade forte
+            if chat in {str(o) for o, _m in db_origens_do_post(mid)}:
+                continue                  # mesma fonte: liberação nova
+            # D.5 (Frente M): o perfil só é calculado quando há post que
+            # pode mudar a decisão — nunca para a mensagem sem par.
+            if c is None:
+                c = cupom_lancamento.perfil(texto or "", plat)
+            p = cupom_lancamento.perfil(est.get("texto") or "", plat)
+            if cupom_lancamento.compativeis(c, p) == "igual":
+                aceitos.append(mid)
+    except Exception as e:
+        log_out.error(f"❌ [DESTINO_ENCONTRO] {type(e).__name__}")
+        return None
+    if len(aceitos) > 1:
+        log_out.info(
+            f"🧬 [DESTINO_ENCONTRO_AMBIGUO] msg=({chat},{msg_id}) lado={lado}"
+            f" posts={aceitos} — mesma página e mesmo lançamento; nenhum é"
+            f" escolhido")
+        return None
+    if not aceitos:
+        return None
+    log_out.info(
+        f"🧬 [DESTINO_ENCONTRO] msg=({chat},{msg_id}) post:{aceitos[0]}"
+        f" lado={lado} chaves={sorted(ofertas) if lado == 'cupom' else 'url'}"
+        f" nome={c.nome or '-'} pct={c.pct or '-'}"
+        f" valores={','.join(sorted(c.valores)) or '-'}"
+        f" — mesma página, mesmo lançamento, outra fonte")
+    return aceitos[0]
 
 
 # ─────────────────────────────────────────────────────────────────
