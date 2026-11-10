@@ -275,6 +275,23 @@ def _init_db():
             chat TEXT NOT NULL, msg_id INTEGER NOT NULL, chave TEXT NOT NULL,
             ts_entrada REAL NOT NULL, atual INTEGER NOT NULL,
             PRIMARY KEY(chat, msg_id, chave));
+        CREATE TABLE IF NOT EXISTS curadoria_sinal(
+            chat TEXT NOT NULL, msg_id INTEGER NOT NULL, sinal_id INTEGER NOT NULL,
+            ts_sinal REAL NOT NULL, ts REAL NOT NULL, PRIMARY KEY(chat, msg_id));
+        CREATE TABLE IF NOT EXISTS comentario_repasse(
+            chat TEXT NOT NULL, msg_id INTEGER NOT NULL, dest INTEGER NOT NULL,
+            estado TEXT NOT NULL, resposta INTEGER, texto TEXT NOT NULL,
+            ts REAL NOT NULL, ts_estado REAL NOT NULL,
+            PRIMARY KEY(chat, msg_id));
+        DROP INDEX IF EXISTS idx_crp_dest;
+        CREATE INDEX IF NOT EXISTS idx_crp_dest_n ON comentario_repasse(dest);
+        CREATE TABLE IF NOT EXISTS comentario_dono(
+            dest INTEGER PRIMARY KEY, chat TEXT NOT NULL, msg_id INTEGER NOT NULL,
+            ts REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS comentario_lote(
+            chat TEXT NOT NULL, msg_id INTEGER NOT NULL, dest INTEGER NOT NULL,
+            PRIMARY KEY(chat, msg_id, dest));
+        CREATE INDEX IF NOT EXISTS idx_cl_dest ON comentario_lote(dest, chat);
         CREATE INDEX IF NOT EXISTS idx_lc_plat     ON links_cache(plat);
         CREATE INDEX IF NOT EXISTS idx_lc_ts       ON links_cache(ts);
         CREATE INDEX IF NOT EXISTS idx_sl_code     ON short_links(code);
