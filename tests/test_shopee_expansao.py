@@ -67,12 +67,21 @@ URL_LIVE = ("https://live.shopee.com.br/universal-link/share?from=live"
 
 
 class _Rede:
-    """Expansão e API de afiliados em memória, com contagem."""
+    """Expansão e API de afiliados em memória, com contagem.
+
+    O PRIMEIRO SALTO do encurtador (afiliacao._primeiro_salto) responde
+    sempre "resposta sem destino aproveitável": a expansão segue pelo
+    resolvedor genérico simulado (`desencurtar`), exatamente como estes
+    testes a exercitavam antes do caminho rápido. O caminho rápido é
+    provado contra servidor HTTP local real em test_shopee_um_salto."""
 
     def __init__(self, expansao, api=None):
         self.expansao = expansao            # url -> str | Exception
         self.api = api or (lambda u: f"https://s.shopee.com.br/NOSSO{abs(hash(u)) % 9999}")
         self.chamadas_api, self.chamadas_exp = [], []
+
+    async def primeiro_salto(self, url, sessao):
+        return shp.SALTO_FALLBACK, "simulado"
 
     async def desencurtar(self, url, sessao, depth=0):
         self.chamadas_exp.append(url)
@@ -95,17 +104,19 @@ def _limpar_memoria():
 
 def _com_rede(rede, coro_fn):
     """Roda `coro_fn()` com a rede simulada, banco e memória limpos."""
-    real_d, real_s = shp.desencurtar, shp._chamar_servico_afiliados
+    real_d, real_s, real_p = shp.desencurtar, shp._chamar_servico_afiliados, shp._primeiro_salto
 
     async def _run():
         g._init_globals()
         _limpar_memoria()
         config._SEM_HTTP = asyncio.Semaphore(20)
         shp.desencurtar, shp._chamar_servico_afiliados = rede.desencurtar, rede.servico
+        shp._primeiro_salto = rede.primeiro_salto
         try:
             return await coro_fn()
         finally:
             shp.desencurtar, shp._chamar_servico_afiliados = real_d, real_s
+            shp._primeiro_salto = real_p
     _zerar_banco()
     return asyncio.run(_run())
 
