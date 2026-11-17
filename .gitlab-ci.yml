@@ -1,4 +1,5 @@
-# CI do FOGUETÃO no GitLab — portão da main (job obrigatório: "testes").
+# CI do FOGUETÃO no GitLab — portão da main (job obrigatório: "testes") e
+# deploy manual da main para a Railway (job "deploy", no fim do arquivo).
 #
 # Mesmo critério do .github/workflows/ci.yml (o CI do GitHub, parado desde a
 # suspensão da conta): a suíte REAL — cada tests/test_*.py como programa
@@ -49,3 +50,33 @@ testes:
     - python -m compileall -q -x '(^|/)(\.git|\.cache|\.venv|venv|tests|testes_ml)(/|$)' .
     # Suíte standalone (tests/test_*.py)
     - PYTHON=python bash scripts/testes.sh
+
+# Deploy do worker na Railway — substitui o "Wait for CI" do GitHub.
+#   · só no pipeline da main, só depois do job "testes" verde (needs);
+#   · MANUAL: quem aperta o play é o dono (deploy com volume tem uma janela
+#     curta sem bot — o dono escolhe a hora);
+#   · só existe com RAILWAY_TOKEN (token de PROJETO da Railway, ambiente de
+#     produção) em variável PROTEGIDA e MASCARADA do GitLab — pipeline de MR
+#     nunca enxerga variável protegida;
+#   · resource_group: um deploy por vez, na ordem dos commits.
+# Nunca apontar este job para outro serviço ou ambiente: seria um segundo
+# worker com a sessão de produção (CLAUDE.md §7).
+deploy:
+  stage: deploy
+  image:
+    # Railway CLI 5.70.0 (16/10/2026), fixada por digest.
+    name: ghcr.io/railwayapp/cli:5.70.0@sha256:9ffb93e814f3c1e7d54c7ce9c923e635ab19046ec2377c27fccedb29e4ec9d5c
+    entrypoint: [""]
+  needs: [testes]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $RAILWAY_TOKEN
+      when: manual
+  allow_failure: true
+  interruptible: false
+  resource_group: producao
+  timeout: 30 minutes
+  variables:
+    RAILWAY_SERVICE_ID: ec1b8e14-b3fd-4149-a373-2b0237b7e291   # worker
+  script:
+    - railway --version
+    - railway up --service "$RAILWAY_SERVICE_ID" --ci
