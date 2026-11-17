@@ -111,7 +111,8 @@ cliques de configuração no GitLab e na Railway.
   3.13.13, o da produção) em todo MR e em todo commit da `main`.
 - Deploy: job `deploy` do pipeline da `main`, **manual** (o dono aperta o
   play), só depois do `testes` verde, com `RAILWAY_TOKEN` (token de projeto da
-  Railway) em variável protegida e mascarada do GitLab.
+  Railway) em variável protegida, mascarada e com escopo de ambiente
+  `producao` — só o job `deploy` a enxerga.
 - O Claude Code age no GitLab com o token `claude-code`, da conta do dono, só
   com `write_repository` e `read_api`: envia branches e abre MR, mas não faz
   merge pela API nem muda configuração. O GitLab registra as ações como do

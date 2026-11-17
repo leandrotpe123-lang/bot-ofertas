@@ -55,9 +55,9 @@ testes:
 #   · só no pipeline da main, só depois do job "testes" verde (needs);
 #   · MANUAL: quem aperta o play é o dono (deploy com volume tem uma janela
 #     curta sem bot — o dono escolhe a hora);
-#   · só existe com RAILWAY_TOKEN (token de PROJETO da Railway, ambiente de
-#     produção) em variável PROTEGIDA e MASCARADA do GitLab — pipeline de MR
-#     nunca enxerga variável protegida;
+#   · RAILWAY_TOKEN (token de PROJETO da Railway, ambiente de produção) em
+#     variável PROTEGIDA, MASCARADA e com escopo de ambiente "producao": só
+#     este job a enxerga — nem o job "testes" da main, nem pipeline de MR;
 #   · resource_group: um deploy por vez, na ordem dos commits.
 # Nunca apontar este job para outro serviço ou ambiente: seria um segundo
 # worker com a sessão de produção (CLAUDE.md §7).
@@ -69,8 +69,11 @@ deploy:
     entrypoint: [""]
   needs: [testes]
   rules:
-    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $RAILWAY_TOKEN
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
       when: manual
+  environment:
+    name: producao
+    deployment_tier: production
   allow_failure: true
   interruptible: false
   resource_group: producao
@@ -78,5 +81,6 @@ deploy:
   variables:
     RAILWAY_SERVICE_ID: ec1b8e14-b3fd-4149-a373-2b0237b7e291   # worker
   script:
+    - '[ -n "$RAILWAY_TOKEN" ] || { echo "RAILWAY_TOKEN ausente: variável protegida, mascarada, escopo producao"; exit 1; }'
     - railway --version
     - railway up --service "$RAILWAY_SERVICE_ID" --ci
