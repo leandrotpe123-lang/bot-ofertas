@@ -742,10 +742,22 @@ def eh_chave_link(chave: str) -> bool:
     return len(partes) == 3 and partes[1] == "link" and bool(partes[2])
 
 
+def _eh_chave_codigo(chave: str) -> bool:
+    partes = (chave or "").split("|", 2)
+    return len(partes) == 3 and partes[1] == "cup" and bool(partes[2])
+
+
 def _lado_do_destino(ofertas, ancora: str, destinos: tuple = (),
                      container: str = "") -> str:
-    """"cupom" (só cupom sem código da plataforma) | "evento" (só a âncora
-    da própria página) | "" (fora da regra)."""
+    """"cupom" (só cupom sem código da plataforma) | "codigo" (só cupons COM
+    código) | "evento" (só a âncora da própria página) | "" (fora da regra).
+
+    [Destino comum] O cupom com código entra pelo MESMO caminho: "🚨 Novo
+    Cupom Amazon R$100 OFF acima de R$999 BLACK100OFF" (Fada 18688) e "Ganhe
+    R$ 100 em compras acima de R$ 999" (Promotom 114559) apontam a MESMA
+    página PSP e saíram em dois posts (18/11; o dono apagou um). `ancora`
+    é a página que a mensagem EXIBE — vazia quando o link é de um produto
+    (o produto-veículo de um cupom nunca é a página da campanha)."""
     ofs = set(ofertas or ())
     if not ofs or not ancora or destinos or container:
         return ""
@@ -757,14 +769,17 @@ def _lado_do_destino(ofertas, ancora: str, destinos: tuple = (),
         return "evento"
     if cupom_lancamento.candidato(ofs) == plat:
         return "cupom"
+    if all(_eh_chave_codigo(k) and k.split("|", 1)[0] == plat for k in ofs):
+        return "codigo"
     return ""
 
 
 def link_exibido(ofertas, ancora: str, destinos: tuple = (),
                  container: str = "") -> str:
     """O fato de link que a mensagem faz o post EXIBIR, ou "". Só o lado
-    cupom sem código: o evento já tem a página na própria âncora."""
-    if _lado_do_destino(ofertas, ancora, destinos, container) != "cupom":
+    cupom (sem ou com código): o evento já tem a página na própria âncora."""
+    if _lado_do_destino(ofertas, ancora, destinos, container) not in (
+            "cupom", "codigo"):
         return ""
     plat = next(iter(ofertas)).split("|", 1)[0]
     return chave_link(plat, ancora)
@@ -779,7 +794,7 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
     if not lado:
         return None
     plat = next(iter(ofertas)).split("|", 1)[0]
-    procura = (f"{plat}|url|{ancora}" if lado == "cupom"
+    procura = (f"{plat}|url|{ancora}" if lado in ("cupom", "codigo")
                else chave_link(plat, ancora))
     try:
         chat = str(chat)
@@ -789,10 +804,16 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
             est = db_get_post(mid) or {}
             if est.get("delete_status"):
                 continue                  # apagado pelo dono: nunca é escolhido
-            if fortes(set(db_ofertas_de_post(mid)) | db_exibida(mid)):
-                continue                  # o post tem identidade forte
+            chaves = set(db_ofertas_de_post(mid)) | db_exibida(mid)
+            if {k for k in fortes(chaves) if not _eh_chave_codigo(k)}:
+                continue                  # identidade forte além do código
+                                          # (produto, destino declarado)
             if chat in {str(o) for o, _m in db_origens_do_post(mid)}:
                 continue                  # mesma fonte: liberação nova
+            if lado == "codigo" and not (
+                    {k for k in chaves if _eh_chave_codigo(k)} <= set(ofertas)):
+                continue                  # código diferente: o código é a
+                                          # identidade — nunca junta pela página
             # D.5 (Frente M): o perfil só é calculado quando há post que
             # pode mudar a decisão — nunca para a mensagem sem par.
             if c is None:

@@ -86,7 +86,7 @@ async def enviar(montada: MensagemMontada,
     # decisão). Ver familia.mutexes_de_adocao.
     travas = sorted(set(ofertas) | set(familia.mutexes_de_adocao(
         ofertas, destinos, _container_de(norm, ofertas),
-        ancora=getattr(norm, "ancora_url", "") or "")))
+        ancora=_pagina_exibida(norm))))
 
 # ── Camada 0: ORIGEM (Fase 1 do MB) — lock mais externo (I6) ──
     if norm is not None:
@@ -188,6 +188,15 @@ async def _enviar_resolvido(montada: MensagemMontada,
             await convergencia.consolidar(escrito)
 
 
+def _pagina_exibida(norm) -> str:
+    """[Destino comum] A página que a mensagem exibe, para o encontro por
+    destino: a âncora de URL — vazia quando o link é de um PRODUTO (o
+    produto-veículo de um cupom nunca é a página da campanha)."""
+    if norm is None or getattr(norm, "ids_globais", None):
+        return ""
+    return getattr(norm, "ancora_url", "") or ""
+
+
 def _container_de(norm: Optional[MensagemNormalizada], ofertas: list) -> str:
     """[Container] a chave da live da mensagem, quando a identidade dela
     é outra (forte): só serve para ADOTAR o post da mesma live com
@@ -237,7 +246,7 @@ async def _enviar_inner(montada: MensagemMontada,
         # Alvo FIXADO pelo vínculo de Origem (I2): edit de origem
         # vinculada nunca re-casa por conteúdo em outro post.
         container = _container_de(norm, ofertas)
-        ancora = getattr(norm, "ancora_url", "") or ""
+        ancora = _pagina_exibida(norm)
         # O texto publicado traz o link da live: a composição EXIBIDA
         # inclui a chave do container (fraca — não conta como estrutura),
         # para que mensagens só-live do mesmo produto continuem achando o

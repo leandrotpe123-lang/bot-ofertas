@@ -164,7 +164,8 @@ def test_01_retrato(r):
     r.check(("shopee|link*|" + FIGURINHAS) in set(mf) & set(mp), "01.mesmo_mutex", f"{mf} {mp}")
     live = "https://live.shopee.com.br/live/7199917"
     fora = (("produto", ["shopee|338371559.22593482107"], FIGURINHAS),
-            ("codigo", ["shopee|cup|FONE10"], FIGURINHAS),
+            ("codigo_com_produto", ["shopee|cup|FONE10", "shopee|338371559.22593482107"],
+             FIGURINHAS),
             ("live", ["shopee|url|" + live], live),          # Frente LIVE
             ("cupom_da_live", ["shopee|cupb|v:10-50"], live),
             ("destino", ["mercadolivre|dest|mercadolivre:lista:_Container_x"], FIGURINHAS))
@@ -172,6 +173,13 @@ def test_01_retrato(r):
         r.check(familia._lado_do_destino(ofs, pagina) == ""
                 and not any("link*" in m for m in familia.mutexes_de_adocao(
                     ofs, ancora=pagina)), f"01.fora_da_regra.{rot}")
+    # [Destino comum] o cupom COM código entra na regra (lado "codigo"), com o
+    # mesmo mutex da página; só códigos — produto junto continua fora (acima)
+    r.check(familia._lado_do_destino(["shopee|cup|FONE10"], FIGURINHAS) == "codigo"
+            and ("shopee|link*|" + FIGURINHAS) in familia.mutexes_de_adocao(
+                ["shopee|cup|FONE10"], ancora=FIGURINHAS)
+            and familia.link_exibido(["shopee|cup|FONE10"], FIGURINHAS)
+            == "shopee|link|" + FIGURINHAS, "01.codigo_entra_na_regra")
     r.check(familia._lado_do_destino(identidades(promotom), "") == ""
             and familia._lado_do_destino(identidades(promotom), FIGURINHAS,
                                          destinos=("x",)) == ""
@@ -271,12 +279,23 @@ def test_06_nao_junta(r):
         real(FADA, "🔥 Cupom Shopee Tech R$ 30 OFF em R$ 299\n\nhttps://s.shopee.com.br/x"),
         real(PROMOTOM, "🔥 Cupom Shopee Moda R$ 30 OFF em R$ 299\n\nhttps://s.shopee.com.br/x")])
 
-    # post com âncora forte (aprendida): não é escolhido
-    async def forte(c):
+    # post com âncora forte (aprendida) que NÃO é código — produto ou destino
+    # declarado: não é escolhido
+    for rot, forte_k in (("produto", "shopee|338371559.22593482107"),
+                         ("destino", "shopee|dest|shopee:lista:figurinhas")):
+        async def forte(c, forte_k=forte_k):
+            n = real(PROMOTOM, PROMOTOM_113683)
+            await E.pub(n)
+            db_absorver_ofertas(E.principal_de(c, n), [forte_k])
+        _dois(r, f"post_com_forte_{rot}", [real(FADA, FADA_18368)], antes=forte)
+    # [Destino comum] o código aprendido NÃO barra mais: o cupom com código da
+    # mesma página e do mesmo benefício é o mesmo lançamento (ver teste 12)
+    async def com_codigo(c):
         n = real(PROMOTOM, PROMOTOM_113683)
         await E.pub(n)
         db_absorver_ofertas(E.principal_de(c, n), ["shopee|cup|FIGURA10"])
-    _dois(r, "post_com_forte", [real(FADA, FADA_18368)], antes=forte)
+    c, _out = _rodar([real(FADA, FADA_18368)], antes=com_codigo)
+    r.check(len(_posts(c)) == 1, "06.codigo_aprendido_nao_barra", f"{list(_posts(c))}")
 
     # post apagado pelo dono: nunca é escolhido
     async def apagado(c):

@@ -406,6 +406,12 @@ def nome_declarado(texto: str, plat: str) -> str:
     if not re_plat.search(t):
         return ""
     t = re_plat.sub(" ", t)
+    # [Destino comum] CONDIÇÃO do benefício não é nome: "Cupom Amazon R$40
+    # OFF em compras acima de R$199" (Fada 18660, Samuel 128150, 16/11)
+    # dava o nome `compras` e separava o cupom BLACK40 do evento "Ganhe
+    # R$ 40 off em compras acima de R$ 199" da MESMA página. Sai com as
+    # formas que a leitura de condições reconhece, antes dos valores.
+    t = _sem_condicoes(t)
     # valor monetário sai ANTES da busca de evento: "R$ 9.90" não é 9.9
     t = re.sub(r"r\$\s*\d[\d.,]*", " ", t)
     eventos = _RE_NOME_EVENTO.findall(t)
@@ -443,6 +449,14 @@ _RE_ASS_PCT = re.compile(
     r"\b(\d{1,3})\s*%\s*off"
     r"(?:\s*,?\s*(?:limite|limitad[oa]\s+a)\s*(?:de\s+)?r\$\s*(\d[\d.,]*))?")
 _RE_ASS_VLR = re.compile(r"r\$\s*(\d[\d.,]*)\s*off")
+# [Destino comum] O benefício escrito como a página da campanha o escreve,
+# sem "OFF": "Ganhe R$ 100 em compras acima de R$ 999" (Promotom 114559,
+# PSP da Amazon, 18/11), "Exclusivo Prime: Ganhe R$ 25 em compras a partir
+# de R$ 80" (Fada 15571), "Ganhe R$ 20 na próxima compra" (Fumotom 42490).
+_GANHE = r"\b(?:ganhe|economize)\s+r\$\s*(\d[\d.,]*)"
+_RE_ASS_GANHE = re.compile(
+    _GANHE + r"\s+(?:em|na|nas|no)\s+(?:sua\s+)?(?:compras?|proxima)"
+    r"(?:\s+(?:acima|a\s*partir)\s+de\s*r\$\s*(\d[\d.,]*))?")
 # "Cupom Shopee 20/69" no título: R$20 OFF em R$69. O mínimo maior que
 # o dobro do desconto separa da data ("30/09").
 _RE_ASS_ABREV = re.compile(r"(?<![\d/.,])(\d{1,4})/(\d{2,5})(?![\d/])")
@@ -482,6 +496,10 @@ def assinatura_do_beneficio(texto: str) -> tuple:
     ass = {f"v:{_valor(m.group(1))}-{_valor(m.group(2))}"
            + _marca_de_incerteza(lidos.get(m.start()))
            for m in _RE_ASS_PAR.finditer(t)}
+    for m in _RE_ASS_GANHE.finditer(t):
+        ass.add((f"v:{_valor(m.group(1))}-{_valor(m.group(2))}" if m.group(2)
+                 else f"v:{_valor(m.group(1))}")
+                + _marca_de_incerteza(lidos.get(m.start(1) - _recuo_moeda(t, m.start(1)))))
     for a, b in _RE_ASS_ABREV.findall(_sem_acento(_linha_titulo(texto))):
         if int(a) >= 5 and int(b) > 2 * int(a):
             ass.add(f"v:{a}-{b}")
@@ -613,6 +631,10 @@ _RE_SEM_MINIMO = re.compile(r"\bsem\s+(?:valor\s+)?minimo\b")
 _RE_ANCORA_PCT = re.compile(r"(?<![\d.,])(\d{1,3})\s*%")
 _RE_ANCORA_VLR = re.compile(_MOEDA_COND + r"\s*(?:de\s+)?(?:off|desconto)\b")
 _RE_MOEDA_SOLTA = re.compile(_MOEDA_COND)
+# "ganhe R$ N em compras" sem OFF (ver _RE_ASS_GANHE): o valor é benefício
+_RE_ANCORA_GANHE = re.compile(
+    r"\b(?:ganhe|economize)\s+r\$\s*" + _NUM_COND
+    + r"(?=\s+(?:em|na|nas|no)\s+(?:sua\s+)?(?:compras?|proxima))")
 # moeda que não é "R$" ("RF$ 500", "US$ 50", "$ 50"): a leitura não a
 # entende — é resíduo, nunca condição e nunca ausência
 _RE_MOEDA_ESTRANHA = re.compile(r"(?<![a-z0-9$])(?!r\$)[a-z]{0,3}\$\s*\d[\d.,]*")
@@ -692,6 +714,10 @@ def _ler_beneficios(t: str) -> tuple:
         for m in _RE_ANCORA_VLR.finditer(linha):
             if livre(m.start(), m.end()):
                 ancoras.append([m.start(), m.end(), VALOR, _valor(m.group(1))])
+        for m in _RE_ANCORA_GANHE.finditer(linha):
+            ini = m.start(1) - _recuo_moeda(linha, m.start(1))
+            if livre(ini, m.end(1)):
+                ancoras.append([ini, m.end(1), VALOR, _valor(m.group(1))])
         for m in _RE_ANCORA_PCT.finditer(linha):
             if _PCT_MIN <= int(m.group(1)) <= _PCT_MAX and livre(m.start(), m.end()):
                 tipo = (CASHBACK if _RE_CASHBACK_APOS.match(linha[m.end():])
@@ -758,6 +784,20 @@ def _ler_beneficios(t: str) -> tuple:
         teto=_condicao(d["teto"]), compra_max=_condicao(d["compra_max"]),
         residuo=tuple(sorted(set(d["residuo"]))), posicao=d["pos"])
         for d in lidos)
+
+
+def _recuo_moeda(t: str, pos: int) -> int:
+    """Quantos caracteres antes de `pos` (o número) começa o "r$"."""
+    i = t.rfind("r$", 0, pos)
+    return pos - i if i >= 0 else 0
+
+
+def _sem_condicoes(t: str) -> str:
+    """O título (normalizado) sem os trechos que são CONDIÇÃO de benefício:
+    as formas de _FORMAS_CONDICAO e o "sem mínimo"."""
+    for _papel, rx in _FORMAS_CONDICAO:
+        t = rx.sub(" ", t)
+    return _RE_SEM_MINIMO.sub(" ", t)
 
 
 def beneficios_declarados(texto: str) -> tuple:
