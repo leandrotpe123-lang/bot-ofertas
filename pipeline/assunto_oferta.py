@@ -152,14 +152,28 @@ _RE_DESC_VAL = re.compile(
 _COND_PISO = (          # piso: compra mínima para o cupom valer
     "em",               # Shopee/Amazon: "R$129 OFF em R$599: AQU3C808AF"
     "acima de",         # Mercado Livre: "R$100 OFF acima de R$899"
+    # [18/11] Cupom com link-veículo virava post do PRODUTO porque a
+    # condição não era reconhecida e contava como preço de item:
+    "em compras de",    # Fada 2482: "R$ 200 OFF em compras de R$1.100"
+    "em compras +",     # Samuel 120658: "5% OFF a mais em compras + R$ 80.00"
+    "a partir de",      # Promotom 105426: "15% OFF em compras a partir de …"
+    "a partir",         # Samuel 110022: "10% OFF em compras a partir R$ 800.00"
+    "compra mínima",    # Fada 2789: "20% OFF compra mínima R$30, limitado a R$300"
+    "compra minima",    #   idem, sem acento
+    "mínimo",           # Fada 679: "R$8 OFF mínimo R$50"
+    "minimo",           #   idem, sem acento
 )
 _COND_TETO = (          # teto: desconto máximo concedido
     "limite",           # ML/Shopee: "15% OFF acima de R$79, limite R$60"
     "até",              # Magalu/Pelando: "20% OFF até R$ 500: PELANDO20"
     "ate",              #   idem, sem acento
+    "limite de",        # Samuel 110930: "15% OFF acima de R$ 79, limite de R$ 80"
+    "limitado a",       # Promotom 114525 (17/11): "15% OFF adicional em compras,
+                        #   limitado a R$ 300.00: BLACKPRIME15"; Samuel 126058
+    "limitada a",       #   idem, feminino
 )
 _RE_COND_BENEFICIO = re.compile(
-    r"\b(?:" + "|".join(f.replace(" ", r"\s+")
+    r"\b(?:" + "|".join(re.escape(f).replace(r"\ ", r"\s+")
                         for f in _COND_PISO + _COND_TETO)
     + r")\s*(r?\$)", re.I)
 
