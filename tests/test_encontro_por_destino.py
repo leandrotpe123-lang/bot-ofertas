@@ -43,6 +43,11 @@ entra como URL longa, como chega depois de expandida.
   07  o fato exibido não muda as regras de sempre: genérico × assinatura
       com links, post apagado (_plataforma_cupb), nunca casa por overlap
   08  CORRIDA: as duas mensagens ao mesmo tempo → UM post (mutex da página)
+  11  PONTE × E4 (revisão de segurança, bloqueador 5): benefício INCERTO
+      (resíduo colado ou na mesma linha, moeda com erro), AMBÍGUO (dois
+      mínimos) ou NÃO RECONHECIDO ("acima de 500 reais"), do lado do cupom
+      ou do evento, nunca justifica unir — nas duas ordens e simultâneo; o
+      mesmo par limpo continua UM post
 
     python tests/test_encontro_por_destino.py
 """
@@ -366,6 +371,60 @@ def test_08_corrida_mesmo_instante(r):
         c, out = _rodar(ns, cli=E.Cliente(latencia_principal=0.05), juntos=True)
         r.check(len(_posts(c)) == 1, f"08.{ordem}.um_post", f"{list(_posts(c))}")
         r.check(len(set(out.values())) == 1, f"08.{ordem}.mesmo_post", str(out))
+
+
+FIG_CUPOM = "Shopee Figurinhas, ganhe cupons de até R$ 100 OFF"
+DUVIDAS = (   # lado, texto — a página e o nome são os do caso real
+    ("cupom", "residuo_linha_colada", FIG_CUPOM + "\nlimie R$ 300\n\nhttps://s.shopee.com.br/x"),
+    ("cupom", "residuo_mesma_linha", FIG_CUPOM + ", limie R$ 300\n\nhttps://s.shopee.com.br/x"),
+    ("cupom", "moeda_com_erro", FIG_CUPOM + " em RF$ 500\n\nhttps://s.shopee.com.br/x"),
+    ("cupom", "ambiguo_dois_minimos",
+     FIG_CUPOM + ", mínimo R$ 500, mínimo R$ 600\n\nhttps://s.shopee.com.br/x"),
+    ("cupom", "nao_reconhecido_sem_rs", FIG_CUPOM + "\nacima de 500 reais\n\nhttps://s.shopee.com.br/x"),
+    ("evento", "evento_com_residuo",
+     "🚨 NOVA CHANCE! SHOPEE FIGURINHAS\n\n-Colecione figurinhas e ganhe cupons de até "
+     "R$100 OFF\nlimie R$ 300\n\nhttps://s.shopee.com.br/9V1waPJ7xg"),
+)
+
+
+def test_11_ponte_so_com_beneficio_provado(r):
+    """Bloqueador 5: a ponte junta evento e cupom só com o MESMO lançamento
+    PROVADO (compativeis == "igual"). Dúvida do E4 — resíduo, ambiguidade,
+    valor não reconhecido — de qualquer lado, em qualquer ordem, no mesmo
+    instante: dois posts (duplicata revisável), nunca fusão."""
+    evento, cupom = FADA_18368, PROMOTOM_113683
+    pe = CL.perfil(real(FADA, evento).texto_analise, "shopee")
+    for lado, rot, texto in DUVIDAS:
+        par = (real(FADA, texto), real(PROMOTOM, cupom)) if lado == "evento" else \
+              (real(FADA, evento), real(PROMOTOM, texto))
+        regua = CL.compativeis(CL.perfil(par[0].texto_analise, "shopee"),
+                               CL.perfil(par[1].texto_analise, "shopee"))
+        # nunca "igual": dúvida (compativel) ou conflito (o resíduo na mesma
+        # linha também muda o nome lido) — os dois impedem a ponte
+        r.check(regua in ("compativel", "conflito") and natureza(par[0]) == "evento"
+                and natureza(par[1]) == "cupom", f"11.{rot}.regua_nao_prova", regua)
+        for ordem in ("evento_antes", "cupom_antes", "juntos"):
+            ns = list(par) if ordem != "cupom_antes" else [par[1], par[0]]
+            ns = [real(n.chat, n.texto_analise) for n in ns]    # mensagens novas
+            if ordem == "juntos":
+                c, out = _rodar(ns, cli=E.Cliente(latencia_principal=0.05), juntos=True)
+            else:
+                c, out = _rodar(ns)
+            r.check(len(_posts(c)) == 2 and len(set(out.values())) == 2,
+                    f"11.{rot}.{ordem}.dois_posts", f"{list(_posts(c))} {out}")
+    # controle: o MESMO par, limpo, continua UM post nas três ordens
+    r.check(CL.compativeis(pe, CL.perfil(real(PROMOTOM, cupom).texto_analise, "shopee"))
+            == "igual", "11.limpo.regua_prova")
+    for ordem in ("evento_antes", "cupom_antes", "juntos"):
+        ns = [real(FADA, evento), real(PROMOTOM, cupom)]
+        if ordem == "cupom_antes":
+            ns.reverse()
+        if ordem == "juntos":
+            c, out = _rodar(ns, cli=E.Cliente(latencia_principal=0.05), juntos=True)
+        else:
+            c, out = _rodar(ns)
+        r.check(len(_posts(c)) == 1 and len(set(out.values())) == 1,
+                f"11.limpo.{ordem}.um_post", f"{list(_posts(c))} {out}")
 
 
 if __name__ == "__main__":
