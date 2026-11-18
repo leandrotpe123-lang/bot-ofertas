@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass, field
 from typing import Optional
 from pipeline.estado_evento import _RE_RETORNO
 from utils.cupom import linha_declara_cupom, linha_e_item_de_cupom
@@ -449,15 +450,218 @@ def _valor(bruto: str) -> str:
 def assinatura_do_beneficio(texto: str) -> tuple:
     """Assinaturas dos cupons declarados no escopo do benefício, em
     ordem canônica: `v:<desconto>-<mínimo>`, `p:<pct>[-<limite>]` e,
-    só sem nenhuma das duas, `v:<desconto>`. Vazio = nada declarado."""
+    só sem nenhuma das duas, `v:<desconto>`. Vazio = nada declarado.
+
+    [E4] O `<limite>` do percentual vem da leitura de condições
+    (beneficios_declarados) quando o padrão curto não o pegou: "20% OFF
+    acima de R$199, limite R$50" passa a ser `p:20-50`, a mesma chave de
+    "20% OFF, Limite de R$ 50 OFF". O portão do percentual é o de sempre
+    ("% OFF"); só o teto DECLARADO entra — ambíguo ou ausente, fica
+    `p:<pct>`, como antes."""
     t = _sem_acento(texto[:_ESCOPO_BENEFICIO].lower())
     ass = {f"v:{_valor(a)}-{_valor(b)}" for a, b in _RE_ASS_PAR.findall(t)}
     for a, b in _RE_ASS_ABREV.findall(_sem_acento(_linha_titulo(texto))):
         if int(a) >= 5 and int(b) > 2 * int(a):
             ass.add(f"v:{a}-{b}")
-    for p, lim in _RE_ASS_PCT.findall(t):
-        if _PCT_MIN <= int(p) <= _PCT_MAX:
-            ass.add(f"p:{p}-{_valor(lim)}" if lim else f"p:{p}")
+    tetos = None
+    for m in _RE_ASS_PCT.finditer(t):
+        p, lim = m.group(1), m.group(2)
+        if not _PCT_MIN <= int(p) <= _PCT_MAX:
+            continue
+        if lim:
+            ass.add(f"p:{p}-{_valor(lim)}")
+            continue
+        if tetos is None:
+            tetos = {b.posicao: b.teto for b in _ler_beneficios(t)
+                     if b.tipo == PERCENTUAL}
+        teto = tetos.get(m.start(1))
+        ass.add(f"p:{p}-{teto.valor}" if teto and teto.estado == DECLARADA
+                else f"p:{p}")
     if not ass:
         ass = {f"v:{_valor(a)}" for a in _RE_ASS_VLR.findall(t)}
     return tuple(sorted(ass))
+
+
+# ══════════ CONDIÇÕES DO BENEFÍCIO DECLARADO — piso, teto, compra máxima ══════════
+# [E4] Auditoria de identidade (replay de 03–09/11/2026): a assinatura
+# perdia o teto, e ninguém lia o mínimo, nos formatos reais de Fada e
+# Samuel:
+#   "20% OFF acima de R$199, limite R$50"   → `p:20`    (Fada, Samuel)
+#   "20% OFF, Limite de R$ 50 OFF"          → `p:20-50` (Promotom)
+#   "30% OFF em R$ 1, Limite de R$ 500 OFF" → `p:30`    (Promotom)
+# Em 108 códigos percentuais publicados por 2+ fontes naquela semana, 49
+# divergiam só por isso. E quem compara tratava a condição PERDIDA como
+# AUSENTE, e ausente é compatível.
+#
+# Cada benefício declarado vira um registro com as suas condições e o
+# ESTADO de cada uma:
+#   AUSENTE    o texto não fala dela;
+#   DECLARADA  falou, com um valor só;
+#   AMBIGUA    falou dois valores diferentes para o mesmo papel.
+# E o `residuo`: o que a cláusula tem de valor em R$, ou de palavra de
+# condição com número, que a leitura não soube atribuir ("limie R$ 300",
+# "limite 150", "limitado a 25,00"). Com resíduo, o benefício é
+# `nao_reconhecido`: falha de leitura NUNCA vira ausência. O resíduo vai
+# normalizado — o MESMO resíduo dos dois lados (o mesmo texto) não separa.
+#
+# Papéis — o mesmo conceito de _COND_PISO/_COND_TETO, com as formas que
+# aparecem no corpus das 5 fontes (10.504 percentuais, ago/2024–nov/2026):
+#   piso        compra mínima: "acima de R$79", "acima R$279", "em R$ 149",
+#               "a partir (de) R$ 800", "em compras + R$ 250", "compra
+#               mínima R$ 20", "comprando mais de R$ 49", "sem mínimo" (0)
+#   teto        desconto máximo: "limite (de) R$ 50 (OFF)", "(limitado a
+#               R$20)", "máx de R$ 50 OFF", "MÁXIMO DE R$10", "até R$ 500"
+#   compra_max  teto da COMPRA, não do desconto: "em compras até R$ 800",
+#               "em produtos de até R$800" (Magalu); "entre R$599 e
+#               R$2.000" declara piso e compra_max
+# A condição pertence ao benefício anterior na mesma linha (ou ao seguinte,
+# se vier antes de todos). Numa linha só dela, só quando a linha COMEÇA por
+# ela ("(limitado a R$20)" logo abaixo do benefício): "Frete grátis acima
+# de R$19" numa linha própria é outro benefício, e "Assine Meli+, a partir
+# de R$ 9,90" não é condição de cupom nenhum.
+AUSENTE, DECLARADA, AMBIGUA = "ausente", "declarada", "ambigua"
+PERCENTUAL, CASHBACK, VALOR = "p", "c", "v"
+
+
+@dataclass(frozen=True)
+class Condicao:
+    estado: str = AUSENTE
+    valor: str = ""          # canônico (_valor); AMBIGUA: "a|b"
+
+
+@dataclass(frozen=True)
+class BeneficioDeclarado:
+    tipo: str                # PERCENTUAL | CASHBACK | VALOR (em R$)
+    valor: str               # "20" (%) ou "30" (R$), canônico
+    piso: Condicao = Condicao()
+    teto: Condicao = Condicao()
+    compra_max: Condicao = Condicao()
+    residuo: tuple = ()      # o que a leitura não interpretou, normalizado
+    # onde o número do benefício começa no escopo normalizado; só liga a
+    # leitura ao padrão curto da assinatura, não descreve a oferta
+    posicao: int = field(default=0, compare=False)
+
+    @property
+    def nao_reconhecido(self) -> bool:
+        return bool(self.residuo)
+
+
+_NUM_COND = r"(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)"
+_MOEDA_COND = r"r\$\s*" + _NUM_COND
+_OFF_COND = r"(?:\s*(?:de\s+)?(?:off|desconto)\b)?"
+# Ordem = prioridade: a forma mais específica consome o trecho primeiro.
+_FORMAS_CONDICAO = tuple((papel, re.compile(rx)) for papel, rx in (
+    ("compra_max", r"\b(?:em|nas?|para)\s+(?:compras?|produtos?)\s+"
+                   r"(?:de\s+)?ate\s*" + _MOEDA_COND),
+    ("entre", r"\bentre\s*" + _MOEDA_COND + r"\s*e\s*" + _MOEDA_COND),
+    ("piso", r"\b(?:acima\s+(?:de\s+)?|a\s*partir\s+(?:de\s+)?|"
+             r"(?:em|nas?|para)\s+compras?\s+(?:acima\s+)?de|"
+             r"(?:comprando|compras?)\s+(?:de\s+)?mais\s+de|"
+             r"em\s+compras\s*\+\s*|"
+             r"(?:valor\s+|compra\s+)?min(?:imo|ima)?\b\.?\s*(?:de\s+)?|"
+             r"pedidos?\s+(?:acima\s+)?de)\s*" + _MOEDA_COND),
+    ("teto", r"\b(?:limite|limitad[oa]s?|max(?:imo)?|teto|desconto\s+maximo)"
+             r"\b\.?\s*(?:(?:a|de|em|com)\s+)?(?:ate\s*)?(?:de\s+)?"
+             + _MOEDA_COND + _OFF_COND),
+    ("teto", r"\bate\s*" + _MOEDA_COND + _OFF_COND),
+    ("piso", r"\bem\s*" + _MOEDA_COND),
+))
+_RE_SEM_MINIMO = re.compile(r"\bsem\s+(?:valor\s+)?minimo\b")
+_RE_ANCORA_PCT = re.compile(r"(?<![\d.,])(\d{1,3})\s*%")
+_RE_ANCORA_VLR = re.compile(_MOEDA_COND + r"\s*(?:de\s+)?(?:off|desconto)\b")
+_RE_MOEDA_SOLTA = re.compile(_MOEDA_COND)
+_RE_CONDICAO_NUA = re.compile(
+    r"\b(?:limite|limitad[oa]|acima\s+de|minimo|max(?:imo)?)\b\.?\s*"
+    r"(?:(?:de|a)\s+)?\d")
+_RE_LINHA_CONDICAO = re.compile(
+    r"^[^a-z0-9]*(?:limite|limitad[oa]|max(?:imo)?|minimo|valido|acima)\b")
+_RE_CASHBACK_APOS = re.compile(r"^\s*(?:de\s+)?(?:cashback|de\s+volta)")
+_PAPEIS = ("piso", "teto", "compra_max")
+
+
+def _condicao(valores: list) -> Condicao:
+    distintos = sorted(set(valores))
+    if not distintos:
+        return Condicao()
+    if len(distintos) == 1:
+        return Condicao(DECLARADA, distintos[0])
+    return Condicao(AMBIGUA, "|".join(distintos))
+
+
+def _fragmento(bruto: str) -> str:
+    """Resíduo normalizado: "R$ 1.299" = "r$1299"; o resto sem espaços."""
+    m = re.fullmatch(_MOEDA_COND, bruto)
+    return "r$" + _valor(m.group(1)) if m else re.sub(r"\s+", "", bruto)
+
+
+def _ler_beneficios(t: str) -> tuple:
+    """Leitura sobre o escopo JÁ normalizado (minúsculo, sem acento)."""
+    lidos, ultimo, base = [], None, 0
+    for linha in t.split("\n"):
+        ocupado, conds, ancoras = [], [], []
+
+        def livre(ini, fim):
+            return all(fim <= a or ini >= b for a, b in ocupado)
+
+        for papel, rx in _FORMAS_CONDICAO:
+            for m in rx.finditer(linha):
+                if not livre(m.start(), m.end()):
+                    continue
+                ocupado.append((m.start(), m.end()))
+                if papel == "entre":
+                    conds.append((m.start(), "piso", _valor(m.group(1))))
+                    conds.append((m.start(), "compra_max", _valor(m.group(2))))
+                else:
+                    conds.append((m.start(), papel, _valor(m.group(1))))
+        for m in _RE_SEM_MINIMO.finditer(linha):
+            if livre(m.start(), m.end()):
+                ocupado.append((m.start(), m.end()))
+                conds.append((m.start(), "piso", "0"))
+        for m in _RE_ANCORA_VLR.finditer(linha):
+            if livre(m.start(), m.end()):
+                ancoras.append([m.start(), m.end(), VALOR, _valor(m.group(1))])
+        for m in _RE_ANCORA_PCT.finditer(linha):
+            if _PCT_MIN <= int(m.group(1)) <= _PCT_MAX and livre(m.start(), m.end()):
+                tipo = (CASHBACK if _RE_CASHBACK_APOS.match(linha[m.end():])
+                        else PERCENTUAL)
+                ancoras.append([m.start(), m.end(), tipo, m.group(1)])
+        ancoras.sort()
+        ocupado.extend((a[0], a[1]) for a in ancoras)
+        achados = [dict(pos=base + a[0], tipo=a[2], valor=a[3], piso=[],
+                        teto=[], compra_max=[], residuo=[]) for a in ancoras]
+
+        def dono(pos):
+            antes = [b for a, b in zip(ancoras, achados) if a[0] <= pos]
+            if antes:
+                return antes[-1]
+            if achados:
+                return achados[0]
+            return ultimo if _RE_LINHA_CONDICAO.match(linha) else None
+
+        for pos, papel, valor in conds:
+            d = dono(pos)
+            if d is not None:
+                d[papel].append(valor)
+        if achados or conds:
+            for rx in (_RE_MOEDA_SOLTA, _RE_CONDICAO_NUA):
+                for m in rx.finditer(linha):
+                    if livre(m.start(), m.end()):
+                        d = dono(m.start())
+                        if d is not None:
+                            d["residuo"].append(_fragmento(m.group(0)))
+        lidos.extend(achados)
+        if achados:
+            ultimo = achados[-1]
+        base += len(linha) + 1
+    return tuple(BeneficioDeclarado(
+        tipo=d["tipo"], valor=d["valor"], piso=_condicao(d["piso"]),
+        teto=_condicao(d["teto"]), compra_max=_condicao(d["compra_max"]),
+        residuo=tuple(sorted(set(d["residuo"]))), posicao=d["pos"])
+        for d in lidos)
+
+
+def beneficios_declarados(texto: str) -> tuple:
+    """Benefícios declarados no escopo do benefício, cada um com piso, teto
+    e compra máxima e o estado de cada condição (AUSENTE | DECLARADA |
+    AMBIGUA), mais o `residuo` não interpretado. Pura. Ver o bloco acima."""
+    return _ler_beneficios(_sem_acento((texto or "")[:_ESCOPO_BENEFICIO].lower()))
