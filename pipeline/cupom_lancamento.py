@@ -35,8 +35,8 @@ from typing import Iterable, Optional
 
 from pipeline.assunto import beneficio_do_cupom
 from pipeline.assunto_oferta import (
-    AMBIGUA, CASHBACK, DECLARADA, PERCENTUAL, VALOR, assinatura_do_beneficio,
-    beneficios_declarados, nome_declarado)
+    AMBIGUA, AUSENTE, CASHBACK, DECLARADA, PERCENTUAL, VALOR,
+    assinatura_do_beneficio, beneficios_declarados, nome_declarado)
 
 __all__ = ["Perfil", "PostVivo", "Decisao", "perfil", "candidato",
            "pode_mudar", "classificar", "compativeis", "MANTER", "JUNTA",
@@ -361,8 +361,10 @@ def _valor_compativel(x: str, y: str) -> bool:
     "R$ 60 OFF em R$ 499" (v:60-499), o mesmo relâmpago de meia-noite — a
     Fada só não escreveu o mínimo. Mínimos declarados diferentes seguem
     diferentes (regra do dono, 15/10)."""
-    dx, _, mx = x[2:].partition("-")
-    dy, _, my = y[2:].partition("-")
+    # [E4] a marca de incerteza (`?…`) é da identidade; a dúvida é julgada
+    # pelas condições lidas (_condicoes), não como mínimo diferente
+    dx, _, mx = x[2:].partition("?")[0].partition("-")
+    dy, _, my = y[2:].partition("?")[0].partition("-")
     return dx == dy and (mx == my or not mx or not my)
 
 
@@ -393,15 +395,78 @@ def _condicoes(xs, ys, exige_leitura: bool) -> str:
         leitura a exigir: vale o critério de antes."""
     if xs is None or ys is None:
         return "igual"
-    # Lista × cupom avulso: o avulso é UM dos cupons da lista — compara-se
-    # PAR a PAR (mesmo desconto), como _valor_compativel; nunca as condições
-    # da lista inteira misturadas ("R$5 OFF em R$25 / R$10 OFF em R$60" da
-    # Fada contém o "R$ 5 OFF em R$ 25" da Promotom — 456 pares reais).
-    rs = {_par(x, y) for x in xs for y in ys if x.valor == y.valor}
-    if not rs:
+    xs, ys = _essenciais(xs), _essenciais(ys)
+    # PAREAMENTO (lista × avulso, lista × lista) — revisão de segurança:
+    #   · agrupa pelo valor que identifica o benefício (o % ou o desconto);
+    #     compara TODOS os grupos em comum, nunca só o primeiro;
+    #   · num grupo, cada benefício do lado menor precisa de EXATAMENTE UM
+    #     par igual do outro lado, e cada par serve uma vez só (o avulso
+    #     "10% OFF" contra "10% limite 40" e "10% limite 150" da mesma lista
+    #     é ambíguo, não igual);
+    #   · QUALQUER grupo em conflito declarado → diferente: um par igual não
+    #     esconde outro conflito; sem conflito, qualquer dúvida → incerta;
+    #   · a lista que CONTÉM o avulso pode ter cupons a mais ("R$5 OFF em
+    #     R$25 / R$10 OFF em R$60" da Fada contém o "R$ 5 OFF em R$ 25" da
+    #     Promotom — 456 pares reais); cupons a mais dos DOIS lados são
+    #     composições diferentes → incerta.
+    vx, vy = {b.valor for b in xs}, {b.valor for b in ys}
+    comuns = vx & vy
+    if not comuns:
         return "condicao_incerta" if exige_leitura else "igual"
-    return ("igual" if "igual" in rs else
-            "condicao_incerta" if "condicao_incerta" in rs else "diferente")
+    rels = {_grupo([b for b in xs if b.valor == v], [b for b in ys if b.valor == v])
+            for v in comuns}
+    if "diferente" in rels:
+        return "diferente"
+    if (vx - vy) and (vy - vx):
+        return "condicao_incerta"
+    return "condicao_incerta" if "condicao_incerta" in rels else "igual"
+
+
+def _so_mencao(b) -> bool:
+    """O benefício escrito sem nenhuma condição e sem resíduo: "Cupom 50%
+    OFF Amazon" no título, "4 Resgate o cupom de 30% OFF" no tutorial."""
+    return not b.residuo and all(
+        getattr(b, papel).estado == AUSENTE
+        for papel in ("piso", "teto", "compra_max"))
+
+
+def _essenciais(bs) -> list:
+    """Os benefícios de UM lado que dizem algo ao pareamento:
+      · a MENÇÃO de um valor que o mesmo texto detalha em outra linha sai
+        ("Possível cupom 50% OFF Amazon ⏎ 🎟 50% OFF acima de R$80, limite
+        R$50" é um cupom, não dois). Sem isso a menção casa com qualquer
+        avulso do outro lado e esconde o conflito da linha detalhada
+        ("50% OFF, limite R$ 100" × a menção = igual) — e, com o avulso
+        detalhado, dois pares iguais viram dúvida de pareamento (146 pares
+        reais sem código, Amazon e Mercado Livre);
+      · o MESMO benefício escrito duas vezes conta uma vez.
+    A menção nunca está em conflito com nada (não declara condição): tirá-la
+    não esconde diferença nenhuma."""
+    detalhados = {b.valor for b in bs if not _so_mencao(b)}
+    fora = []
+    for b in bs:
+        if _so_mencao(b) and b.valor in detalhados:
+            continue
+        if b not in fora:
+            fora.append(b)
+    return fora
+
+
+def _grupo(xs, ys) -> str:
+    """igual | diferente | condicao_incerta para benefícios do MESMO valor
+    dos dois lados (ver o pareamento em _condicoes). Simétrica."""
+    menor, maior = (xs, ys) if len(xs) <= len(ys) else (ys, xs)
+    usados, incerto = set(), False
+    for s in menor:
+        rels = [_par(s, l) for l in maior]
+        iguais = [j for j, r in enumerate(rels) if r == "igual"]
+        if len(iguais) == 1 and iguais[0] not in usados:
+            usados.add(iguais[0])
+        elif iguais or "condicao_incerta" in rels:
+            incerto = True              # par ambíguo, já usado ou duvidoso
+        else:
+            return "diferente"          # todo par possível em conflito
+    return "condicao_incerta" if incerto else "igual"
 
 
 def _par(x, y) -> str:
@@ -433,9 +498,16 @@ def _beneficio(a: Perfil, b: Perfil) -> str:
     if a.pct and b.pct:
         if a.pct != b.pct:
             return "diferente"
-        return _condicoes(_declarados(a, (PERCENTUAL, CASHBACK), a.pct),
-                          _declarados(b, (PERCENTUAL, CASHBACK), b.pct),
-                          exige_leitura=True)
+        # o 1º % (portão aprovado da Frente M) já bateu; as condições se
+        # comparam em TODOS os percentuais lidos, para que um par igual não
+        # esconda o conflito de outro cupom da lista (_condicoes)
+        xs = _declarados(a, (PERCENTUAL, CASHBACK))
+        ys = _declarados(b, (PERCENTUAL, CASHBACK))
+        if xs is not None and ys is not None and (
+                not any(x.valor == a.pct for x in xs)
+                or not any(y.valor == b.pct for y in ys)):
+            return "condicao_incerta"   # o % do portão não foi lido
+        return _condicoes(xs, ys, exige_leitura=True)
     if a.valores and b.valores:
         if not any(_valor_compativel(x, y) for x in a.valores for y in b.valores):
             return "diferente"
