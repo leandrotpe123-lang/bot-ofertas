@@ -14,9 +14,11 @@ Para o VALOR a régua já separava mínimos diferentes (_valor_compativel); o
 teto do percentual ficou de fora.
 
 Por que separar só quando os DOIS lados declaram teto: no replay, 252 pares
-do MESMO código entre fontes, 0 com os dois tetos declarados e diferentes —
-mas 62 códigos com o teto declarado de um lado só (a extração perde o teto em
-"acima de R$ 199, limite R$ 50"). Teto ausente é compatível.
+do MESMO código entre fontes, 0 com os dois tetos declarados e diferentes.
+Teto ausente é compatível. [E4] A extração que perdia o teto em "acima de
+R$ 199, limite R$ 50" foi corrigida na frente própria
+(tests/test_condicoes_do_beneficio.py); a régua deste arquivo passou a ser a
+das condições do E4, que inclui esta.
 
   01  régua pura: tetos diferentes → conflito; iguais, ou de um lado só,
       ou nos formatos reais de Fada e Promotom → igual
@@ -35,6 +37,8 @@ import test_espelho_cupons as E                                 # noqa: E402
 from test_cupom_sem_codigo import FADA, PROMOTOM, msg           # noqa: E402
 from _harness_e5 import rodar                                   # noqa: E402
 from pipeline import cupom_lancamento as CL                     # noqa: E402
+from pipeline.assunto_oferta import (                           # noqa: E402
+    DECLARADA, Condicao, beneficios_declarados)
 from pipeline.identidade_oferta import identidades              # noqa: E402
 from pipeline.natureza import natureza                          # noqa: E402
 
@@ -63,8 +67,10 @@ def test_01_regua_pura(r):
     for a, b, esperado in casos:
         r.check(CL.compativeis(_perfil(a), _perfil(b)) == esperado,
                 f"01.{a[:22]}×{b[:22]}", CL.compativeis(_perfil(a), _perfil(b)))
-    r.check(_perfil("20% OFF limite R$50").tetos == frozenset({("20", "50")})
-            and _perfil(FADA_FMT).tetos == frozenset(), "01.tetos_extraidos")
+    # o teto lido nos dois formatos reais — antes do E4 o da Fada se perdia
+    r.check(beneficios_declarados("20% OFF limite R$50")[0].teto == Condicao(DECLARADA, "50")
+            and beneficios_declarados(FADA_FMT)[0].teto == Condicao(DECLARADA, "50"),
+            "01.tetos_extraidos")
 
 
 def _posts(ns):
