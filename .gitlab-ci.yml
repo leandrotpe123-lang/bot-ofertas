@@ -1,5 +1,5 @@
 # CI do FOGUETÃO no GitLab — portão da main (job obrigatório: "testes") e
-# deploy manual da main para a Railway (job "deploy", no fim do arquivo).
+# deploy automático da main para a Railway (job "deploy", no fim do arquivo).
 #
 # Mesmo critério do .github/workflows/ci.yml (o CI do GitHub, parado desde a
 # suspensão da conta): a suíte REAL — cada tests/test_*.py como programa
@@ -53,8 +53,9 @@ testes:
 
 # Deploy do worker na Railway — substitui o "Wait for CI" do GitHub.
 #   · só no pipeline da main, só depois do job "testes" verde (needs);
-#   · MANUAL: quem aperta o play é o dono (deploy com volume tem uma janela
-#     curta sem bot — o dono escolhe a hora);
+#   · AUTOMÁTICO, como era o "Wait for CI": o merge do MR é a aprovação do
+#     dono, e o deploy sai sozinho quando o "testes" passa. Se o deploy
+#     falhar, o pipeline da main fica vermelho;
 #   · RAILWAY_TOKEN (token de PROJETO da Railway, ambiente de produção) em
 #     variável PROTEGIDA, MASCARADA e com escopo de ambiente "producao": só
 #     este job a enxerga — nem o job "testes" da main, nem pipeline de MR;
@@ -70,11 +71,11 @@ deploy:
   needs: [testes]
   rules:
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      when: manual
+      when: on_success
   environment:
     name: producao
     deployment_tier: production
-  allow_failure: true
+  allow_failure: false
   interruptible: false
   resource_group: producao
   timeout: 30 minutes
