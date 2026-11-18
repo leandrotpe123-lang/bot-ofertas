@@ -1,0 +1,87 @@
+# CI do FOGUETÃO no GitLab — portão da main (job obrigatório: "testes") e
+# deploy automático da main para a Railway (job "deploy", no fim do arquivo).
+#
+# Mesmo critério do .github/workflows/ci.yml (o CI do GitHub, parado desde a
+# suspensão da conta): a suíte REAL — cada tests/test_*.py como programa
+# standalone — pelo mesmo script usado localmente (scripts/testes.sh).
+# pytest NÃO é critério.
+#
+#   merge request → valida o MR antes do merge;
+#   push na main  → valida o commit que vai para produção;
+#   manual (web)  → botão "Run pipeline".
+# Push em branch sem MR não roda pipeline: economiza a cota mensal de minutos.
+#
+# Este arquivo é GOVERNANÇA: mudar eventos, nome do job, Python ou o script
+# é MR próprio, revisado pelo dono — nunca junto de uma correção.
+
+workflow:
+  rules:
+    # MR: um pipeline mais novo cancela o anterior do mesmo MR.
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      auto_cancel:
+        on_new_commit: interruptible
+    # main: cada commit tem o próprio resultado — nunca é cancelado.
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      auto_cancel:
+        on_new_commit: none
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+testes:
+  # Mesma versão do Python da produção (railway.toml: PYTHON_VERSION).
+  # Imagem completa, não a slim: traz o git, que tests/test_heartbeat_sessao.py usa.
+  image: python:3.13.13
+  interruptible: true
+  timeout: 30 minutes
+  variables:
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    PYTHONUNBUFFERED: "1"
+    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  cache:
+    key:
+      files: [requirements.txt]
+    paths: [.cache/pip]
+  script:
+    - python --version
+    # Dependências de produção (requirements.txt)
+    - python -m pip install -r requirements.txt
+    # Versões efetivamente instaladas
+    - python -m pip freeze
+    # Compilação do código de produção
+    - python -m compileall -q -x '(^|/)(\.git|\.cache|\.venv|venv|tests|testes_ml)(/|$)' .
+    # Suíte standalone (tests/test_*.py)
+    - PYTHON=python bash scripts/testes.sh
+
+# Deploy do worker na Railway — substitui o "Wait for CI" do GitHub.
+#   · só no pipeline da main, só depois do job "testes" verde (needs);
+#   · AUTOMÁTICO, como era o "Wait for CI": o merge do MR é a aprovação do
+#     dono, e o deploy sai sozinho quando o "testes" passa. Se o deploy
+#     falhar, o pipeline da main fica vermelho;
+#   · RAILWAY_TOKEN (token de PROJETO da Railway, ambiente de produção) em
+#     variável PROTEGIDA, MASCARADA e com escopo de ambiente "producao": só
+#     este job a enxerga — nem o job "testes" da main, nem pipeline de MR;
+#   · resource_group: um deploy por vez, na ordem dos commits.
+# Nunca apontar este job para outro serviço ou ambiente: seria um segundo
+# worker com a sessão de produção (CLAUDE.md §7).
+deploy:
+  stage: deploy
+  image:
+    # Railway CLI 5.70.0 (16/10/2026), fixada por digest.
+    name: ghcr.io/railwayapp/cli:5.70.0@sha256:9ffb93e814f3c1e7d54c7ce9c923e635ab19046ec2377c27fccedb29e4ec9d5c
+    entrypoint: [""]
+  needs: [testes]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: on_success
+  environment:
+    name: producao
+    deployment_tier: production
+  allow_failure: false
+  interruptible: false
+  resource_group: producao
+  timeout: 30 minutes
+  variables:
+    RAILWAY_SERVICE_ID: ec1b8e14-b3fd-4149-a373-2b0237b7e291   # worker
+  script:
+    - '[ -n "$RAILWAY_TOKEN" ] || { echo "RAILWAY_TOKEN ausente: variável protegida, mascarada, escopo producao"; exit 1; }'
+    - railway --version
+    - railway up --service "$RAILWAY_SERVICE_ID" --ci

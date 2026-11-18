@@ -1,9 +1,9 @@
 # FOGUETÃO — regras de arquitetura e operação
 
 Lido automaticamente por toda sessão do Claude Code neste repositório.
-Contém **somente regras**. O repositório é **público**: nenhum segredo,
-token, cookie, sessão ou valor de variável de ambiente pode aparecer aqui —
-nem em código, commit, PR, issue, comentário ou log.
+Contém **somente regras**. O repositório é privado (GitLab), mas a regra não
+muda: nenhum segredo, token, cookie, sessão ou valor de variável de ambiente
+pode aparecer aqui — nem em código, commit, MR, issue, comentário ou log.
 
 ## 1. O sistema
 
@@ -15,7 +15,9 @@ nem em código, commit, PR, issue, comentário ou log.
 - Produção: serviço `worker` na Railway (`python main.py`, uma réplica), com
   volume persistente em `/data` onde vive o SQLite (`DB_PATH`). O mesmo
   processo serve o encurtador público (`web/redirect.py`).
-- A branch `main` é produção: todo commit na `main` vira deploy do worker.
+- O código vive no GitLab: `gitlab.com/Leandro02/bot-ofertas` (privado), desde
+  a suspensão da conta do GitHub (11/2026). A branch `main` é produção: o
+  deploy do worker sai da `main` (§6).
 
 ## 2. Papéis — arquitetura aprovada
 
@@ -36,12 +38,12 @@ diagnóstico. Quando existir:
 - a IA do Brain só recomenda; quem decide é regra determinística, com lista
   fechada de ações e limites.
 
-**Claude Code** — engenheiro. Muda código só por branch + PR + CI verde +
-aprovação humana. Não faz merge, não faz deploy, não altera configuração de
-produção.
+**Claude Code** — engenheiro. Muda código só por branch + merge request (MR) +
+pipeline verde + aprovação humana. Não faz merge, não faz deploy, não altera
+configuração de produção.
 
-**Dono (Léo)** — aprova e faz o merge dos PRs; faz os cliques de
-configuração no GitHub e na Railway.
+**Dono (Léo)** — aprova e faz o merge dos MRs (o merge dispara o deploy); faz
+os cliques de configuração no GitLab e na Railway.
 
 ## 3. Invariantes do worker (não quebrar)
 
@@ -98,22 +100,39 @@ configuração no GitHub e na Railway.
 
 ## 6. Git, CI e deploy — as barreiras são técnicas
 
-- A `main` é protegida por ruleset: só recebe mudança por PR, com o check
-  `testes` verde; force-push e exclusão da branch bloqueados; sem bypass.
-- CI: `.github/workflows/ci.yml` roda `scripts/testes.sh` em todo PR para a
-  `main` e em todo commit da `main`.
-- Railway com **Wait for CI**: o deploy do worker só sai depois do CI verde
-  no mesmo commit.
-- `.claude/settings.json` bloqueia, no Claude Code, merge e auto-merge de PR e
-  as ferramentas que alteram a Railway.
-- O Claude Code age no GitHub com a identidade conectada pelo dono. Hoje é a
-  mesma conta do dono, e o GitHub não distingue os dois (evidência e
-  decisão pendente em `docs/governanca/F0.md`). Regra escrita aqui não é
-  barreira; as barreiras são as desta seção.
-- Deploy estrutural só depois que o dono aprova o PR.
-- Arquivos de governança — `CLAUDE.md`, `.claude/`, `.github/`,
-  `scripts/testes.sh`, `docs/governanca/` — só mudam em PR próprio, pedido
-  pelo dono; nunca junto de outra mudança.
+- Repositório: GitLab, `gitlab.com/Leandro02/bot-ofertas` (privado). Com a
+  suspensão da conta do GitHub (11/2026), o repositório de lá, o
+  `.github/workflows/ci.yml` e o vínculo da Railway com o GitHub ficaram sem
+  efeito.
+- A `main` é protegida no GitLab (*Protected branches*): ninguém faz push
+  direto; merge só por MR, feito por Maintainer (o dono); force-push
+  bloqueado. Nos MRs, *Pipelines must succeed* ligado.
+- CI: `.gitlab-ci.yml` — o job `testes` roda `scripts/testes.sh` (Python
+  3.13.13, o da produção) em todo MR e em todo commit da `main`.
+- Deploy: job `deploy` do pipeline da `main`, **automático** depois do
+  `testes` verde (como o antigo *Wait for CI*: o merge do MR é a aprovação do
+  dono), com `RAILWAY_TOKEN` (token de projeto da Railway) em variável
+  protegida, mascarada e com escopo de ambiente `producao` — só o job
+  `deploy` a enxerga.
+- O Claude Code age no GitLab com o token `claude-code`, da conta do dono, só
+  com `write_repository` e `read_api`: envia branches e abre MR, mas não faz
+  merge pela API nem muda configuração. O GitLab registra as ações como do
+  dono (mesma situação de `docs/governanca/F0.md`). O GitLab Free não exige
+  aprovação de MR, e o token, por agir como o dono, conseguiria pedir
+  auto-merge por *push option*; por isso `.claude/settings.json` bloqueia, no
+  Claude Code, push na `main`, *push options* de auto-merge e as ferramentas
+  que alteram a Railway. Regra escrita aqui não é barreira; as barreiras são
+  as desta seção.
+- Deploy estrutural só depois que o dono aprova o MR.
+- Histórico migrado do GitHub: cada commit tem o rodapé
+  `GitHub-Commit: <sha>` com o id original. A linha da `main` começa em
+  01/10/2026; o histórico anterior dela só existia no GitHub.
+- Sessão nova do Claude Code: clonar
+  `https://gitlab.com/Leandro02/bot-ofertas.git` (a credencial fica no ambiente
+  da nuvem, nunca no código).
+- Arquivos de governança — `CLAUDE.md`, `.claude/`, `.gitlab-ci.yml`,
+  `.github/`, `scripts/testes.sh`, `docs/governanca/` — só mudam em MR
+  próprio, pedido pelo dono; nunca junto de outra mudança.
 
 ## 7. Operação
 
@@ -127,8 +146,13 @@ configuração no GitHub e na Railway.
 - Deploy de serviço com volume tem uma janela curta sem bot (a Railway não
   sobrepõe deploys com volume); updates e exclusões nesse intervalo podem se
   perder.
+- Variável alterada na Railway só vale a partir de um deploy novo, porque o
+  processo lê as variáveis ao iniciar. Os *Watch Paths* do serviço ficam
+  vazios: com eles, a Railway compara o código, não acha mudança e pula
+  (`SKIPPED`) o deploy que só troca variável (caso real: 18/11/2026).
 - Ambientes de PR da Railway devem ficar **desligados**: copiariam o worker,
-  com a sessão de produção, para um segundo processo.
+  com a sessão de produção, para um segundo processo. Pelo mesmo motivo,
+  nunca fazer deploy "de teste" em outro serviço ou ambiente da Railway.
 - As funções Railway `sonda-sessao-e50` e `sonda-nav-e51` não devem ser
   tocadas (decisão do dono; a limpeza é tarefa separada).
 
@@ -137,10 +161,10 @@ configuração no GitHub e na Railway.
 - usar ou copiar `TELEGRAM_SESSION`, nem rodar o bot com a sessão de produção
   fora do worker;
 - push na `main`, merge, auto-merge, force-push, apagar branch protegida ou
-  alterar ruleset;
+  alterar a proteção da `main`;
 - alterar a Railway de produção (deploy, redeploy, rollback, variáveis,
   serviços, volumes, domínios);
-- ler, imprimir ou registrar segredo; colocar segredo em código, commit, PR,
+- ler, imprimir ou registrar segredo; colocar segredo em código, commit, MR,
   issue ou log;
 - postar nos canais do Telegram;
 - alterar a própria governança junto de outra mudança;
