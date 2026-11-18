@@ -95,6 +95,40 @@ def test_01_bloqueador_1_casos_a_f(r):
             "01c.condicao_na_linha_seguinte", _leitura(c))
     r.check(_r(c, a) == "conflito" and _r(c, CAB + "20% OFF, limite R$ 300") == "igual",
             "01c.regua_com_o_teto_lido", f"{_r(c, a)}")
+    # c) … TODA forma reconhecida que abre a linha é condição do benefício
+    # anterior. Antes só "limite/limitado/máximo/mínimo/válido/acima"
+    # abriam linha de condição; "até R$ 50 OFF", "em compras acima de",
+    # "pedido mínimo", "entre", "sem mínimo"… SUMIAM — e o cupom ficava
+    # "igual" ao de limite R$ 100 e mínimo R$ 199
+    ref = CAB + "20% OFF, limite R$ 100\nacima de R$ 199"
+    linhas = (("até R$ 50 OFF", "teto", "50"), ("teto R$ 50", "teto", "50"),
+              ("desconto máximo R$ 50", "teto", "50"),
+              ("em compras acima de R$ 99", "piso", "99"),
+              ("nas compras acima de R$ 99", "piso", "99"),
+              ("para compras acima de R$ 99", "piso", "99"),
+              ("a partir de R$ 99", "piso", "99"), ("pedidos acima de R$ 99", "piso", "99"),
+              ("pedido mínimo R$ 99", "piso", "99"), ("em R$ 99", "piso", "99"),
+              ("sem mínimo", "piso", "0"), ("entre R$ 100 e R$ 500", "piso", "100"),
+              ("em compras até R$ 800", "compra_max", "800"))
+    for seg, papel, valor in linhas:
+        t = CAB + "🎟 20% OFF\n" + seg
+        bs = beneficios_declarados(t)
+        lida = len(bs) == 1 and getattr(bs[0], papel).estado == DECLARADA \
+            and getattr(bs[0], papel).valor == valor
+        r.check(lida and _r(t, ref) != "igual", f"01c.linha_de_condicao.{seg}",
+                f"{_leitura(t)} {_r(t, ref)}")
+    # "até R$ N OFF" sem benefício a que pertencer É o benefício (Figurinhas):
+    # antes não era lido, e a dúvida ao lado dele ficava invisível à régua
+    fig = "Shopee Figurinhas, ganhe cupons de até R$ 100 OFF"
+    r.check([(b.tipo, b.valor) for b in beneficios_declarados(fig)] == [("v", "100")],
+            "01c.ate_sem_dono_e_o_beneficio", str(_leitura(fig)))
+    duvida = "Cupons de até R$ 100 OFF\nlimie R$ 300"
+    r.check(_leitura(duvida) == [("100", AUSENTE, "", AUSENTE, "", ("r$300",))]
+            and assinatura_do_beneficio(duvida) == ("v:100?r$300",),
+            "01c.ate_beneficio_carrega_a_duvida", f"{_leitura(duvida)}")
+    r.check(len(beneficios_declarados(CAB + "🎟 20% OFF\naté R$ 50 OFF")) == 1
+            and len(beneficios_declarados(CAB + "🎟 20% OFF até R$ 50 OFF")) == 1,
+            "01c.ate_com_dono_e_teto_nunca_outro_beneficio")
     # d) linha seguinte IRRELEVANTE
     d1 = CAB + "20% OFF\nAssine Meli+ a partir de R$ 9,90"
     r.check(_leitura(d1) == [("20", AUSENTE, "", AUSENTE, "", ())],
