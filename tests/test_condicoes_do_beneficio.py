@@ -169,10 +169,20 @@ def test_07_assinatura(r):
     r.check(assinatura_do_beneficio("Cupom Shopee 20/69") == ("v:20-69",), "07.titulo_intocado")
     r.check(assinatura_do_beneficio("🔥 Compre 2 e ganhe 50% de desconto em 1") == (),
             "07.sem_off_nao_vira_chave")
+    # a dúvida da leitura aparece NA CHAVE: chave fraca nunca afirma mais do
+    # que a leitura provou (senão a família por sobreposição une antes da
+    # régua — bloqueador 2 da revisão de segurança)
     r.check(assinatura_do_beneficio("🎟 Cupom 50% OFF limitado a R$20 + Cupons até R$500 OFF")
-            == ("p:50-20",), "07.ambiguo_nao_muda_a_chave_de_antes")
-    r.check(assinatura_do_beneficio("🎟 10% OFF acima de R$ 99, limie R$ 300") == ("p:10",),
-            "07.ilegivel_sem_teto_na_chave")
+            == ("p:50-20?teto:20,500",), "07.ambiguo_marca_a_chave")
+    r.check(assinatura_do_beneficio("🎟 10% OFF acima de R$ 99, limie R$ 300") == ("p:10?r$300",),
+            "07.ilegivel_marca_a_chave")
+    r.check(assinatura_do_beneficio("🎟 10% OFF\nlimie R$ 300") == ("p:10?r$300",),
+            "07.ilegivel_na_linha_seguinte_marca_a_chave")
+    r.check(assinatura_do_beneficio("🎟 R$ 20 OFF em R$ 99 limie R$ 300") == ("v:20-99?r$300",),
+            "07.valor_ilegivel_marca_a_chave")
+    r.check(assinatura_do_beneficio("🎟 10% OFF") == ("p:10",)
+            and assinatura_do_beneficio("🎟 10% OFF\n\nAssine Meli+ a partir de R$ 9,90") == ("p:10",),
+            "07.lido_por_inteiro_sem_marca")
     r.check(assinatura_do_beneficio("🎟 15% OFF em Compras até R$ 800") == ("p:15",),
             "07.compra_max_fora_da_chave")
     a = msg(FADA, "🔥 Cupom Mercado Livre\n\n🎟 20% OFF acima de R$199, limite R$50", plat=ML)
@@ -449,6 +459,9 @@ def test_09_regua_do_percentual(r):
         # o percentual existe para o descritor ("5" de "1.5%") e a leitura de
         # condições não o achou: falha de leitura, não ausência
         ("🎟 Cupom 1.5% OFF", "🎟 5% OFF", "compativel"),
+        # … e o outro % em comum NÃO o salva: sem o portão, "1.5%" × "5%"
+        # casariam pelo 10% e o 5% sem leitura ficaria de fora (igual)
+        ("🎟 Cupom 1.5% OFF\n🎟 10% OFF", "🎟 5% OFF\n🎟 10% OFF", "compativel"),
         # lista × avulso: compara PAR a PAR (Fada 15062 × Promotom 101163)
         ("🎟 10% OFF acima de R$79, limite R$40: PLACAR\n🎟 10% OFF acima de R$149, limite R$150: MELI",
          "10% OFF, Limite de R$ 40 OFF: PLACAR", "igual"),
@@ -457,10 +470,57 @@ def test_09_regua_do_percentual(r):
         # compra máxima escrita de dois jeitos (Magalu INFLUDUPLA18H, Fada 16624 × Promotom 107994)
         ("🎟 20% OFF em produtos de até R$800: INFLUDUPLA18H",
          "20% OFF em Compras até R$ 800: INFLUDUPLA18H", "igual"),
+        # PAREAMENTO (revisão de segurança, bloqueador 3)
+        # lista × lista: um par igual NÃO esconde o conflito do outro
+        ("🎟 20% OFF, limite R$50\n🎟 30% OFF, limite R$50",
+         "🎟 20% OFF, limite R$50\n🎟 30% OFF, limite R$80", "conflito"),
+        # lista × lista: um par igual e outro ilegível → dúvida, não igual
+        ("🎟 20% OFF, limite R$50\n🎟 30% OFF, limite R$50",
+         "🎟 20% OFF, limite R$50\n🎟 30% OFF, limie R$ 80", "compativel"),
+        # composições diferentes dos DOIS lados → dúvida
+        ("🎟 20% OFF, limite R$50\n🎟 30% OFF, limite R$50",
+         "🎟 20% OFF, limite R$50\n🎟 40% OFF, limite R$50", "compativel"),
+        # mesmo % com tetos diferentes na lista × avulso que é um deles
+        ("🎟 10% OFF, limite R$40\n🎟 10% OFF, limite R$150", "🎟 10% OFF, limite R$40", "igual"),
+        # … × avulso sem teto: cabe nos dois → ambíguo, não igual
+        ("🎟 10% OFF, limite R$40\n🎟 10% OFF, limite R$150", "🎟 10% OFF", "compativel"),
+        # … × avulso com teto que não é nenhum dos dois → conflito
+        ("🎟 10% OFF, limite R$40\n🎟 10% OFF, limite R$150", "🎟 10% OFF, limite R$70", "conflito"),
+        # lista × lista com o mesmo % repetido: par a par, um uso cada
+        ("🎟 10% OFF, limite R$40\n🎟 10% OFF, limite R$150",
+         "🎟 10% OFF, limite R$150\n🎟 10% OFF, limite R$40", "igual"),
+        ("🎟 10% OFF, limite R$40\n🎟 10% OFF, limite R$150",
+         "🎟 10% OFF, limite R$40\n🎟 10% OFF, limite R$70", "conflito"),
+        # MENÇÃO no título do valor que o texto detalha: um cupom, não dois.
+        # Sem isso a menção casava com o avulso e ESCONDIA o conflito da
+        # linha detalhada (limite 50 × limite 100 dava "igual")…
+        ("Cupom 20% OFF Mercado Livre\n\n🎟 20% OFF, limite R$50",
+         "🎟 20% OFF, limite R$100", "conflito"),
+        # … e o mesmo cupom com título virava dúvida de pareamento
+        # (Fada 15168 × Promotom 101565, o mesmo VAICRAQUE; 146 pares reais)
+        ("Possível cupom 50% OFF Amazon\n\n🎟 50% OFF acima de R$80, limite R$50: VAICRAQUE",
+         "Cupom Amazon\n\n50% OFF em R$ 80, limite de R$ 50 OFF: VAICRAQUE", "igual"),
+        # o tutorial repete o % do título: o mesmo benefício conta uma vez
+        ("🔥 Cupom 30% OFF Mercado Livre\n4️⃣ Resgate o cupom de 30% OFF",
+         "Cupom 30% OFF Mercado Livre\n4 Resgate o cupom de 30% OFF", "igual"),
+        # avulso que cabe em DOIS cupons da lista com o mesmo teto (Promotom
+        # 101184 × Fada 15076): não se prova qual → dúvida, não igual
+        ("🎟 10% OFF acima de R$79, limite R$40\n🎟 10% OFF acima de R$99, limite R$40",
+         "10% OFF, Limite de R$ 40 OFF", "compativel"),
+        # menção seca × lista com dois cupons do mesmo %: dúvida
+        ("Próximo Cupom 15% OFF Mercado Livre",
+         "🎟 15% OFF acima de R$79, limite R$29\n🎟 15% OFF acima de R$79, limite R$60",
+         "compativel"),
     )
     for a, b, esperado in casos:
         r.check(_r(a, b) == esperado and _r(b, a) == esperado,
                 f"09.{a[2:24]}×{b[2:24]}", f"{_r(a, b)} / {_r(b, a)}")
+    # benefícios lidos sem nenhum valor em comum: com leitura exigida é falha
+    # de leitura (dúvida); sem leitura exigida (valor), o critério de antes
+    vinte, trinta = beneficios_declarados("🎟 20% OFF"), beneficios_declarados("🎟 30% OFF")
+    r.check(CL._condicoes(vinte, trinta, exige_leitura=True) == "condicao_incerta"
+            and CL._condicoes(vinte, trinta, exige_leitura=False) == "igual",
+            "09.sem_valor_em_comum_exige_leitura")
     # perfil explícito (sem texto) não tem leitura a exigir: o critério de antes
     r.check(CL.compativeis(CL.Perfil("", "20", frozenset(), False),
                            CL.Perfil("", "20", frozenset(), False)) == "igual",
