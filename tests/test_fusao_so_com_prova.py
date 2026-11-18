@@ -136,6 +136,14 @@ def test_01_bloqueador_1_casos_a_f(r):
     r.check(assinatura_do_beneficio(fada_14133) == ("p:10?$150",)
             and _r(fada_14133, CAB + "🎟 10% OFF acima de R$ 300") == "compativel",
             "01a.moeda_sem_r_e_duvida", str(assinatura_do_beneficio(fada_14133)))
+    # o resíduo guarda o número INTEIRO: com só o 1º dígito, "limitado a 1000
+    # moedas" e "a 1500 moedas" eram o MESMO resíduo e a exceção do _par os
+    # declarava iguais (Samuel 120272 F4BIBANG50 × Promotom 111081 WFKD59ZLQT,
+    # cupons diferentes)
+    mil = "🔥 Cupom Shopee 50% Cashback em moedas, limitado a 1000 moedas"
+    r.check(_r(mil, mil.replace("1000", "1500")) == "compativel" and _r(mil, mil) == "igual",
+            "01a.residuo_com_o_numero_inteiro",
+            f"{_r(mil, mil.replace('1000', '1500'))} {_leitura(mil)}")
     rf = CAB + "🎟 20% OFF em RF$ 500"
     r.check(_leitura(rf) == [("20", AUSENTE, "", AUSENTE, "", ("rf$500",))],
             "01a.moeda_com_erro_e_duvida", str(_leitura(rf)))

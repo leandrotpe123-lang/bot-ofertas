@@ -604,7 +604,7 @@ _RE_MOEDA_SOLTA = re.compile(_MOEDA_COND)
 _RE_MOEDA_ESTRANHA = re.compile(r"(?<![a-z0-9$])(?!r\$)[a-z]{0,3}\$\s*\d[\d.,]*")
 _RE_CONDICAO_NUA = re.compile(
     r"\b(?:limite|limitad[oa]|acima\s+de|minimo|max(?:imo)?)\b\.?\s*"
-    r"(?:(?:de|a)\s+)?\d")
+    r"(?:(?:de|a)\s+)?\d+(?:[.,]\d+)*")   # o número INTEIRO: "a 1000" ≠ "a 1500"
 _RE_OFF = re.compile(r"\b(?:off|desconto)\b")
 _RE_INICIO = re.compile(r"[a-z0-9]")
 _RE_LINHA_CONDICAO = re.compile(
