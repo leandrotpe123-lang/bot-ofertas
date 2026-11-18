@@ -129,6 +129,16 @@ def test_01_bloqueador_1_casos_a_f(r):
     r.check(len(beneficios_declarados(CAB + "🎟 20% OFF\naté R$ 50 OFF")) == 1
             and len(beneficios_declarados(CAB + "🎟 20% OFF até R$ 50 OFF")) == 1,
             "01c.ate_com_dono_e_teto_nunca_outro_beneficio")
+    # moeda que não é "R$": a leitura não entende — dúvida, nunca ausência.
+    # Caso real: Fada 14133 (13/05) "limite $150" — o teto sumia (`p:10`)
+    fada_14133 = ("🔥 Cupom Amazon APP\n\n🎟 10% OFF acima de R$ 300, limite $150: "
+                  "DIADECUPOM\n\n✅ Resgate aqui:\nhttps://amzn.to/4361e2E")
+    r.check(assinatura_do_beneficio(fada_14133) == ("p:10?$150",)
+            and _r(fada_14133, CAB + "🎟 10% OFF acima de R$ 300") == "compativel",
+            "01a.moeda_sem_r_e_duvida", str(assinatura_do_beneficio(fada_14133)))
+    rf = CAB + "🎟 20% OFF em RF$ 500"
+    r.check(_leitura(rf) == [("20", AUSENTE, "", AUSENTE, "", ("rf$500",))],
+            "01a.moeda_com_erro_e_duvida", str(_leitura(rf)))
     # d) linha seguinte IRRELEVANTE
     d1 = CAB + "20% OFF\nAssine Meli+ a partir de R$ 9,90"
     r.check(_leitura(d1) == [("20", AUSENTE, "", AUSENTE, "", ())],

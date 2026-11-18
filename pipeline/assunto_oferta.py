@@ -599,6 +599,9 @@ _RE_SEM_MINIMO = re.compile(r"\bsem\s+(?:valor\s+)?minimo\b")
 _RE_ANCORA_PCT = re.compile(r"(?<![\d.,])(\d{1,3})\s*%")
 _RE_ANCORA_VLR = re.compile(_MOEDA_COND + r"\s*(?:de\s+)?(?:off|desconto)\b")
 _RE_MOEDA_SOLTA = re.compile(_MOEDA_COND)
+# moeda que não é "R$" ("RF$ 500", "US$ 50", "$ 50"): a leitura não a
+# entende — é resíduo, nunca condição e nunca ausência
+_RE_MOEDA_ESTRANHA = re.compile(r"(?<![a-z0-9$])(?!r\$)[a-z]{0,3}\$\s*\d[\d.,]*")
 _RE_CONDICAO_NUA = re.compile(
     r"\b(?:limite|limitad[oa]|acima\s+de|minimo|max(?:imo)?)\b\.?\s*"
     r"(?:(?:de|a)\s+)?\d")
@@ -716,7 +719,7 @@ def _ler_beneficios(t: str) -> tuple:
                 d[papel].append(valor)
                 grudou = grudou or not achados
         if achados or conds:
-            for rx in (_RE_MOEDA_SOLTA, _RE_CONDICAO_NUA):
+            for rx in (_RE_MOEDA_SOLTA, _RE_CONDICAO_NUA, _RE_MOEDA_ESTRANHA):
                 for m in rx.finditer(linha):
                     if livre(m.start(), m.end()):
                         d = dono(m.start())
@@ -726,7 +729,7 @@ def _ler_beneficios(t: str) -> tuple:
         elif colada:
             # linha colada ao benefício, sem benefício e sem condição lida:
             # o valor que ela traz é do bloco, e a leitura não o entendeu
-            for rx in (_RE_MOEDA_SOLTA, _RE_CONDICAO_NUA):
+            for rx in (_RE_MOEDA_SOLTA, _RE_CONDICAO_NUA, _RE_MOEDA_ESTRANHA):
                 for m in rx.finditer(linha):
                     ultimo["residuo"].append(_fragmento(m.group(0)))
                     grudou = True
