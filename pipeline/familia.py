@@ -87,7 +87,7 @@ def unir(msg_id_dest: int, ofertas: list) -> list:
     família."""
     return sorted(set(db_ofertas_de_post(msg_id_dest)) | set(ofertas))
 
-def absorver(msg_id_dest: int, ofertas: list) -> int:
+def absorver(msg_id_dest: int, ofertas: list, herdar_de_morto: bool = False) -> int:
     """APRENDIZADO DE ÂNCORA — a família passa a reconhecer estas formas
     de encontrar a mesma oferta, sem que nada do post mude.
 
@@ -98,9 +98,12 @@ def absorver(msg_id_dest: int, ofertas: list) -> int:
     reconhecer a oferta não dá a essa mensagem o direito de substituir
     o texto vencedor.
 
+    `herdar_de_morto`: só o encontro por destino (prova forte) herda a
+    âncora cujo dono teve o ciclo encerrado (db_absorver_ofertas).
+
     Devolve quantas âncoras foram aprendidas (0 = nada novo).
     """
-    novas = db_absorver_ofertas(msg_id_dest, ofertas)
+    novas = db_absorver_ofertas(msg_id_dest, ofertas, herdar_de_morto)
     if novas:
         log_out.info(
             f"🧬 [ANCORA_ABSORVIDA] post:{msg_id_dest} aprendeu {novas} "
@@ -765,7 +768,7 @@ def _lado_do_destino(ofertas, ancora: str, destinos: tuple = (),
     url = f"{plat}|url|{ancora}"
     if eh_chave_container(url):
         return ""
-    if ofs == {url}:
+    if ofs == {url} or _so_texto(ofs, plat):
         return "evento"
     if cupom_lancamento.candidato(ofs) == plat:
         return "cupom"
@@ -774,15 +777,29 @@ def _lado_do_destino(ofertas, ancora: str, destinos: tuple = (),
     return ""
 
 
+def _so_texto(ofs, plat: str) -> bool:
+    """[Destino comum] Identidade só de TEXTO (`<plat>|txt|…`): o evento
+    sem página própria — o link dele leva só à raiz do domínio, que nunca
+    é identidade (normalizacao_identidade.derivar_pagina_raiz)."""
+    return len(ofs) == 1 and next(iter(ofs)).startswith(f"{plat}|txt|")
+
+
 def link_exibido(ofertas, ancora: str, destinos: tuple = (),
                  container: str = "") -> str:
-    """O fato de link que a mensagem faz o post EXIBIR, ou "". Só o lado
-    cupom (sem ou com código): o evento já tem a página na própria âncora."""
-    if _lado_do_destino(ofertas, ancora, destinos, container) not in (
-            "cupom", "codigo"):
-        return ""
-    plat = next(iter(ofertas)).split("|", 1)[0]
-    return chave_link(plat, ancora)
+    """O fato de link que a mensagem faz o post EXIBIR, ou "". O lado
+    cupom (sem ou com código) exibe `link|<página>`. O evento ancorado na
+    página já a tem na própria identidade (`url|<página>`); o evento SEM
+    página própria (identidade de texto, link só para a raiz) exibe o
+    mesmo `url|<raiz>` como FATO — é o que o lado cupom procura — sem que
+    a raiz vire identidade: nenhuma mensagem tem `url|<raiz>` nas ofertas,
+    então a família nunca casa por ela; só a ponte, com benefício igual."""
+    lado = _lado_do_destino(ofertas, ancora, destinos, container)
+    plat = next(iter(ofertas)).split("|", 1)[0] if ofertas else ""
+    if lado in ("cupom", "codigo"):
+        return chave_link(plat, ancora)
+    if lado == "evento" and _so_texto(set(ofertas), plat):
+        return f"{plat}|url|{ancora}"
+    return ""
 
 
 def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,

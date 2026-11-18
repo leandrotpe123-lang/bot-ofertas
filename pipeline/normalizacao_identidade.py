@@ -21,6 +21,7 @@ from typing import List, NamedTuple, Optional, Tuple
 
 from plataformas import registry
 from plataformas.contrato import AUSENTE
+from urllib.parse import urlparse
 from utils.urls import _cache_key, _netloc, host_canonico_campanha, chaves_canonicas_campanha
 
 __all__ = [
@@ -248,7 +249,36 @@ def derivar_ancora_url(urls_longas: List[str]) -> str:
     Cadeia vazia quando não há URL: o consumidor cai no terminal de
     texto, exatamente como antes.
     """
-    primeira = next(iter(urls_longas), "")
+    # [Destino comum] A RAIZ de um domínio (a página inicial) nunca é a
+    # página de uma campanha: ela serve todas. Caso real (13/11): Fada
+    # 18591 "Caça ao Tesouro Prime" e Samuel 127770 "Nova Roleta Amazon
+    # (procure o banner na página inicial)" — campanhas diferentes — tinham
+    # a MESMA âncora `amazon|url|https://www.amazon.com.br?tag=…`. A âncora
+    # é a primeira URL longa que NÃO é raiz; só raízes → nenhuma âncora.
+    primeira = next((u for u in urls_longas if not _eh_raiz(u)), "")
     return _cache_key(primeira) if primeira else ""
+
+
+def derivar_pagina_raiz(urls_longas: List[str]) -> str:
+    """[Destino comum] A página INICIAL que a mensagem exibe, quando todos
+    os links levam só à raiz do domínio ("procure o banner na página
+    inicial"). NÃO é identidade — derivar_ancora_url a exclui, porque a
+    raiz serve todas as campanhas (13/11: Caça ao Tesouro e Roleta, uma
+    só chave, a Roleta escondida no post errado). É só o ponto de
+    encontro da ponte cupom × evento (familia.encontro_por_destino), que
+    exige benefício PROVADO igual, outra fonte e um único candidato.
+    Cadeia vazia quando há página própria ou nenhum link."""
+    urls = [u for u in (urls_longas or []) if u]
+    if not urls or not all(_eh_raiz(u) for u in urls):
+        return ""
+    return _cache_key(urls[0])
+
+
+def _eh_raiz(url: str) -> bool:
+    """A URL é a página inicial do domínio (caminho vazio ou "/")?"""
+    try:
+        return urlparse(url).path in ("", "/")
+    except Exception:
+        return False
 
 

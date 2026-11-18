@@ -191,10 +191,13 @@ async def _enviar_resolvido(montada: MensagemMontada,
 def _pagina_exibida(norm) -> str:
     """[Destino comum] A página que a mensagem exibe, para o encontro por
     destino: a âncora de URL — vazia quando o link é de um PRODUTO (o
-    produto-veículo de um cupom nunca é a página da campanha)."""
+    produto-veículo de um cupom nunca é a página da campanha). Sem página
+    própria, a raiz do domínio quando é só ela que a mensagem exibe: ponto
+    de encontro, nunca identidade (a ponte exige benefício provado igual)."""
     if norm is None or getattr(norm, "ids_globais", None):
         return ""
-    return getattr(norm, "ancora_url", "") or ""
+    return (getattr(norm, "ancora_url", "") or getattr(norm, "pagina_raiz", "")
+            or "")
 
 
 def _container_de(norm: Optional[MensagemNormalizada], ofertas: list) -> str:
@@ -454,7 +457,11 @@ async def _enviar_inner(montada: MensagemMontada,
                         # post duplicado.
                         # A guarda `na_janela` é obrigatória: post
                         # com ciclo encerrado não absorve nada.
-                        familia.absorver(msg_id_rel, ofertas)
+                        # [Destino comum] Quem entrou pelo encontro por
+                        # destino (prova forte) herda também a âncora de
+                        # dono morto; os outros caminhos, não.
+                        familia.absorver(msg_id_rel, ofertas,
+                                         herdar_de_morto=via_destino)
 
                     
                     if d.acao == "IGNORAR" and d.trocar_midia:
