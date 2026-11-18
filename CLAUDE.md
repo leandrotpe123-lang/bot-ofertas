@@ -42,8 +42,8 @@ diagnóstico. Quando existir:
 pipeline verde + aprovação humana. Não faz merge, não faz deploy, não altera
 configuração de produção.
 
-**Dono (Léo)** — aprova e faz o merge dos MRs; aperta o deploy; faz os
-cliques de configuração no GitLab e na Railway.
+**Dono (Léo)** — aprova e faz o merge dos MRs (o merge dispara o deploy); faz
+os cliques de configuração no GitLab e na Railway.
 
 ## 3. Invariantes do worker (não quebrar)
 
@@ -109,10 +109,11 @@ cliques de configuração no GitLab e na Railway.
   bloqueado. Nos MRs, *Pipelines must succeed* ligado.
 - CI: `.gitlab-ci.yml` — o job `testes` roda `scripts/testes.sh` (Python
   3.13.13, o da produção) em todo MR e em todo commit da `main`.
-- Deploy: job `deploy` do pipeline da `main`, **manual** (o dono aperta o
-  play), só depois do `testes` verde, com `RAILWAY_TOKEN` (token de projeto da
-  Railway) em variável protegida, mascarada e com escopo de ambiente
-  `producao` — só o job `deploy` a enxerga.
+- Deploy: job `deploy` do pipeline da `main`, **automático** depois do
+  `testes` verde (como o antigo *Wait for CI*: o merge do MR é a aprovação do
+  dono), com `RAILWAY_TOKEN` (token de projeto da Railway) em variável
+  protegida, mascarada e com escopo de ambiente `producao` — só o job
+  `deploy` a enxerga.
 - O Claude Code age no GitLab com o token `claude-code`, da conta do dono, só
   com `write_repository` e `read_api`: envia branches e abre MR, mas não faz
   merge pela API nem muda configuração. O GitLab registra as ações como do
@@ -145,6 +146,10 @@ cliques de configuração no GitLab e na Railway.
 - Deploy de serviço com volume tem uma janela curta sem bot (a Railway não
   sobrepõe deploys com volume); updates e exclusões nesse intervalo podem se
   perder.
+- Variável alterada na Railway só vale a partir de um deploy novo, porque o
+  processo lê as variáveis ao iniciar. Os *Watch Paths* do serviço ficam
+  vazios: com eles, a Railway compara o código, não acha mudança e pula
+  (`SKIPPED`) o deploy que só troca variável (caso real: 18/11/2026).
 - Ambientes de PR da Railway devem ficar **desligados**: copiariam o worker,
   com a sessão de produção, para um segundo processo. Pelo mesmo motivo,
   nunca fazer deploy "de teste" em outro serviço ou ambiente da Railway.
