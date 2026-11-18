@@ -40,6 +40,8 @@ from pipeline import familia
 from pipeline import origem
 from pipeline import origem_apagada
 from pipeline import retencao_cupons
+from pipeline.natureza import natureza
+from pipeline.resolucao_identidade import eh_chave_produto
 from pipeline.montagem import MensagemMontada, materializar_imagem
 from pipeline.normalizacao import MensagemNormalizada
 from pipeline.enriquecimento import MensagemEnriquecida
@@ -188,6 +190,14 @@ async def _enviar_resolvido(montada: MensagemMontada,
             await convergencia.consolidar(escrito)
 
 
+def _natureza_preservada(norm, exibida) -> bool:
+    """O post EXIBE um produto e a mensagem não é de produto? Então ela não
+    substitui o post (pipeline.natureza é a decisão única de natureza)."""
+    if norm is None or not any(eh_chave_produto(k) for k in (exibida or ())):
+        return False
+    return natureza(norm) != "produto"
+
+
 def _pagina_exibida(norm) -> str:
     """[Destino comum] A página que a mensagem exibe, para o encontro por
     destino: a âncora de URL — vazia quando o link é de um PRODUTO (o
@@ -325,7 +335,21 @@ async def _enviar_inner(montada: MensagemMontada,
                 # (nunca o que ele só aprendeu, nunca a imagem).
                 exibida_rel = db_exibida(msg_id_rel)
                 composicao = familia.relacao_composicao(ofertas, exibida_rel)
-                if (composicao is None and familia.so_container(ofertas)
+                preservada = _natureza_preservada(norm, exibida_rel)
+                if preservada:
+                    # [Destino comum] Post de PRODUTO nunca vira texto de
+                    # outra natureza (cupom, evento): caso real 17/11, o
+                    # cupom BLACKPRIME15 do Samuel ("Teste aqui" → o
+                    # notebook) EVOLUIU o post 38370 do Notebook ASUS e o
+                    # título e o preço sumiram. Como todo REDUZ, não troca
+                    # texto nem imagem. A edição do LÍDER segue a própria
+                    # fonte (SINCRONIZAR, na decisão, antes deste fato).
+                    log_out.info(
+                        f"🛡 [NATUREZA_PRESERVADA] post:{msg_id_rel} exibe produto;"
+                        f" ({getattr(norm, 'chat', '')},{getattr(norm, 'msg_id', '')})"
+                        f" não é produto — não substitui")
+                    composicao = familia.REDUZ
+                elif (composicao is None and familia.so_container(ofertas)
                         and familia.fortes(exibida_rel)):
                     # [Container] o título casou, mas a mensagem só tem a
                     # live e o post já exibe identidade FORTE: substituir
@@ -342,7 +366,9 @@ async def _enviar_inner(montada: MensagemMontada,
                 # nada muda: a edição segue bloqueada. O texto composto só
                 # vai ao ar se a decisão for EVOLUIR (ver abaixo).
                 composta = None
-                if (destino_candidato and not destino_post
+                # Nunca para a natureza preservada: o texto composto
+                # ainda seria o do cupom/evento no lugar do produto.
+                if (destino_candidato and not destino_post and not preservada
                         and composicao in (familia.REDUZ, familia.PARCIAL)):
                     composta = retencao_cupons.reter(
                         montada.texto, estado.get("texto") or "",
