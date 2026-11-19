@@ -246,7 +246,10 @@ def test_06_pagina_desconhecida_nao_adota(r):
             ("primeiro_na_raiz", lambda: [seco(primeira="raiz"), rico_g()]),
             ("primeiro_rico_na_raiz", lambda: [rico_raiz(), seco()]),
             ("segundo_na_raiz", lambda: [seco(), rico_raiz()]),
-            ("segundo_seco_na_raiz", lambda: [rico_g(), seco(primeira="raiz")])):
+            ("segundo_seco_na_raiz", lambda: [rico_g(), seco(primeira="raiz")]),
+            # os DOIS na página inicial: a raiz igual não prova nada (vitrine)
+            ("ambos_na_raiz", lambda: [seco(primeira="raiz"), rico_raiz()]),
+            ("ambos_na_raiz_inversa", lambda: [rico_raiz(), seco(primeira="raiz")])):
         lista = ns()
         posts, out = _rodar(lista)
         r.check(len(posts) == 2 and len({out[n.msg_id] for n in lista}) == 2,
