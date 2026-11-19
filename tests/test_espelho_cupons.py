@@ -116,6 +116,16 @@ SECO_110370 = ("Cupons Shopee\n\n-Resgate aqui:\n1 https://s.shopee.com.br/2B5sn
                "2 https://s.shopee.com.br/qaVCprDoA")
 RICO_17525 = ("🚨 Novos Cupons Shopee\n\n🎟 R$30 OFF em R$299\n🎟 R$90 OFF em R$899\n\n"
               "✅ Resgate aqui: \nhttps://s.shopee.com.br/AAGNE4pfS9")
+# [Adoção por página] O seco e o rico da rodada exibem a página REAL dela
+# (`/m/cupom-de-desconto`: link 1 do Promotom e link da Fada nos logs de
+# 01/10), já limpa como a Shopee a entrega (limpa_url). A adoção genérico ×
+# assinatura exige a mesma página dos dois lados (test_adocao_por_pagina).
+PAGINA_RODADA = "https://shopee.com.br/m/cupom-de-desconto"
+
+
+def rodada(chat, texto):
+    return msg(chat, texto, urls_longas=[PAGINA_RODADA])
+
 ML_110373 = ("Cupom Mercado Livre\n\n8% OFF em R$ 150, Limite de R$ 300 OFF: PROMOAQU\n"
              "10% OFF em R$ 79, Limite de R$ 100 OFF: PROMOML\n\n"
              "-Resgate aqui: https://mercadolivre.com/sec/2U6U32Q")
@@ -341,8 +351,8 @@ def principal_de(c, n):
 # ══════════════════════════════════════════════════════════════════
 def test_01_classificacao(r):
     casos = [
-        ("cupb_assinatura_17525", msg(FADA, RICO_17525), True),
-        ("cupb_geral_110370", msg(PROMOTOM, SECO_110370), True),
+        ("cupb_assinatura_17525", rodada(FADA, RICO_17525), True),
+        ("cupb_geral_110370", rodada(PROMOTOM, SECO_110370), True),
         ("codigos_ml_110373", msg(PROMOTOM, ML_110373, cupons=["PROMOAQU", "PROMOML"],
                                   plat="mercadolivre"), True),
         ("lista_ml_118773", msg(SAMUEL, LISTA_118773, urls_longas=[LISTA_URL],
@@ -375,7 +385,7 @@ def test_02_cupom_publicado_vai_aos_dois_canais(r):
     out = {}
 
     async def corpo(c):
-        n = foto(msg(FADA, RICO_17525))
+        n = foto(rodada(FADA, RICO_17525))
         del _PREPAROS[:]
         await pub(n, score=10)
         await drenar()
@@ -420,7 +430,7 @@ def test_04_desligado_e_inerte(r):
 
     async def corpo(c):
         out["aberto"] = espelho_cupons._aberto
-        await pub(foto(msg(FADA, RICO_17525)), score=10)
+        await pub(foto(rodada(FADA, RICO_17525)), score=10)
         out["tarefas"] = len(espelho_cupons._tarefas) + len(espelho_cupons._cadeia)
     c = cenario(corpo, ligado=False)
     r.check(out["aberto"] is False and out["tarefas"] == 0 and c.uploads == 0,
@@ -435,7 +445,7 @@ def test_05_canal_de_cupons_lento_nao_atrasa_o_principal(r):
 
         async def corpo(c, out=out):
             t0 = time.monotonic()
-            await pub(foto(msg(FADA, RICO_17525)), score=10)
+            await pub(foto(rodada(FADA, RICO_17525)), score=10)
             out["publicar_s"] = time.monotonic() - t0
         c = cenario(corpo, Cliente(latencia_cupons=lat), ligado=ligado)
         medidas[rot] = out["publicar_s"]
@@ -455,10 +465,10 @@ def test_06_evolucao_edita_o_espelho(r):
     out = {}
 
     async def corpo(c):
-        seco = msg(PROMOTOM, SECO_110370)
+        seco = rodada(PROMOTOM, SECO_110370)
         await pub(seco, score=3)
         await drenar()
-        await pub(msg(FADA, RICO_17525), score=10)          # rico EVOLUI o seco
+        await pub(rodada(FADA, RICO_17525), score=10)          # rico EVOLUI o seco
         out["principal"] = principal_de(c, seco)
     c = cenario(corpo)
     pr = c.no_canal(GRUPO_DESTINO)[out["principal"]]
@@ -474,10 +484,10 @@ def test_07_upgrade_de_midia_chega_ao_espelho(r):
     out = {}
 
     async def corpo(c):
-        seco = foto(msg(PROMOTOM, SECO_110370))            # promotom: mídia ruim
+        seco = foto(rodada(PROMOTOM, SECO_110370))            # promotom: mídia ruim
         await pub(seco, score=3)
         await drenar()
-        mesma = foto(msg(FADA, SECO_110370.replace("Cupons Shopee", "🔥 Cupons Shopee")))
+        mesma = foto(rodada(FADA, SECO_110370.replace("Cupons Shopee", "🔥 Cupons Shopee")))
         await pub(mesma, score=3)                          # IGUAL → upgrade de mídia
         out["principal"], out["fada"] = principal_de(c, seco), mesma.msg_id
     c = cenario(corpo, Cliente(latencia_cupons=0.1, latencia_principal=0.1))
@@ -503,11 +513,11 @@ def test_08_substituicao_reaponta_o_espelho(r):
     out = {}
 
     async def corpo(c):
-        seco = msg(PROMOTOM, SECO_110370)                  # nasce SEM mídia
+        seco = rodada(PROMOTOM, SECO_110370)                  # nasce SEM mídia
         await pub(seco, score=3)
         await drenar()
         out["antigo"] = principal_de(c, seco)
-        rico = foto(msg(FADA, RICO_17525))
+        rico = foto(rodada(FADA, RICO_17525))
         await pub(rico, score=10)                          # evolui exigindo imagem
         await drenar()
         out["novo"] = principal_de(c, rico)                # o id do repost
@@ -530,7 +540,7 @@ def test_09_fusao_apaga_o_espelho(r):
     out = {}
 
     async def corpo(c):
-        n = msg(FADA, RICO_17525)
+        n = rodada(FADA, RICO_17525)
         await pub(n, score=10)
         await drenar()
         mid = principal_de(c, n)
@@ -565,7 +575,7 @@ def test_11_deixou_e_passou_a_ser_cupom(r):
     out = {}
 
     async def corpo(c):
-        n = msg(FADA, RICO_17525)
+        n = rodada(FADA, RICO_17525)
         await pub(n, score=10)
         await drenar()
         mid = principal_de(c, n)
@@ -589,7 +599,7 @@ def test_11_deixou_e_passou_a_ser_cupom(r):
 def test_12_falha_no_canal_de_cupons_isolada(r):
     # falha pontual: o principal segue; a rede de segurança publica depois
     async def corpo(c):
-        await pub(msg(FADA, RICO_17525), score=10)
+        await pub(rodada(FADA, RICO_17525), score=10)
         await drenar()
         await pub(msg(PROMOTOM, ML_110373, cupons=["PROMOAQU", "PROMOML"],
                       plat="mercadolivre"), score=26)
@@ -608,7 +618,7 @@ def test_13_floodwait_no_canal_de_cupons(r):
 
     async def corpo(c):
         t0 = time.monotonic()
-        await pub(msg(FADA, RICO_17525), score=10)
+        await pub(rodada(FADA, RICO_17525), score=10)
         out["publicar_s"] = time.monotonic() - t0
         await drenar()
         out["espelho_s"] = time.monotonic() - t0
@@ -623,9 +633,9 @@ def test_14_ordem_cria_depois_edita(r):
     out = {}
 
     async def corpo(c):
-        seco = msg(PROMOTOM, SECO_110370)
+        seco = rodada(PROMOTOM, SECO_110370)
         await pub(seco, score=3)
-        await pub(msg(FADA, RICO_17525), score=10)          # antes de o espelho nascer
+        await pub(rodada(FADA, RICO_17525), score=10)          # antes de o espelho nascer
         out["principal"] = principal_de(c, seco)
     c = cenario(corpo, cli)
     pr = c.no_canal(GRUPO_DESTINO)[out["principal"]]
@@ -645,7 +655,7 @@ def test_15_shutdown_drena_e_vira_no_op(r):
         os.environ["CANAL_CUPONS"] = CANAL
         try:
             espelho_cupons.iniciar()
-            await pub(msg(FADA, RICO_17525), score=10)
+            await pub(rodada(FADA, RICO_17525), score=10)
             await espelho_cupons.encerrar()                  # sem drenar antes
             out["copias"] = len(c.no_canal(CANAL))
             out["em_curso"] = len(espelho_cupons._tarefas)
@@ -681,12 +691,12 @@ def test_16_edicao_sai_junto(r):
     out = {}
 
     async def corpo(c):
-        seco = msg(PROMOTOM, SECO_110370)
+        seco = rodada(PROMOTOM, SECO_110370)
         await pub(seco, score=3)
         await drenar()
         c.latencia_cupons = 1.0
         t0 = time.monotonic()
-        await pub(msg(FADA, RICO_17525), score=10)
+        await pub(rodada(FADA, RICO_17525), score=10)
         out["evoluir_s"] = time.monotonic() - t0
         out["principal"] = principal_de(c, seco)
     c = cenario(corpo, Cliente(latencia_principal=0.1))
@@ -700,7 +710,7 @@ def test_16_edicao_sai_junto(r):
 
 def test_17_principal_falhou_nao_deixa_cupom_sozinho(r):
     async def corpo(c):
-        await pub(foto(msg(FADA, RICO_17525)), score=10)
+        await pub(foto(rodada(FADA, RICO_17525)), score=10)
     c = cenario(corpo, Cliente(principal_falha=True))
     r.check(not c.no_canal(GRUPO_DESTINO), "17.principal_nao_saiu")
     # Cupom com foto: a cópia só começa depois do principal — sem principal,
@@ -716,12 +726,12 @@ def test_18_falha_rapida_durante_a_edicao_do_principal(r):
     out = {}
 
     async def corpo(c):
-        seco = msg(PROMOTOM, SECO_110370)
+        seco = rodada(PROMOTOM, SECO_110370)
         await pub(seco, score=3)
         await drenar()
         c.latencia_principal = 0.3
         c.falhas_cupons = [FloodWaitError(200)]
-        await pub(msg(FADA, RICO_17525), score=10)          # evolui
+        await pub(rodada(FADA, RICO_17525), score=10)          # evolui
         out["principal"] = principal_de(c, seco)
     c = cenario(corpo)
     pr = c.no_canal(GRUPO_DESTINO)[out["principal"]]
@@ -738,7 +748,7 @@ def test_19_principal_degradou_para_texto(r):
     out = {}
 
     async def corpo(c):
-        n = foto(msg(FADA, RICO_17525))
+        n = foto(rodada(FADA, RICO_17525))
         await pub(n, score=10)
         out["principal"] = principal_de(c, n)
         await drenar()
@@ -760,12 +770,12 @@ def test_20_fusao_com_edicao_lenta_em_curso(r):
     out = {}
 
     async def corpo(c):
-        seco = msg(PROMOTOM, SECO_110370)
+        seco = rodada(PROMOTOM, SECO_110370)
         await pub(seco, score=3)
         await drenar()
         mid = principal_de(c, seco)
         c.latencia_cupons = 0.4
-        await pub(msg(FADA, RICO_17525), score=10)          # edição lenta lá
+        await pub(rodada(FADA, RICO_17525), score=10)          # edição lenta lá
         await convergencia._remover(mid)                   # fusão no meio dela
         await drenar()
         out["vinculo"] = db_espelho_get(mid)
@@ -807,11 +817,11 @@ def test_22_canal_de_cupons_nao_loga(r):
     logger.addHandler(coletor)
     try:
         async def corpo(c):
-            seco = msg(PROMOTOM, SECO_110370)
+            seco = rodada(PROMOTOM, SECO_110370)
             await pub(seco, score=3)
             await drenar()
             c.falhas_cupons = [RuntimeError("falha só lá")]
-            await pub(msg(FADA, RICO_17525), score=10)      # evolui; lá falha
+            await pub(rodada(FADA, RICO_17525), score=10)      # evolui; lá falha
         c = cenario(corpo)
     finally:
         logger.removeHandler(coletor)
@@ -856,11 +866,11 @@ def test_23_propriedade_iguais_no_fim(r):
 
         async def corpo(c, rng=rng, out=out):
             com_foto = (lambda n: foto(n)) if rng.random() < 0.6 else (lambda n: n)
-            seco = com_foto(msg(PROMOTOM, SECO_110370))
+            seco = com_foto(rodada(PROMOTOM, SECO_110370))
             await pub(seco, score=3)
             if rng.random() < 0.3:
                 await drenar()
-            rico = com_foto(msg(FADA, RICO_17525))
+            rico = com_foto(rodada(FADA, RICO_17525))
             await pub(rico, score=10)
             if rng.random() < 0.5:
                 await asyncio.sleep(rng.uniform(0.0, 0.03))
@@ -893,12 +903,12 @@ def test_24_troca_de_midia_sem_upload_a_parte(r):
     out = {}
 
     async def corpo(c):
-        seco = foto(msg(PROMOTOM, SECO_110370))            # promotom: mídia ruim
+        seco = foto(rodada(PROMOTOM, SECO_110370))            # promotom: mídia ruim
         await pub(seco, score=3)
         await drenar()
         out["uploads_publicacao"] = c.uploads
         c.upload_falha = True
-        mesma = foto(msg(FADA, SECO_110370.replace("Cupons Shopee", "🔥 Cupons Shopee")))
+        mesma = foto(rodada(FADA, SECO_110370.replace("Cupons Shopee", "🔥 Cupons Shopee")))
         await pub(mesma, score=3)                          # IGUAL → upgrade de mídia
         await drenar()
         out["principal"] = principal_de(c, seco)

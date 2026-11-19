@@ -456,6 +456,16 @@ SECO_110370 = ("Cupons Shopee\n\n-Resgate aqui:\n1 https://s.shopee.com.br/2B5sn
 PRODUTO = "🔥 Fone de Ouvido Bluetooth Polyvox com Cancelamento\n\n💵 R$ 89\n"
 PRODUTO_URL = "https://shopee.com.br/product/338371559/22593482107"
 
+# [Adoção por página] O seco e o rico da rodada exibem a página REAL dela
+# (`/m/cupom-de-desconto`: link 1 do Promotom e link da Fada nos logs de
+# 01/10), já limpa como a Shopee a entrega (limpa_url). A adoção genérico ×
+# assinatura exige a mesma página dos dois lados (test_adocao_por_pagina).
+PAGINA_RODADA = "https://shopee.com.br/m/cupom-de-desconto"
+
+
+def rodada(chat, texto):
+    return msg(chat, texto, urls_longas=[PAGINA_RODADA])
+
 
 def foto(n, semente=None):
     return replace(n, tem_midia=True,
@@ -682,7 +692,7 @@ def test_08_so_texto_continua_junto(r):
     srv = Servidor(lat=2.0)                   # em sequência, a cópia chegaria >= 2 s depois
 
     async def corpo(c, s):
-        await pub(msg(PROMOTOM, SECO_110370), score=3)
+        await pub(rodada(PROMOTOM, SECO_110370), score=3)
         await drenar()
     cenario(corpo, srv)
     ch_pr = srv.eventos("chega", "principal", "SendMessageRequest")
@@ -930,7 +940,7 @@ def test_16_troca_de_midia_nao_segura_edicao_de_outro_post(r):
     srv = Servidor(perde="segundo")
 
     async def corpo(c, s):
-        seco = msg(FADA, SECO_110370)
+        seco = rodada(FADA, SECO_110370)
         await pub(seco, score=3)                       # post B (cupom sem código)
         await pub(_so_texto(), score=9)                # post A (só texto)
         await drenar()
@@ -938,7 +948,7 @@ def test_16_troca_de_midia_nao_segura_edicao_de_outro_post(r):
         up = asyncio.ensure_future(pub(_com_foto(), score=9))     # A: troca de mídia
         await vdormir(1.0)
         t_b = agora()
-        await pub(msg(SAMUEL, RICO_17525), score=10)              # B: evolução (texto)
+        await pub(rodada(SAMUEL, RICO_17525), score=10)              # B: evolução (texto)
         await up
         await drenar()
         return id_b, t_b
@@ -1165,13 +1175,13 @@ def test_20_correlacao_da_espera_com_a_operacao(r):
     srv = Servidor(regra=regra)
 
     async def corpo(c, s):
-        await pub(msg(FADA, SECO_110370), score=3)                # B (cupom sem código)
+        await pub(rodada(FADA, SECO_110370), score=3)                # B (cupom sem código)
         await pub(_so_texto(), score=9)                           # A (só texto)
         await drenar()
         up = asyncio.ensure_future(pub(_com_foto(), score=9))     # A: troca → FLOOD_WAIT_10
         await _ate(lambda: any(e["fim"] == "erro" for e in _edicoes_de(s, "principal")))
         await vdormir(1.0)
-        await pub(msg(SAMUEL, RICO_17525), score=10)              # B: evolução, dentro do prazo
+        await pub(rodada(SAMUEL, RICO_17525), score=10)              # B: evolução, dentro do prazo
         await up
         await drenar()
     try:
