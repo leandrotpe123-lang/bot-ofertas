@@ -326,5 +326,53 @@ def test_09_contrato_pagina_da_adocao(r):
             "09.contrato", str(casos))
 
 
+def test_10_pagina_antiga_na_posse_nao_prova(r):
+    """A prova da página é SÓ o que o post EXIBE agora (post_exibida). A
+    posse da família (oferta_index) é memória: diz o que o post já foi.
+    Hoje nenhum caminho grava o fato `link|` na posse; o teste PLANTA a
+    página antiga lá para provar que, se um dia gravar, ela não autoriza
+    a adoção. O post nasce na página A e evolui para a B (o texto no ar é
+    o da B); um anúncio da A não entra, um da B entra."""
+    pag_a = "https://shopee.com.br/m/pagina-a"
+    link_a = familia.chave_link("shopee", pag_a)
+    link_b = familia.chave_link("shopee", "https://shopee.com.br/m/pagina-b")
+    out = {}
+
+    async def cena(c, rot, slug_candidato):
+        a = real(PROMOTOM, "Cupons Shopee\n\n-Resgate aqui:\n1 https://s.shopee.com.br/x1",
+                 [canonica("pagina-a", P_PROM)])
+        await E.pub(a, score=3)
+        mid = E.principal_de(c, a)
+        b = real(FADA, "🚨 Novos Cupons Shopee liberados agora\n\n✅ Resgate aqui:\n"
+                       "https://s.shopee.com.br/x2", [canonica("pagina-b", P_FADA)])
+        await E.pub(b, score=9)                       # EVOLUI: no ar, a página B
+        with _db() as db:                             # a página A só na POSSE
+            db.execute("INSERT OR REPLACE INTO oferta_index(identity,msg_id_dest,ts)"
+                       " VALUES(?,?,?)", (link_a, mid, 0.0))
+        from database import db_ofertas_de_post
+        out[rot + ".preparo"] = (E.principal_de(c, b) == mid
+                                 and link_a in db_ofertas_de_post(mid)
+                                 and link_a not in db_exibida(mid)
+                                 and link_b in db_exibida(mid))
+        v30 = ["shopee|cupb|v:30-299", "shopee|cupb|v:90-899"]
+        out[rot + ".obsoleta_a"] = familia.adocao_obsoleta(mid, v30, link_a)
+        out[rot + ".obsoleta_b"] = familia.adocao_obsoleta(mid, v30, link_b)
+        n = real(SAMUEL, RICO.replace("AAGNE4pfS9", "x3"),
+                 [canonica(slug_candidato, P_SAM)])
+        await E.pub(n, score=10)
+        out[rot + ".junto"] = E.principal_de(c, n) == mid
+        out[rot + ".posts"] = len(D._posts(c))
+
+    E.cenario(lambda c: cena(c, "A", "pagina-a"))
+    E.cenario(lambda c: cena(c, "B", "pagina-b"))
+    r.check(out["A.preparo"] and out["B.preparo"], "10.pagina_a_so_na_posse", str(out))
+    r.check(not out["A.junto"] and out["A.posts"] == 2,
+            "10.pagina_antiga_na_posse_nao_adota", str(out))
+    r.check(out["B.junto"] and out["B.posts"] == 1,
+            "10.pagina_exibida_igual_adota", str(out))
+    r.check(out["A.obsoleta_a"] is True and out["A.obsoleta_b"] is False,
+            "10.revalidacao_so_pela_pagina_exibida", str(out))
+
+
 if __name__ == "__main__":
     sys.exit(rodar(globals(), "ADOÇÃO POR PÁGINA · genérico × assinatura só com a mesma página"))

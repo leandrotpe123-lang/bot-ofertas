@@ -473,11 +473,16 @@ def _paginas_exibidas(chaves, plat: str) -> set:
     return paginas
 
 
-def _pagina_da_adocao(link: str, chaves_post, plat: str) -> str:
+def _pagina_da_adocao(link: str, exibidas_post, plat: str) -> str:
     """"mesma" | "outra" | "desconhecida" — a página do candidato (`link`,
-    o fato que ELE exibiria) contra as que o post exibe."""
+    o fato que ELE exibiria) contra a que o post EXIBE AGORA.
+
+    `exibidas_post` é SÓ o que o post exibe (post_exibida), nunca a posse
+    da família (oferta_index): a memória do post diz o que ele já foi, não
+    o que mostra. Uma página que o post já exibiu e não exibe mais não
+    prova nada — o conteúdo no ar é outro."""
     do_candidato = _paginas_exibidas({link} if link else (), plat)
-    do_post = _paginas_exibidas(chaves_post, plat)
+    do_post = _paginas_exibidas(exibidas_post, plat)
     if not do_candidato or not do_post:
         return "desconhecida"
     return "mesma" if do_candidato & do_post else "outra"
@@ -496,9 +501,12 @@ def _adotar_cupom_sem_nome(ofertas: list, link: str = "") -> list:
     procura = "assinatura" if tipo == "geral" else "geral"
     aceitos = []
     for mid in db_posts_vivos_com_prefixo(prefixo_cupom_sem_codigo(plat)):
-        chaves = set(db_ofertas_de_post(mid)) | db_exibida(mid)
+        # A NATUREZA do post (só-genérico/só-valor) é a da família inteira:
+        # posse + exibição. A PÁGINA é só a exibida (_pagina_da_adocao).
+        exibe = db_exibida(mid)
+        chaves = set(db_ofertas_de_post(mid)) | exibe
         if _so_cupom_sem_nome(chaves, plat) == procura:
-            aceitos.append((mid, 0, chaves))
+            aceitos.append((mid, 0, exibe))
     if len(aceitos) > 1:
         log_out.info(
             f"🧬 [CUPOM_ADOCAO_AMBIGUA] {sorted(ofs)} — posts "
@@ -506,15 +514,15 @@ def _adotar_cupom_sem_nome(ofertas: list, link: str = "") -> list:
         return []
     if not aceitos:
         return []
-    mid, _n, chaves = aceitos[0]
-    pagina = _pagina_da_adocao(link, chaves, plat)
+    mid, _n, exibe = aceitos[0]
+    pagina = _pagina_da_adocao(link, exibe, plat)
     if pagina != "mesma":
         marca = ("CUPOM_ADOCAO_OUTRA_PAGINA" if pagina == "outra"
                  else "CUPOM_ADOCAO_SEM_PAGINA")
         log_out.info(
             f"🧬 [{marca}] {sorted(ofs)} ({tipo}) não adota post:{mid} "
             f"só-{procura} — página {pagina} (candidato={link or '-'} "
-            f"post={sorted(_paginas_exibidas(chaves, plat)) or '-'})")
+            f"post={sorted(_paginas_exibidas(exibe, plat)) or '-'})")
         return []
     log_out.info(
         f"🧬 [CUPOM_ADOTA] {sorted(ofs)} ({tipo}) adota post:{mid}"
@@ -532,7 +540,8 @@ def adocao_obsoleta(msg_id_dest: int, ofertas: list, link: str = "") -> bool:
     Só a adoção é revalidada: candidato que compartilha âncora com o post
     (overlap) ou que não é só cupom sem nome não é afetado."""
     ofs = set(ofertas or ())
-    chaves = set(db_ofertas_de_post(msg_id_dest)) | db_exibida(msg_id_dest)
+    exibe = db_exibida(msg_id_dest)
+    chaves = set(db_ofertas_de_post(msg_id_dest)) | exibe
     if not ofs or ofs & chaves:
         return False
     plat = next(iter(ofs)).split("|", 1)[0]
@@ -543,7 +552,7 @@ def adocao_obsoleta(msg_id_dest: int, ofertas: list, link: str = "") -> bool:
     if _so_cupom_sem_nome(chaves, plat) == procura:
         # [Adoção por página] Complementar ainda — mas a página que o post
         # exibe também tem de continuar a mesma do candidato.
-        pagina = _pagina_da_adocao(link, chaves, plat)
+        pagina = _pagina_da_adocao(link, exibe, plat)
         if pagina == "mesma":
             return False
         log_out.info(
