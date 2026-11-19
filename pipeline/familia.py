@@ -16,7 +16,9 @@ NÃO faz:
 Contrato público:
   post_da_familia(ofertas, dest_fix, destinos, titulo) -> int | None
   eh_chave_container(chave) / mesmo_titulo(a, b) / so_container(ofertas)
-  mutexes_de_adocao(ofertas, destinos, container) -> list[str]  (só lock)
+  mutexes_de_adocao(ofertas, destinos, container, ancora) -> list[str]  (só lock)
+  link_exibido(ofertas, ancora, destinos, container) -> str  (fato exibido)
+  encontro_por_destino(ofertas, ancora, texto, chat, msg_id, ...) -> int | None
   tem_destino(msg_id_dest)             -> bool
   unir(msg_id_dest, ofertas)           -> list[str]
   absorver(msg_id_dest, ofertas)       -> int
@@ -39,6 +41,7 @@ from database import (db_absorver_ofertas, db_exibida, db_get_post,
 from logger import log_out
 from plataformas import registry
 from pipeline import cupom_lancamento
+from pipeline.normalizacao_identidade import eh_pagina_raiz
 from pipeline.resolucao_identidade import (chave_cupom_geral,
                                            eh_chave_assinatura,
                                            eh_chave_destino, eh_chave_forte,
@@ -50,6 +53,8 @@ from utils.urls import _netloc
 
 __all__ = ["post_da_familia", "eh_chave_container", "mesmo_titulo",
            "so_container", "adocao_obsoleta", "mutexes_de_adocao",
+           "chave_link", "eh_chave_link", "link_exibido",
+           "encontro_por_destino",
            "unir", "absorver", "compartilhadas", "tem_destino", "fortes", "estrutura", "relacao_composicao",
            "plano_fusao", "Plano", "lancamento_cupom"]
 
@@ -83,7 +88,7 @@ def unir(msg_id_dest: int, ofertas: list) -> list:
     família."""
     return sorted(set(db_ofertas_de_post(msg_id_dest)) | set(ofertas))
 
-def absorver(msg_id_dest: int, ofertas: list) -> int:
+def absorver(msg_id_dest: int, ofertas: list, herdar_de_morto: bool = False) -> int:
     """APRENDIZADO DE ÂNCORA — a família passa a reconhecer estas formas
     de encontrar a mesma oferta, sem que nada do post mude.
 
@@ -94,9 +99,12 @@ def absorver(msg_id_dest: int, ofertas: list) -> int:
     reconhecer a oferta não dá a essa mensagem o direito de substituir
     o texto vencedor.
 
+    `herdar_de_morto`: só o encontro por destino (prova forte) herda a
+    âncora cujo dono teve o ciclo encerrado (db_absorver_ofertas).
+
     Devolve quantas âncoras foram aprendidas (0 = nada novo).
     """
-    novas = db_absorver_ofertas(msg_id_dest, ofertas)
+    novas = db_absorver_ofertas(msg_id_dest, ofertas, herdar_de_morto)
     if novas:
         log_out.info(
             f"🧬 [ANCORA_ABSORVIDA] post:{msg_id_dest} aprendeu {novas} "
@@ -419,11 +427,28 @@ def _filtrar_container(candidatos: list, ofertas: list, titulo: str) -> list:
 # rico evolui pelo score; o seco que chega depois só ensina a âncora).
 # Um post adotado deixa de ser "só genérico": a regra não se repete
 # sobre ele — uma segunda assinatura diferente vira post próprio.
+#
+# [Adoção por página] O candidato único NÃO é prova de que é a mesma
+# promoção: a adoção só acontece quando os dois lados EXIBEM a MESMA
+# página (fato `link|<página>`, a URL de destino limpa do 1º link).
+#   · página diferente  → não adota: são promoções diferentes;
+#   · página desconhecida (sem fato, ou a raiz do site — vitrine que
+#     serve todas as campanhas) em qualquer lado → não adota;
+#   · mesma página → adota, como antes.
+# Casos reais (logs e prévia do canal): 07/11 00:00 o "Cupom 50% OFF
+# Shopee (limitado a R$ 20)" do Samuel (página do 50% Nubank) entrou no
+# "Cupons Shopee" seco do Promotom (página geral de cupons) e a rodada
+# sumiu do canal; 16/11 20:00 o "Cupons Shopee" do Promotom foi
+# descartado dentro do "ÚLTIMA CHANCE! CUPONS RENOVADOS" (cupons da
+# Shopee Oficial, outra página). Nas 5 madrugadas em que a adoção
+# acertou (03, 05, 12, 17 e 19/11) a página era a mesma. A regra só
+# RETIRA adoções: a busca e a ambiguidade continuam as de antes.
 # ─────────────────────────────────────────────────────────────────
 def _so_cupom_sem_nome(chaves, plat: str):
     """"geral" | "assinatura" | None — a natureza das chaves quando TODAS
-    são cupom sem nome da plataforma, de um tipo só."""
-    chaves = set(chaves or ())
+    são cupom sem nome da plataforma, de um tipo só. O link exibido
+    (`eh_chave_link`) é fato do post, não âncora: não conta."""
+    chaves = {k for k in (chaves or ()) if not eh_chave_link(k)}
     if not chaves:
         return None
     if chaves == {chave_cupom_geral(plat)}:
@@ -434,9 +459,39 @@ def _so_cupom_sem_nome(chaves, plat: str):
     return None
 
 
-def _adotar_cupom_sem_nome(ofertas: list) -> list:
+def _paginas_exibidas(chaves, plat: str) -> set:
+    """[Adoção por página] As páginas CONHECIDAS que o lado exibe: os fatos
+    `<plat>|link|<url>`, menos a raiz do domínio (a vitrine nunca prova a
+    campanha). A raiz é decidida num ponto só: eh_pagina_raiz."""
+    paginas = set()
+    for k in chaves or ():
+        if not eh_chave_link(k) or k.split("|", 1)[0] != plat:
+            continue
+        if not eh_pagina_raiz(k.split("|", 2)[2]):
+            paginas.add(k)
+    return paginas
+
+
+def _pagina_da_adocao(link: str, exibidas_post, plat: str) -> str:
+    """"mesma" | "outra" | "desconhecida" — a página do candidato (`link`,
+    o fato que ELE exibiria) contra a que o post EXIBE AGORA.
+
+    `exibidas_post` é SÓ o que o post exibe (post_exibida), nunca a posse
+    da família (oferta_index): a memória do post diz o que ele já foi, não
+    o que mostra. Uma página que o post já exibiu e não exibe mais não
+    prova nada — o conteúdo no ar é outro."""
+    do_candidato = _paginas_exibidas({link} if link else (), plat)
+    do_post = _paginas_exibidas(exibidas_post, plat)
+    if not do_candidato or not do_post:
+        return "desconhecida"
+    return "mesma" if do_candidato & do_post else "outra"
+
+
+def _adotar_cupom_sem_nome(ofertas: list, link: str = "") -> list:
     """Candidato só-genérico ou só-assinatura sem família: o ÚNICO post
-    vivo do tipo complementar, da mesma plataforma, é a família."""
+    vivo do tipo complementar, da mesma plataforma, é a família — desde
+    que os dois exibam a MESMA página (`link` = o fato de página do
+    candidato, familia.link_exibido; vazio = desconhecida)."""
     ofs = set(ofertas or ())
     plat = next(iter(ofs)).split("|", 1)[0] if ofs else ""
     tipo = _so_cupom_sem_nome(ofs, plat)
@@ -445,22 +500,36 @@ def _adotar_cupom_sem_nome(ofertas: list) -> list:
     procura = "assinatura" if tipo == "geral" else "geral"
     aceitos = []
     for mid in db_posts_vivos_com_prefixo(prefixo_cupom_sem_codigo(plat)):
-        chaves = set(db_ofertas_de_post(mid)) | db_exibida(mid)
+        # A NATUREZA do post (só-genérico/só-valor) é a da família inteira:
+        # posse + exibição. A PÁGINA é só a exibida (_pagina_da_adocao).
+        exibe = db_exibida(mid)
+        chaves = set(db_ofertas_de_post(mid)) | exibe
         if _so_cupom_sem_nome(chaves, plat) == procura:
-            aceitos.append((mid, 0))
+            aceitos.append((mid, 0, exibe))
     if len(aceitos) > 1:
         log_out.info(
             f"🧬 [CUPOM_ADOCAO_AMBIGUA] {sorted(ofs)} — posts "
-            f"{[m for m, _ in aceitos]} só-{procura} vivos; nenhum é adotado")
+            f"{[m for m, _, _c in aceitos]} só-{procura} vivos; nenhum é adotado")
         return []
-    if aceitos:
+    if not aceitos:
+        return []
+    mid, _n, exibe = aceitos[0]
+    pagina = _pagina_da_adocao(link, exibe, plat)
+    if pagina != "mesma":
+        marca = ("CUPOM_ADOCAO_OUTRA_PAGINA" if pagina == "outra"
+                 else "CUPOM_ADOCAO_SEM_PAGINA")
         log_out.info(
-            f"🧬 [CUPOM_ADOTA] {sorted(ofs)} ({tipo}) adota post:{aceitos[0][0]}"
-            f" só-{procura} — único cupom sem nome vivo da plataforma")
-    return aceitos
+            f"🧬 [{marca}] {sorted(ofs)} ({tipo}) não adota post:{mid} "
+            f"só-{procura} — página {pagina} (candidato={link or '-'} "
+            f"post={sorted(_paginas_exibidas(exibe, plat)) or '-'})")
+        return []
+    log_out.info(
+        f"🧬 [CUPOM_ADOTA] {sorted(ofs)} ({tipo}) adota post:{mid}"
+        f" só-{procura} — único cupom sem nome vivo da plataforma, mesma página")
+    return [(mid, 0)]
 
 
-def adocao_obsoleta(msg_id_dest: int, ofertas: list) -> bool:
+def adocao_obsoleta(msg_id_dest: int, ofertas: list, link: str = "") -> bool:
     """A adoção genérico × assinatura que escolheu `msg_id_dest` ainda
     vale? Chamada SOB o lock do post, antes de decidir: entre a escolha
     (sem lock) e o lock, outra mensagem pode ter sido adotada pelo mesmo
@@ -470,7 +539,8 @@ def adocao_obsoleta(msg_id_dest: int, ofertas: list) -> bool:
     Só a adoção é revalidada: candidato que compartilha âncora com o post
     (overlap) ou que não é só cupom sem nome não é afetado."""
     ofs = set(ofertas or ())
-    chaves = set(db_ofertas_de_post(msg_id_dest)) | db_exibida(msg_id_dest)
+    exibe = db_exibida(msg_id_dest)
+    chaves = set(db_ofertas_de_post(msg_id_dest)) | exibe
     if not ofs or ofs & chaves:
         return False
     plat = next(iter(ofs)).split("|", 1)[0]
@@ -479,7 +549,15 @@ def adocao_obsoleta(msg_id_dest: int, ofertas: list) -> bool:
         return False
     procura = "assinatura" if tipo == "geral" else "geral"
     if _so_cupom_sem_nome(chaves, plat) == procura:
-        return False
+        # [Adoção por página] Complementar ainda — mas a página que o post
+        # exibe também tem de continuar a mesma do candidato.
+        pagina = _pagina_da_adocao(link, exibe, plat)
+        if pagina == "mesma":
+            return False
+        log_out.info(
+            f"🧬 [CUPOM_ADOCAO_OBSOLETA] post:{msg_id_dest} — página {pagina} "
+            f"sob o lock — {sorted(ofs)} refaz a busca")
+        return True
     log_out.info(
         f"🧬 [CUPOM_ADOCAO_OBSOLETA] post:{msg_id_dest} deixou de ser "
         f"só-{procura} antes do lock — {sorted(ofs)} refaz a busca")
@@ -498,19 +576,27 @@ def adocao_obsoleta(msg_id_dest: int, ofertas: list) -> bool:
 # Estas chaves entram SÓ no conjunto de locks de identidade de
 # publicacao.enviar(): nunca em ofertas, família, banco ou decisão.
 # Nenhuma é chave real: `*` não ocorre em `cupb` (geral | <x>:<y> |
-# tema) e a espécie `url*` não existe (eh_chave_container exige `url`).
+# tema) e as espécies `url*` e `link*` não existem (eh_chave_container
+# exige `url`; eh_chave_link exige `link`).
 # ─────────────────────────────────────────────────────────────────
-def mutexes_de_adocao(ofertas, destinos: tuple = (), container: str = "") -> list:
+def mutexes_de_adocao(ofertas, destinos: tuple = (), container: str = "",
+                      ancora: str = "") -> list:
     """Mutexes de adoção do candidato (lista ordenada; vazia = nenhum):
       · `<plat>|cupb|*` — quem pode entrar em _adotar_cupom_sem_nome
         (só genérico ou só assinatura, sem destino e sem container);
       · `<plat>|url*|<live>` — toda mensagem com container: o separado
         (live + forte, que adota) e o que está nas ofertas (só-live, que
-        é adotado) usam a MESMA chave."""
+        é adotado) usam a MESMA chave;
+      · `<plat>|link*|<url>` — quem pode entrar em encontro_por_destino
+        (cupom sem código ou evento da página `ancora`): os dois lados da
+        mesma página usam a MESMA chave."""
     ofs = set(ofertas or ())
     if not ofs:
         return []
     mutexes = set()
+    if _lado_do_destino(ofs, ancora, destinos, container):
+        plat = next(iter(ofs)).split("|", 1)[0]
+        mutexes.add(f"{plat}|link*|{ancora}")
     if not destinos and not container:
         plat = next(iter(ofs)).split("|", 1)[0]
         if _so_cupom_sem_nome(ofs, plat) is not None:
@@ -530,8 +616,10 @@ def mutexes_de_adocao(ofertas, destinos: tuple = (), container: str = "") -> lis
 
 
 def post_da_familia(ofertas: list, dest_fix=None, destinos: tuple = (),
-                    titulo: str = "", container: str = ""):
+                    titulo: str = "", container: str = "", link: str = ""):
     """Post vivo que acolhe estas ofertas, ou None se não houver.
+    `link` é o fato de página que o candidato exibiria
+    (familia.link_exibido) — só a adoção genérico × assinatura o lê.
     `dest_fix` fixa o alvo pelo vínculo de Origem (I2) e curto-circuita
     a busca por sobreposição (e a regra de destino: é a mesma origem).
 
@@ -562,7 +650,7 @@ def post_da_familia(ofertas: list, dest_fix=None, destinos: tuple = (),
     if not candidatos and not dest_fix and not destinos and not container:
         # [Cupom sem nome] genérico × assinatura: candidato único. Com
         # container (live), a autoridade é a da Frente LIVE: sem adoção.
-        candidatos = _adotar_cupom_sem_nome(ofertas)
+        candidatos = _adotar_cupom_sem_nome(ofertas, link)
     if len(candidatos) > 1:
         log_out.debug(
             f"🧬 [FAMILIA_MULTI] {len(candidatos)} posts em sobreposição "
@@ -680,6 +768,217 @@ def _registrar_lancamento(d, ativo: bool, chat, msg_id, ofertas,
         f" lembrete={'sim' if c.lembrete else 'nao'}"
         f" fontes_post={sorted(p.fontes) if p else []}"
         f" produto_no_post={'sim' if _tem_produto(d.post) else 'nao'}")
+
+
+# ─────────────────────────────────────────────────────────────────
+# ENCONTRO POR DESTINO — cupom sem código × evento da MESMA página
+#
+# Incidente 06–10/11 (Shopee Figurinhas, posts 35161×35162, 35393×35397,
+# 35541×35542, 35951×35957): a mesma campanha, com o MESMO link publicado,
+# saiu duas vezes por noite. "🚨 NOVA CHANCE! SHOPEE FIGURINHAS" (Fada) é
+# evento — identidade `url|<página>`; "Shopee Figurinhas, ganhe cupons de
+# até R$ 100 OFF" (Promotom) é cupom sem código — identidade `cupb|<tema>`,
+# que nunca leva a página. As duas identidades são certas para a sua
+# natureza, e a natureza depende de como cada fonte escreve o título; o
+# que não muda entre as fontes é a PÁGINA e o BENEFÍCIO.
+#
+# A matriz de encontro entre ofertas sem produto e sem código tinha uma
+# casa vazia:
+#   cupom sem código × cupom sem código → lançamento (Frente M, acima);
+#   evento × evento                      → a âncora `url|<página>`;
+#   cupom sem código × evento            → NADA — esta regra.
+# Regra (genérica, sem plataforma e sem vocabulário): mensagem NOVA sem
+# família, de um dos dois lados, e post vivo do OUTRO lado com
+#   · a MESMA página (o link canônico que a normalização derivou);
+#   · o MESMO lançamento pela régua da Frente M (compativeis == "igual":
+#     benefício igual e nenhum nome em conflito);
+#   · fonte DIFERENTE (mensagem nova da mesma fonte é liberação nova);
+#   · nenhuma âncora forte no post; não apagado pelo dono;
+# → o post é a família. Mais de um → ninguém (na dúvida, não funde). Só
+# a página não basta: o mesmo link de resgate serve campanhas diferentes
+# (posts 35646 e 35650 de 09/11 exibem o mesmo). Só o benefício também
+# não: campanhas diferentes têm o mesmo valor. Sem benefício declarado
+# dos dois lados, nada muda. Página que é container (live) é da Frente
+# LIVE; destino declarado tem autoridade própria.
+#
+# Para o post de cupom sem código ser encontrado pela página, ele EXIBE o
+# fato `<plat>|link|<página>` (como o post da live exibe o container). Não
+# é âncora: nenhuma mensagem emite essa espécie, então ela nunca casa por
+# sobreposição — só esta regra a consulta. A composição exibida já segue o
+# post na evolução, substituição, renascimento e fusão.
+# ─────────────────────────────────────────────────────────────────
+def chave_link(plat: str, url: str) -> str:
+    """Fato `<plat>|link|<url>`: o link que o post de cupom sem código EXIBE."""
+    return f"{plat}|link|{url}"
+
+
+def eh_chave_link(chave: str) -> bool:
+    partes = (chave or "").split("|", 2)
+    return len(partes) == 3 and partes[1] == "link" and bool(partes[2])
+
+
+def _eh_chave_codigo(chave: str) -> bool:
+    partes = (chave or "").split("|", 2)
+    return len(partes) == 3 and partes[1] == "cup" and bool(partes[2])
+
+
+def _lado_do_destino(ofertas, ancora: str, destinos: tuple = (),
+                     container: str = "") -> str:
+    """"cupom" (só cupom sem código da plataforma) | "codigo" (só cupons COM
+    código) | "evento" (só a âncora da própria página) | "" (fora da regra).
+
+    [Destino comum] O cupom com código entra pelo MESMO caminho: "🚨 Novo
+    Cupom Amazon R$100 OFF acima de R$999 BLACK100OFF" (Fada 18688) e "Ganhe
+    R$ 100 em compras acima de R$ 999" (Promotom 114559) apontam a MESMA
+    página PSP e saíram em dois posts (18/11; o dono apagou um). `ancora`
+    é a página que a mensagem EXIBE — vazia quando o link é de um produto
+    (o produto-veículo de um cupom nunca é a página da campanha)."""
+    ofs = set(ofertas or ())
+    if not ofs or not ancora or destinos or container:
+        return ""
+    plat = next(iter(ofs)).split("|", 1)[0]
+    url = f"{plat}|url|{ancora}"
+    if eh_chave_container(url):
+        return ""
+    # O evento sem página própria só entra com a VITRINE explícita: o
+    # destino exibido é a raiz (identidade de texto sozinha não prova isso).
+    if ofs == {url} or (_so_texto(ofs, plat) and eh_pagina_raiz(ancora)):
+        return "evento"
+    if cupom_lancamento.candidato(ofs) == plat:
+        return "cupom"
+    if all(_eh_chave_codigo(k) and k.split("|", 1)[0] == plat for k in ofs):
+        return "codigo"
+    return ""
+
+
+def _so_texto(ofs, plat: str) -> bool:
+    """[Destino comum] Identidade só de TEXTO (`<plat>|txt|…`): o evento
+    sem página própria — o link dele leva só à raiz do domínio, que nunca
+    é identidade (normalizacao_identidade.derivar_pagina_raiz)."""
+    return len(ofs) == 1 and next(iter(ofs)).startswith(f"{plat}|txt|")
+
+
+def link_exibido(ofertas, ancora: str, destinos: tuple = (),
+                 container: str = "") -> str:
+    """O fato de link que a mensagem faz o post EXIBIR, ou "". O lado
+    cupom (sem ou com código) exibe `link|<página>`. O evento ancorado na
+    página já a tem na própria identidade (`url|<página>`); o evento SEM
+    página própria (identidade de texto, 1º link na raiz) exibe o mesmo
+    `url|<raiz>` como FATO — é o que a ponte procura — sem que a raiz vire
+    identidade: nenhuma mensagem tem `url|<raiz>` nas ofertas, então a
+    família nunca casa por ela; só a ponte, com prova (benefício provado
+    igual, ou título equivalente sem benefício que o contradiga)."""
+    lado = _lado_do_destino(ofertas, ancora, destinos, container)
+    plat = next(iter(ofertas)).split("|", 1)[0] if ofertas else ""
+    if lado in ("cupom", "codigo"):
+        return chave_link(plat, ancora)
+    if lado == "evento" and _so_texto(set(ofertas), plat):
+        return f"{plat}|url|{ancora}"
+    return ""
+
+
+# A PROVA que achou o post no encontro por destino. Quem chama não perde
+# o tipo: só a prova por benefício autoriza herdar âncora de dono encerrado
+# (publicacao → absorver), nunca a prova por título.
+PROVA_BENEFICIO = "beneficio"
+PROVA_TITULO = "titulo"
+
+
+def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
+                         destinos: tuple = (), container: str = ""):
+    """(post, prova) — post vivo do OUTRO lado, mesma página e mesmo
+    lançamento, e a prova que o achou (PROVA_BENEFICIO | PROVA_TITULO) — ou
+    None. Só para mensagem NOVA sem família (quem chama garante). Nunca
+    levanta: erro = comportamento de hoje (post novo)."""
+    lado = _lado_do_destino(ofertas, ancora, destinos, container)
+    if not lado:
+        return None
+    plat = next(iter(ofertas)).split("|", 1)[0]
+    procura = (f"{plat}|url|{ancora}" if lado in ("cupom", "codigo")
+               else chave_link(plat, ancora))
+    # Prova exigida por busca: o lado oposto prova pelo BENEFÍCIO igual.
+    # [Destino comum] O evento sem página própria (identidade de texto,
+    # destino na raiz = vitrine) também encontra o OUTRO evento da mesma
+    # vitrine, e aí a prova é o TÍTULO — a régua do container da live
+    # (mesmo_titulo): "COMEÇOU! Black Friday Amazon" (Fada 18712) ×
+    # "COMEÇOU! Black Friday Amazon" (Samuel 128470) juntam; "Caça ao
+    # Tesouro Prime" × "Nova Roleta Amazon" nunca. Cupom nunca junta por
+    # título ("Cupom Amazon" é genérico): só pela chave e pelo benefício.
+    # O lado "evento" de identidade de texto só existe na VITRINE (a raiz
+    # verificada em _lado_do_destino, o ponto único dessa decisão).
+    buscas = [(procura, PROVA_BENEFICIO)]
+    if lado == "evento" and _so_texto(set(ofertas), plat):
+        buscas.append((f"{plat}|url|{ancora}", PROVA_TITULO))
+    try:
+        chat = str(chat)
+        c = None
+        aceitos, provas = [], {}
+        for chave, prova in buscas:
+            for mid, _n in db_overlap_posts([chave]):
+                if mid in provas:
+                    continue
+                est = db_get_post(mid) or {}
+                if est.get("delete_status"):
+                    continue              # apagado pelo dono: nunca é escolhido
+                chaves = set(db_ofertas_de_post(mid)) | db_exibida(mid)
+                if {k for k in fortes(chaves) if not _eh_chave_codigo(k)}:
+                    continue              # identidade forte além do código
+                                          # (produto, destino declarado)
+                if chat in {str(o) for o, _m in db_origens_do_post(mid)}:
+                    continue              # mesma fonte: liberação nova
+                if lado == "codigo" and not (
+                        {k for k in chaves if _eh_chave_codigo(k)} <= set(ofertas)):
+                    continue              # código diferente: o código é a
+                                          # identidade — nunca junta pela página
+                if prova == PROVA_TITULO and not mesmo_titulo(
+                        texto or "", est.get("texto") or ""):
+                    continue
+                # D.5 (Frente M): o perfil só é calculado quando há post que
+                # pode mudar a decisão — nunca para a mensagem sem par.
+                if c is None:
+                    c = cupom_lancamento.perfil(texto or "", plat)
+                p = cupom_lancamento.perfil(est.get("texto") or "", plat)
+                regua = cupom_lancamento.compativeis(c, p)
+                # Benefício: só o igual PROVADO junta. Título: o título
+                # prova a campanha, mas nunca por cima do benefício — as
+                # fontes reciclam o título ("Caça ao Tesouro Prime
+                # (Selecionados)" em 13 e 14/11) e o que separa duas edições
+                # é o benefício (R$20/R$60 × R$50/R$250). Os DOIS declaram
+                # benefício → só o igual (conflito separa; dúvida da leitura
+                # também separa, a régua do E4). Só quando um lado não
+                # declara benefício nenhum o título decide sozinho.
+                um_sem_beneficio = not (c.tem_beneficio and p.tem_beneficio)
+                if regua == "igual" or (prova == PROVA_TITULO
+                                        and regua == "compativel"
+                                        and um_sem_beneficio):
+                    provas[mid] = prova
+                    aceitos.append(mid)
+    except Exception as e:
+        log_out.error(f"❌ [DESTINO_ENCONTRO] {type(e).__name__}")
+        return None
+    if len(aceitos) > 1:
+        log_out.info(
+            f"🧬 [DESTINO_ENCONTRO_AMBIGUO] msg=({chat},{msg_id}) lado={lado}"
+            f" posts={aceitos} — mesma página e mesmo lançamento; nenhum é"
+            f" escolhido")
+        return None
+    if not aceitos:
+        return None
+    prova = provas[aceitos[0]]
+    if prova == PROVA_TITULO:
+        log_out.info(
+            f"🧬 [DESTINO_ENCONTRO] msg=({chat},{msg_id}) post:{aceitos[0]}"
+            f" lado=evento prova=titulo vitrine={ancora}"
+            f" valores={','.join(sorted(c.valores)) or '-'}"
+            f" — mesma vitrine, mesmo título, benefício sem conflito, outra fonte")
+        return aceitos[0], prova
+    log_out.info(
+        f"🧬 [DESTINO_ENCONTRO] msg=({chat},{msg_id}) post:{aceitos[0]}"
+        f" lado={lado} chaves={sorted(ofertas) if lado == 'cupom' else 'url'}"
+        f" nome={c.nome or '-'} pct={c.pct or '-'}"
+        f" valores={','.join(sorted(c.valores)) or '-'}"
+        f" — mesma página, mesmo lançamento, outra fonte")
+    return aceitos[0], prova
 
 
 # ─────────────────────────────────────────────────────────────────

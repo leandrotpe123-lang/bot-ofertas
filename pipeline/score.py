@@ -116,6 +116,16 @@ def midia_ruim(chat: str) -> bool:
     return username_de(chat) in config._GRUPOS_IMG_RUIM
 
 
+def _assunto_cupom(norm: MensagemNormalizada) -> bool:
+    """O cupom é o assunto da mensagem? A decisão é a ÚNICA de natureza
+    (pipeline.natureza); o score só pergunta."""
+    from pipeline.natureza import eh_entidade_cupom   # sem ciclo no import
+    try:
+        return eh_entidade_cupom(norm)
+    except Exception:
+        return False
+
+
 def calcular_score(norm: MensagemNormalizada) -> int:
     """
     Calcula o score de CONTEÚDO do post — escala v2.
@@ -147,7 +157,19 @@ def calcular_score(norm: MensagemNormalizada) -> int:
         score += 1
     if re.search(r'frete\s+gr[aá]t', texto, re.I):
         score += 1
-    if norm.sku:
+    # [Destino comum] DESTINO IDENTIFICADO soma 1 — o mesmo peso que o SKU
+    # sempre teve, agora para todo destino que identifica a oferta:
+    #   · produto (o SKU), quando o produto é o assunto;
+    #   · a PÁGINA (campanha, lista, evento) — âncora sem produto;
+    #   · nunca o produto-VEÍCULO de um cupom (natureza.eh_entidade_cupom).
+    # Caso real, 17/11: BLACKPRIME15 — Promotom (link-veículo B0CNKVYLF5) e
+    # Samuel ("Teste aqui" → notebook) somavam o SKU e venciam a Fada, que
+    # trazia a LISTA (PSP) dos produtos elegíveis. Evento e cupom da mesma
+    # página ficam no mesmo patamar entre si, como antes.
+    if norm.ids_globais:
+        if norm.sku and not _assunto_cupom(norm):
+            score += 1
+    elif norm.sku or getattr(norm, "ancora_url", ""):
         score += 1
 
     # ── Quantidade (riqueza): ofertas ALÉM da primeira somam, com teto.
