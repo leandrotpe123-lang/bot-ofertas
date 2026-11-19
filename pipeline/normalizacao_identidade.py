@@ -261,7 +261,7 @@ def derivar_ancora_url(urls_longas: List[str]) -> str:
     # em "COMEÇOU! Black Friday Amazon ⏎ <home> ⏎ Ganhe 30 dias de Prime:
     # <prime>" (Fada 18712, 19/11) o segundo link é anúncio, outra vitrine.
     primeira = next(iter(urls_longas), "")
-    if not primeira or _eh_raiz(primeira):
+    if not primeira or eh_pagina_raiz(primeira):
         return ""
     return _cache_key(primeira)
 
@@ -276,13 +276,16 @@ def derivar_pagina_raiz(urls_longas: List[str]) -> str:
     (evento × evento, a régua do container da live), outra fonte e um
     único candidato. Cadeia vazia quando o destino não é a raiz."""
     primeira = next(iter(urls_longas or ()), "")
-    if not primeira or not _eh_raiz(primeira):
+    if not primeira or not eh_pagina_raiz(primeira):
         return ""
     return _cache_key(primeira)
 
 
-def _eh_raiz(url: str) -> bool:
-    """A URL é a página inicial do domínio (caminho vazio ou "/")?"""
+def eh_pagina_raiz(url: str) -> bool:
+    """A URL é a página inicial do domínio (caminho vazio ou "/") — a
+    VITRINE, que serve todas as campanhas? Decisão única: a normalização
+    (âncora e página raiz) e a ponte (familia.encontro_por_destino)
+    consultam esta função."""
     try:
         return urlparse(url).path in ("", "/")
     except Exception:

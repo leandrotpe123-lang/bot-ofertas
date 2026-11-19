@@ -466,9 +466,13 @@ _RE_ASS_VLR = re.compile(r"r\$\s*(\d[\d.,]*)\s*off")
 # de R$ 80" (Fada 15571), "Ganhe R$ 20 na próxima compra" (Fumotom 42490).
 _GANHE = r"\b(?:ganhe|economize)\s+r\$\s*(\d[\d.,]*)"
 # "Cupom R$ 20 em R$ 60 Amazon" (Promotom 114324 e 114412, Samuel 127764 —
-# 13 e 14/11): o valor do cupom e o mínimo, sem "OFF".
+# 13 e 14/11): o valor do cupom e o mínimo, sem "OFF". Só na MESMA linha
+# ([^\S\n] = espaço que não é quebra): "Cupom R$ 20 ⏎ em R$ 60" não é par —
+# a leitura das condições (_ler_beneficios) é por linha e as duas camadas
+# têm de concordar.
 _RE_ASS_CUPOM_PAR = re.compile(
-    r"\bcupom\s+(?:de\s+)?r\$\s*(\d[\d.,]*)\s+(?:em|acima\s+de)\s+r\$\s*(\d[\d.,]*)")
+    r"\bcupom[^\S\n]+(?:de[^\S\n]+)?r\$[^\S\n]*(\d[\d.,]*)[^\S\n]+"
+    r"(?:em|acima[^\S\n]+de)[^\S\n]+r\$[^\S\n]*(\d[\d.,]*)")
 _RE_ASS_GANHE = re.compile(
     _GANHE + r"\s+(?:em|na|nas|no)\s+(?:sua\s+)?(?:compras?|proxima)"
     r"(?:\s+(?:acima|a\s*partir)\s+de\s*r\$\s*(\d[\d.,]*))?")
@@ -654,9 +658,9 @@ _RE_MOEDA_SOLTA = re.compile(_MOEDA_COND)
 _RE_ANCORA_GANHE = re.compile(
     r"\b(?:ganhe|economize)\s+r\$\s*" + _NUM_COND
     + r"(?=\s+(?:em|na|nas|no)\s+(?:sua\s+)?(?:compras?|proxima))")
-_RE_ANCORA_CUPOM_VALOR = re.compile(
-    r"\bcupom\s+(?:de\s+)?r\$\s*" + _NUM_COND
-    + r"(?=\s+(?:em|acima\s+de)\s+r\$)")
+_RE_ANCORA_CUPOM_VALOR = re.compile(          # a mesma linha que _RE_ASS_CUPOM_PAR
+    r"\bcupom[^\S\n]+(?:de[^\S\n]+)?r\$[^\S\n]*" + _NUM_COND
+    + r"(?=[^\S\n]+(?:em|acima[^\S\n]+de)[^\S\n]+r\$)")
 # moeda que não é "R$" ("RF$ 500", "US$ 50", "$ 50"): a leitura não a
 # entende — é resíduo, nunca condição e nunca ausência
 _RE_MOEDA_ESTRANHA = re.compile(r"(?<![a-z0-9$])(?!r\$)[a-z]{0,3}\$\s*\d[\d.,]*")

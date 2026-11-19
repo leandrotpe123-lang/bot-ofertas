@@ -269,6 +269,7 @@ async def _enviar_inner(montada: MensagemMontada,
         # refaria a busca em laço).
         via_lancamento = False
         via_destino = False
+        prova_destino = ""
         if not dest_fix and not is_edit:
             msg_id_rel, via_lancamento = familia.lancamento_cupom(
                 ofertas, norm.texto_analise, norm.chat, norm.msg_id,
@@ -279,9 +280,10 @@ async def _enviar_inner(montada: MensagemMontada,
                 # Frente M diz que a mensagem não é o lançamento do post que
                 # ELA julgou (cupom × cupom); não diz nada do post do outro
                 # lado da página, que esta regra julga com a mesma régua.
-                msg_id_rel = familia.encontro_por_destino(
+                achado = familia.encontro_por_destino(
                     ofertas, ancora, norm.texto_analise, norm.chat,
                     norm.msg_id, destinos=destinos, container=container)
+                msg_id_rel, prova_destino = achado or (None, "")
                 via_destino = msg_id_rel is not None
         if msg_id_rel is not None:
             alvo_existente = True
@@ -457,11 +459,15 @@ async def _enviar_inner(montada: MensagemMontada,
                         # post duplicado.
                         # A guarda `na_janela` é obrigatória: post
                         # com ciclo encerrado não absorve nada.
-                        # [Destino comum] Quem entrou pelo encontro por
-                        # destino (prova forte) herda também a âncora de
-                        # dono morto; os outros caminhos, não.
-                        familia.absorver(msg_id_rel, ofertas,
-                                         herdar_de_morto=via_destino)
+                        # [Destino comum] Só quem entrou pelo encontro por
+                        # destino com a prova FORTE — página + benefício
+                        # provado igual — herda também a âncora de dono
+                        # morto. A prova por título (vitrine) relaciona os
+                        # anúncios, mas não herda; os outros caminhos, não.
+                        familia.absorver(
+                            msg_id_rel, ofertas,
+                            herdar_de_morto=(prova_destino
+                                             == familia.PROVA_BENEFICIO))
 
                     
                     if d.acao == "IGNORAR" and d.trocar_midia:

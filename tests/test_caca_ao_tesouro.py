@@ -162,6 +162,12 @@ def test_01_leitura(r):
     # a raiz: nunca identidade; é a página exibida quando é só ela
     r.check(derivar_ancora_url([HOME]) == "" and derivar_pagina_raiz([HOME]) != "",
             "01.raiz_so_ponto_de_encontro")
+    # a raiz com e sem a barra final é a MESMA vitrine (e não é âncora)
+    com_barra = "https://www.amazon.com.br/?tag=fullpromotion02-20"
+    r.check(derivar_ancora_url([com_barra]) == ""
+            and derivar_pagina_raiz([com_barra]) == derivar_pagina_raiz([HOME]),
+            "01.raiz_com_barra_e_a_mesma_vitrine",
+            f"{derivar_ancora_url([com_barra])!r} {derivar_pagina_raiz([com_barra])!r}")
     r.check(derivar_ancora_url([NODE, HOME]) != "" and derivar_pagina_raiz([NODE, HOME]) == "",
             "01.pagina_propria_vence_a_raiz")
     # posicional: o PRIMEIRO link é o destino; na raiz, a mensagem não tem
@@ -555,6 +561,102 @@ def test_06_vitrine_prova_pelo_titulo(r):
         out["p"] = [_post(a1), _post(a2), _post(s1)]
     cenario(corpo)
     r.check(len(set(out["p"])) == 3, "06.dois_com_o_mesmo_titulo_ambiguo", str(out["p"]))
+
+
+def test_07_revisao_de_seguranca(r):
+    """Os 4 pontos da revisão de 19/11 (e o furo mais fundo que ela revelou).
+
+    a) TÍTULO SÓ NA VITRINE: a busca por título exige que a página exibida
+       seja a raiz — verificado na própria página, não inferido da
+       identidade de texto.
+    b) TÍTULO NUNCA POR CIMA DE BENEFÍCIO EM CONFLITO: as fontes reciclam o
+       título; duas edições da "Caça ao Tesouro" com cupons diferentes são
+       duas promoções. Antes, nem chegavam à ponte: a impressão digital do
+       texto ignora valores e as duas tinham a MESMA chave — a 2ª sumia
+       como DUP_SILENCIOSO (furo da `main`). Com benefício declarado, a
+       assinatura entra na chave de texto.
+    c) HERANÇA SÓ PELA PROVA DE BENEFÍCIO: quem entra pela vitrine por
+       título não herda âncora de post encerrado.
+    d) "CUPOM R$ X EM R$ Y" NA MESMA LINHA: assinatura e leitura concordam."""
+    from database import _db, db_ofertas_de_post
+    from pipeline import familia
+    from pipeline.assunto_oferta import beneficios_declarados
+    from pipeline.identidade_oferta import identidades
+    from utils.hashes import _fp4
+    from utils.textos import _alma
+    CACA_50 = F_18591.replace("R$20 OFF em R$60", "R$50 OFF em R$250")
+    CACA_MIN = F_18591.replace("R$20 OFF em R$60", "R$20 OFF em R$100")
+
+    # a) vitrine explícita — chamada direta à ponte com identidade de texto
+    #    e página ESPECÍFICA: a busca por título não acontece
+    out = {}
+
+    async def corpo_a(c):
+        ev = _m(SAMUEL, F_18624, [NODE])               # post url|página
+        await publicar(ev)
+        txt = ["amazon|txt|0123456789abcdef0123456789abcdef"]
+        no_node = familia.encontro_por_destino(txt, derivar_ancora_url([NODE]), F_18591,
+                                               FADA, 1)
+        ev2 = _m(SAMUEL, F_18624, [HOME])               # post na vitrine
+        await publicar(ev2)
+        na_raiz = familia.encontro_por_destino(txt, derivar_pagina_raiz([HOME]), F_18591,
+                                               FADA, 2)
+        out.update(no_node=no_node, na_raiz=na_raiz, p2=_post(ev2))
+    cenario(corpo_a)
+    r.check(out["no_node"] is None, "07a.pagina_especifica_nao_usa_titulo", str(out))
+    r.check(out["na_raiz"] == (out["p2"], familia.PROVA_TITULO), "07a.vitrine_usa_titulo",
+            str(out))
+
+    # b) mesma vitrine, mesmo título, benefício em conflito → nunca juntam
+    for rot, outro in (("valor", CACA_50), ("minimo", CACA_MIN)):
+        for ordem in ("producao", "inversa", "juntos"):
+            o = _par(ordem, _m(FADA, F_18591, [HOME]), _m(SAMUEL, outro, [HOME]))
+            r.check(o["sep"] and o["publicadas"], f"07b.{rot}.{ordem}.dois_posts", str(o))
+    # ... e o positivo continua: mesmo título, mesmo benefício, outra fonte
+    o = _par("inversa", _m(FADA, F_18591, [HOME]), _m(SAMUEL, F_18624, [HOME]))
+    r.check(not o["sep"], "07b.mesmo_beneficio_junta", str(o))
+    # a chave de texto: com benefício declarado, a assinatura entra; sem
+    # benefício, é a de sempre, byte a byte
+    k = lambda t: identidades(_m(FADA, t, [HOME]))[0]               # noqa: E731
+    r.check(k(F_18591) != k(CACA_50) and k(F_18591) == k(F_18591.replace("🔥", "🚨")),
+            "07b.chave_de_texto_com_beneficio")
+    r.check(k(F_18593) == f"amazon|txt|{_fp4(_alma(F_18593))}", "07b.sem_beneficio_chave_de_sempre",
+            k(F_18593))
+
+    # c) herança: a vitrine por TÍTULO não herda âncora de post encerrado
+    out = {}
+    antigo_txt = "🔥 🔥 COMEÇOU! Black Friday Amazon\n\nhttps://amzn.to/4gbt4QN"
+
+    async def corpo_c(c):
+        ontem = _m(SAMUEL, antigo_txt, [HOME])
+        await publicar(ontem)
+        p_ontem = _post(ontem)
+        chave = identidades(ontem)[0]
+        with _db() as db:                                   # o ciclo de ontem acabou
+            db.execute("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?", (1.0, p_ontem))
+        hoje = _m(FADA, F_18712, [HOME, PRIME])
+        await publicar(hoje)
+        de_novo = _m(SAMUEL, antigo_txt, [HOME])            # mesma chave do post encerrado
+        await publicar(de_novo)
+        p = _post(hoje)
+        out.update(junta=_post(de_novo) == p, herdou=chave in (db_ofertas_de_post(p) or []),
+                   dono=chave in (db_ofertas_de_post(p_ontem) or []))
+    cenario(corpo_c)
+    r.check(out["junta"] and not out["herdou"] and out["dono"],
+            "07c.titulo_relaciona_mas_nao_herda", str(out))
+
+    # d) parser: a mesma linha nas duas camadas
+    entre_linhas = "Cupom R$ 20\n\nem R$ 60 Amazon\n\nhttps://x/9"
+    depois_preco = "Cupom R$ 20 nas compras do app\nNotebook Lenovo em R$ 2.999\nhttps://x/8"
+    r.check("v:20-60" not in assinatura_do_beneficio(entre_linhas), "07d.assinatura_nao_cruza_linha",
+            str(assinatura_do_beneficio(entre_linhas)))
+    r.check(not any(b.piso.valor == "60" for b in beneficios_declarados(entre_linhas)),
+            "07d.leitura_nao_cruza_linha", str(beneficios_declarados(entre_linhas)))
+    r.check(not any(a.endswith("-2999") for a in assinatura_do_beneficio(depois_preco)),
+            "07d.preco_de_produto_depois_nao_e_minimo", str(assinatura_do_beneficio(depois_preco)))
+    r.check(assinatura_do_beneficio(P_114324) == ("v:20-60",), "07d.mesma_linha_continua")
+    r.check(any(b.piso.valor == "60" for b in beneficios_declarados(P_114324)),
+            "07d.leitura_na_mesma_linha_continua")          # o controle do negativo acima
 
 
 if __name__ == "__main__":

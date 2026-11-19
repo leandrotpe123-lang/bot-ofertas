@@ -41,6 +41,7 @@ from database import (db_absorver_ofertas, db_exibida, db_get_post,
 from logger import log_out
 from plataformas import registry
 from pipeline import cupom_lancamento
+from pipeline.normalizacao_identidade import eh_pagina_raiz
 from pipeline.resolucao_identidade import (chave_cupom_geral,
                                            eh_chave_assinatura,
                                            eh_chave_destino, eh_chave_forte,
@@ -802,11 +803,19 @@ def link_exibido(ofertas, ancora: str, destinos: tuple = (),
     return ""
 
 
+# A PROVA que achou o post no encontro por destino. Quem chama não perde
+# o tipo: só a prova por benefício autoriza herdar âncora de dono encerrado
+# (publicacao → absorver), nunca a prova por título.
+PROVA_BENEFICIO = "beneficio"
+PROVA_TITULO = "titulo"
+
+
 def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
                          destinos: tuple = (), container: str = ""):
-    """Post vivo do OUTRO lado, mesma página e mesmo lançamento, ou None.
-    Só para mensagem NOVA sem família (quem chama garante). Nunca levanta:
-    erro = comportamento de hoje (post novo)."""
+    """(post, prova) — post vivo do OUTRO lado, mesma página e mesmo
+    lançamento, e a prova que o achou (PROVA_BENEFICIO | PROVA_TITULO) — ou
+    None. Só para mensagem NOVA sem família (quem chama garante). Nunca
+    levanta: erro = comportamento de hoje (post novo)."""
     lado = _lado_do_destino(ofertas, ancora, destinos, container)
     if not lado:
         return None
@@ -821,9 +830,12 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
     # "COMEÇOU! Black Friday Amazon" (Samuel 128470) juntam; "Caça ao
     # Tesouro Prime" × "Nova Roleta Amazon" nunca. Cupom nunca junta por
     # título ("Cupom Amazon" é genérico): só pela chave e pelo benefício.
-    buscas = [(procura, "beneficio")]
-    if lado == "evento" and _so_texto(set(ofertas), plat):
-        buscas.append((f"{plat}|url|{ancora}", "titulo"))
+    # A vitrine é EXPLÍCITA: identidade de texto sozinha não prova que o
+    # destino é a raiz — a raiz é verificada aqui, na própria página.
+    buscas = [(procura, PROVA_BENEFICIO)]
+    if (lado == "evento" and _so_texto(set(ofertas), plat)
+            and eh_pagina_raiz(ancora)):
+        buscas.append((f"{plat}|url|{ancora}", PROVA_TITULO))
     try:
         chat = str(chat)
         c = None
@@ -845,17 +857,22 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
                         {k for k in chaves if _eh_chave_codigo(k)} <= set(ofertas)):
                     continue              # código diferente: o código é a
                                           # identidade — nunca junta pela página
-                if prova == "titulo":
-                    if mesmo_titulo(texto or "", est.get("texto") or ""):
-                        provas[mid] = prova
-                        aceitos.append(mid)
+                if prova == PROVA_TITULO and not mesmo_titulo(
+                        texto or "", est.get("texto") or ""):
                     continue
                 # D.5 (Frente M): o perfil só é calculado quando há post que
                 # pode mudar a decisão — nunca para a mensagem sem par.
                 if c is None:
                     c = cupom_lancamento.perfil(texto or "", plat)
                 p = cupom_lancamento.perfil(est.get("texto") or "", plat)
-                if cupom_lancamento.compativeis(c, p) == "igual":
+                regua = cupom_lancamento.compativeis(c, p)
+                # Benefício: só o igual PROVADO junta. Título: o título
+                # prova a campanha, mas nunca por cima de benefício em
+                # CONFLITO — as fontes reciclam o título ("Caça ao Tesouro
+                # Prime (Selecionados)" em 13 e 14/11) e o que separa duas
+                # edições é o benefício (R$20/R$60 × R$50/R$250).
+                if regua == "igual" or (prova == PROVA_TITULO
+                                        and regua == "compativel"):
                     provas[mid] = prova
                     aceitos.append(mid)
     except Exception as e:
@@ -869,19 +886,21 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
         return None
     if not aceitos:
         return None
-    if provas[aceitos[0]] == "titulo":
+    prova = provas[aceitos[0]]
+    if prova == PROVA_TITULO:
         log_out.info(
             f"🧬 [DESTINO_ENCONTRO] msg=({chat},{msg_id}) post:{aceitos[0]}"
             f" lado=evento prova=titulo vitrine={ancora}"
-            f" — mesma vitrine, mesmo título, outra fonte")
-        return aceitos[0]
+            f" valores={','.join(sorted(c.valores)) or '-'}"
+            f" — mesma vitrine, mesmo título, benefício sem conflito, outra fonte")
+        return aceitos[0], prova
     log_out.info(
         f"🧬 [DESTINO_ENCONTRO] msg=({chat},{msg_id}) post:{aceitos[0]}"
         f" lado={lado} chaves={sorted(ofertas) if lado == 'cupom' else 'url'}"
         f" nome={c.nome or '-'} pct={c.pct or '-'}"
         f" valores={','.join(sorted(c.valores)) or '-'}"
         f" — mesma página, mesmo lançamento, outra fonte")
-    return aceitos[0]
+    return aceitos[0], prova
 
 
 # ─────────────────────────────────────────────────────────────────
