@@ -158,7 +158,8 @@ def db_ofertas_de_post(msg_id_dest: int) -> list[str]:
         log_db.error(f"❌ db_ofertas_de_post: {e}")
         return []
 
-def db_absorver_ofertas(msg_id_dest: int, ofertas: list[str]) -> int:
+def db_absorver_ofertas(msg_id_dest: int, ofertas: list[str],
+                        herdar_de_morto: bool = False) -> int:
     """Aponta ofertas para um post SEM tocar em post_estado.
 
     Escreve EXCLUSIVAMENTE em oferta_index. Nenhuma coluna de
@@ -168,11 +169,23 @@ def db_absorver_ofertas(msg_id_dest: int, ofertas: list[str]) -> int:
     jamais altere o vencedor textual, o orçamento de edição, a vida do
     ciclo ou a mídia publicada.
 
-    NÃO REAPONTA âncora de outro post. `identity` é PRIMARY KEY de
+    NÃO REAPONTA âncora de outro post VIVO. `identity` é PRIMARY KEY de
     oferta_index: um INSERT OR REPLACE cego roubaria a âncora do post
     a que ela já pertence. Absorção é APRENDIZADO, não evolução — só
-    entram âncoras órfãs (ou já deste post). Reapontar é privilégio de
-    db_registrar_post, no caminho de evolução/renascimento.
+    entram âncoras órfãs (ou já deste post). Reapontar âncora de post
+    vivo é privilégio de db_registrar_post, no caminho de
+    evolução/renascimento.
+
+    [Destino comum] `herdar_de_morto`: dono MORTO conta como órfão — a
+    mesma régua de db_overlap_posts (janela aberta e não fundido). Só
+    quem chama com prova forte de que a mensagem é a do post (o encontro
+    por destino: mesma página, benefício provado igual, um candidato)
+    pede a herança. Caso do replay de 14/11: a âncora `amazon|cupb|v:20-60`
+    ainda pertencia ao post de 13/11, de ciclo encerrado; o post VIVO do
+    mesmo cupom não a aprendia, e a fonte seguinte, só com ela, abria um
+    post duplicado. Sem o parâmetro, nada muda: herdar em todo caminho
+    faria a família por chave atravessar as janelas da Frente M (medido
+    no replay da semana: ML a 55 min, "renovados" da mesma fonte).
 
     Idempotente. Devolve quantas âncoras foram efetivamente
     aprendidas; reexecutar com o mesmo conjunto devolve 0.
@@ -185,10 +198,23 @@ def db_absorver_ofertas(msg_id_dest: int, ofertas: list[str]) -> int:
             aprendidas = 0
             for oferta in ofertas:
                 row = db.execute(
-                    "SELECT msg_id_dest FROM oferta_index WHERE identity=?",
-                    (oferta,)).fetchone()
+                    "SELECT oi.msg_id_dest, pe.janela_fim, pe.fused_into"
+                    "  FROM oferta_index oi LEFT JOIN post_estado pe"
+                    "    ON pe.msg_id_dest = oi.msg_id_dest"
+                    " WHERE oi.identity=?", (oferta,)).fetchone()
                 if row is not None:
-                    continue          # já tem dono — nunca rouba
+                    dono, fim, fundido = row
+                    if dono == msg_id_dest:
+                        continue      # já é deste post
+                    if not herdar_de_morto:
+                        continue      # já tem dono — nunca rouba
+                    if fim is not None and fim > agora and fundido is None:
+                        continue      # dono VIVO — nunca rouba
+                    db.execute(       # dono morto: âncora órfã
+                        "UPDATE oferta_index SET msg_id_dest=?, ts=?"
+                        " WHERE identity=?", (msg_id_dest, agora, oferta))
+                    aprendidas += 1
+                    continue
                 db.execute(
                     "INSERT INTO oferta_index(identity,msg_id_dest,ts)"
                     " VALUES(?,?,?)",

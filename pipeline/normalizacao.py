@@ -55,6 +55,7 @@ from logger import log_nrm
 from pipeline.ingestao import MensagemBruta
 from pipeline.normalizacao_identidade import (
     derivar_ancora_url,
+    derivar_pagina_raiz,
     derivar_campanha,
     derivar_produto,
     remover_cupons_da_entidade,
@@ -123,6 +124,10 @@ class MensagemNormalizada:
     # não tem oferta estruturada. Derivada da URL afiliada LONGA canônica
     # pela normalização; os consumidores apenas a leem, nunca a recalculam.
     ancora_url:        str          = ""
+    # [Destino comum] A raiz do domínio, quando é a ÚNICA página que a
+    # mensagem exibe (derivar_pagina_raiz). Não é identidade: só o ponto
+    # de encontro da ponte, que exige benefício provado igual.
+    pagina_raiz:       str          = ""
     # Entidades de código (monospace) capturadas na ingestão — insumo que
     code_entities:     List[str]    = field(default_factory=list)
     # [E4.0] Chave da mídia de ORIGEM, transportada da ingestão sem
@@ -237,6 +242,7 @@ async def normalizar(
         urls_longas, texto_limpo)
 
     ancora_url = derivar_ancora_url(urls_longas)
+    pagina_raiz = derivar_pagina_raiz(urls_longas)
     # ── ENCURTAMENTO TERMINAL ─────────────────────────────────────
     # ÚLTIMA transformação antes do retorno. Toda a identidade —
     # produto e campanha — já foi derivada acima sobre as URLs
@@ -287,6 +293,7 @@ async def normalizar(
         tem_sinal_cashback=tem_sinal_cashback,
         destinos_declarados=destinos_declarados,
         ancora_url=ancora_url,
+        pagina_raiz=pagina_raiz,
         code_entities=bruta.code_entities,
         midia_key=getattr(bruta, "midia_key", ""),
         is_reply=bruta.is_reply,

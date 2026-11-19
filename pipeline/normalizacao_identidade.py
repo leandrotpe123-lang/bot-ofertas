@@ -21,6 +21,7 @@ from typing import List, NamedTuple, Optional, Tuple
 
 from plataformas import registry
 from plataformas.contrato import AUSENTE
+from urllib.parse import urlparse
 from utils.urls import _cache_key, _netloc, host_canonico_campanha, chaves_canonicas_campanha
 
 __all__ = [
@@ -248,7 +249,46 @@ def derivar_ancora_url(urls_longas: List[str]) -> str:
     Cadeia vazia quando não há URL: o consumidor cai no terminal de
     texto, exatamente como antes.
     """
+    # [Destino comum] A RAIZ de um domínio (a página inicial) nunca é a
+    # página de uma campanha: ela serve todas — é VITRINE. Caso real
+    # (13/11): Fada 18591 "Caça ao Tesouro Prime" e Samuel 127770 "Nova
+    # Roleta Amazon (procure o banner na página inicial)" — campanhas
+    # diferentes — tinham a MESMA âncora `amazon|url|https://www.amazon.com.br?tag=…`
+    # e a Roleta sumiu dentro do post da Caça ao Tesouro.
+    # A seleção continua POSICIONAL: o primeiro link é o destino da
+    # mensagem. Primeiro link na raiz → sem âncora (derivar_pagina_raiz a
+    # expõe só como ponto de encontro). Nunca se pula para o link seguinte:
+    # em "COMEÇOU! Black Friday Amazon ⏎ <home> ⏎ Ganhe 30 dias de Prime:
+    # <prime>" (Fada 18712, 19/11) o segundo link é anúncio, outra vitrine.
     primeira = next(iter(urls_longas), "")
-    return _cache_key(primeira) if primeira else ""
+    if not primeira or eh_pagina_raiz(primeira):
+        return ""
+    return _cache_key(primeira)
+
+
+def derivar_pagina_raiz(urls_longas: List[str]) -> str:
+    """[Destino comum] A página INICIAL (vitrine) que a mensagem exibe,
+    quando o PRIMEIRO link — o destino dela — leva à raiz do domínio
+    ("procure o banner na página inicial"). NÃO é identidade
+    (derivar_ancora_url a exclui): a raiz serve todas as campanhas. É só
+    o ponto de encontro de familia.encontro_por_destino, que exige prova
+    além dela: benefício PROVADO igual (cupom × evento) ou o mesmo título
+    (evento × evento, a régua do container da live), outra fonte e um
+    único candidato. Cadeia vazia quando o destino não é a raiz."""
+    primeira = next(iter(urls_longas or ()), "")
+    if not primeira or not eh_pagina_raiz(primeira):
+        return ""
+    return _cache_key(primeira)
+
+
+def eh_pagina_raiz(url: str) -> bool:
+    """A URL é a página inicial do domínio (caminho vazio ou "/") — a
+    VITRINE, que serve todas as campanhas? Decisão única: a normalização
+    (âncora e página raiz) e a ponte (familia.encontro_por_destino)
+    consultam esta função."""
+    try:
+        return urlparse(url).path in ("", "/")
+    except Exception:
+        return False
 
 
