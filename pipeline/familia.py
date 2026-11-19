@@ -769,7 +769,9 @@ def _lado_do_destino(ofertas, ancora: str, destinos: tuple = (),
     url = f"{plat}|url|{ancora}"
     if eh_chave_container(url):
         return ""
-    if ofs == {url} or _so_texto(ofs, plat):
+    # O evento sem página própria só entra com a VITRINE explícita: o
+    # destino exibido é a raiz (identidade de texto sozinha não prova isso).
+    if ofs == {url} or (_so_texto(ofs, plat) and eh_pagina_raiz(ancora)):
         return "evento"
     if cupom_lancamento.candidato(ofs) == plat:
         return "cupom"
@@ -830,11 +832,10 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
     # "COMEÇOU! Black Friday Amazon" (Samuel 128470) juntam; "Caça ao
     # Tesouro Prime" × "Nova Roleta Amazon" nunca. Cupom nunca junta por
     # título ("Cupom Amazon" é genérico): só pela chave e pelo benefício.
-    # A vitrine é EXPLÍCITA: identidade de texto sozinha não prova que o
-    # destino é a raiz — a raiz é verificada aqui, na própria página.
+    # O lado "evento" de identidade de texto só existe na VITRINE (a raiz
+    # verificada em _lado_do_destino, o ponto único dessa decisão).
     buscas = [(procura, PROVA_BENEFICIO)]
-    if (lado == "evento" and _so_texto(set(ofertas), plat)
-            and eh_pagina_raiz(ancora)):
+    if lado == "evento" and _so_texto(set(ofertas), plat):
         buscas.append((f"{plat}|url|{ancora}", PROVA_TITULO))
     try:
         chat = str(chat)
