@@ -813,31 +813,51 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
     plat = next(iter(ofertas)).split("|", 1)[0]
     procura = (f"{plat}|url|{ancora}" if lado in ("cupom", "codigo")
                else chave_link(plat, ancora))
+    # Prova exigida por busca: o lado oposto prova pelo BENEFÍCIO igual.
+    # [Destino comum] O evento sem página própria (identidade de texto,
+    # destino na raiz = vitrine) também encontra o OUTRO evento da mesma
+    # vitrine, e aí a prova é o TÍTULO — a régua do container da live
+    # (mesmo_titulo): "COMEÇOU! Black Friday Amazon" (Fada 18712) ×
+    # "COMEÇOU! Black Friday Amazon" (Samuel 128470) juntam; "Caça ao
+    # Tesouro Prime" × "Nova Roleta Amazon" nunca. Cupom nunca junta por
+    # título ("Cupom Amazon" é genérico): só pela chave e pelo benefício.
+    buscas = [(procura, "beneficio")]
+    if lado == "evento" and _so_texto(set(ofertas), plat):
+        buscas.append((f"{plat}|url|{ancora}", "titulo"))
     try:
         chat = str(chat)
         c = None
-        aceitos = []
-        for mid, _n in db_overlap_posts([procura]):
-            est = db_get_post(mid) or {}
-            if est.get("delete_status"):
-                continue                  # apagado pelo dono: nunca é escolhido
-            chaves = set(db_ofertas_de_post(mid)) | db_exibida(mid)
-            if {k for k in fortes(chaves) if not _eh_chave_codigo(k)}:
-                continue                  # identidade forte além do código
+        aceitos, provas = [], {}
+        for chave, prova in buscas:
+            for mid, _n in db_overlap_posts([chave]):
+                if mid in provas:
+                    continue
+                est = db_get_post(mid) or {}
+                if est.get("delete_status"):
+                    continue              # apagado pelo dono: nunca é escolhido
+                chaves = set(db_ofertas_de_post(mid)) | db_exibida(mid)
+                if {k for k in fortes(chaves) if not _eh_chave_codigo(k)}:
+                    continue              # identidade forte além do código
                                           # (produto, destino declarado)
-            if chat in {str(o) for o, _m in db_origens_do_post(mid)}:
-                continue                  # mesma fonte: liberação nova
-            if lado == "codigo" and not (
-                    {k for k in chaves if _eh_chave_codigo(k)} <= set(ofertas)):
-                continue                  # código diferente: o código é a
+                if chat in {str(o) for o, _m in db_origens_do_post(mid)}:
+                    continue              # mesma fonte: liberação nova
+                if lado == "codigo" and not (
+                        {k for k in chaves if _eh_chave_codigo(k)} <= set(ofertas)):
+                    continue              # código diferente: o código é a
                                           # identidade — nunca junta pela página
-            # D.5 (Frente M): o perfil só é calculado quando há post que
-            # pode mudar a decisão — nunca para a mensagem sem par.
-            if c is None:
-                c = cupom_lancamento.perfil(texto or "", plat)
-            p = cupom_lancamento.perfil(est.get("texto") or "", plat)
-            if cupom_lancamento.compativeis(c, p) == "igual":
-                aceitos.append(mid)
+                if prova == "titulo":
+                    if mesmo_titulo(texto or "", est.get("texto") or ""):
+                        provas[mid] = prova
+                        aceitos.append(mid)
+                    continue
+                # D.5 (Frente M): o perfil só é calculado quando há post que
+                # pode mudar a decisão — nunca para a mensagem sem par.
+                if c is None:
+                    c = cupom_lancamento.perfil(texto or "", plat)
+                p = cupom_lancamento.perfil(est.get("texto") or "", plat)
+                if cupom_lancamento.compativeis(c, p) == "igual":
+                    provas[mid] = prova
+                    aceitos.append(mid)
     except Exception as e:
         log_out.error(f"❌ [DESTINO_ENCONTRO] {type(e).__name__}")
         return None
@@ -849,6 +869,12 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
         return None
     if not aceitos:
         return None
+    if provas[aceitos[0]] == "titulo":
+        log_out.info(
+            f"🧬 [DESTINO_ENCONTRO] msg=({chat},{msg_id}) post:{aceitos[0]}"
+            f" lado=evento prova=titulo vitrine={ancora}"
+            f" — mesma vitrine, mesmo título, outra fonte")
+        return aceitos[0]
     log_out.info(
         f"🧬 [DESTINO_ENCONTRO] msg=({chat},{msg_id}) post:{aceitos[0]}"
         f" lado={lado} chaves={sorted(ofertas) if lado == 'cupom' else 'url'}"

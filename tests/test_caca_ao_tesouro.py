@@ -71,6 +71,8 @@ NODE = "https://www.amazon.com.br/b?node=223186559011&tag=fullpromotion02-20"
 OUTRA = "https://www.amazon.com.br/b?node=212240946011&tag=fullpromotion02-20"
 FUMOTOM = -1003775401737
 
+PRIME = "https://www.amazon.com.br/amazonprime?tag=fullpromotion02-20"
+
 # 13/11 — textos exatos das prévias públicas
 P_114324 = "Cupom R$ 20 em R$ 60 Amazon\n\nhttps://link.amazon/B06oEQbwQ"
 F_18591 = ("🔥 Caça ao Tesouro Prime (Selecionados)\n\nℹ️ Faça as missões e ganhe um "
@@ -162,8 +164,10 @@ def test_01_leitura(r):
             "01.raiz_so_ponto_de_encontro")
     r.check(derivar_ancora_url([NODE, HOME]) != "" and derivar_pagina_raiz([NODE, HOME]) == "",
             "01.pagina_propria_vence_a_raiz")
-    r.check(derivar_ancora_url([HOME, NODE]) == derivar_ancora_url([NODE]),
-            "01.raiz_antes_da_pagina_nao_conta")
+    # posicional: o PRIMEIRO link é o destino; na raiz, a mensagem não tem
+    # página própria — a âncora nunca pula para o link seguinte (anúncio)
+    r.check(derivar_ancora_url([HOME, PRIME]) == "" and derivar_pagina_raiz([HOME, PRIME]) != "",
+            "01.raiz_primeiro_nao_pula_para_o_anuncio")
 
 
 def _dia_13(ordem):
@@ -202,6 +206,8 @@ def test_02_dia_13_um_post_e_a_roleta_fora(r):
                 and "Roleta" not in o["texto"], f"02.{ordem}.texto_final", o["texto"][:80])
         r.check("amazon|cupb|v:20-60" in o["chaves"], f"02.{ordem}.identidade_final",
                 str(o["chaves"]))
+        r.check(len(set(o["roleta"])) == 1, f"02.{ordem}.roleta_um_post_pelo_titulo",
+                str(o["roleta"]))
 
 
 def _dia_14(ordem):
@@ -486,6 +492,69 @@ def test_05_rastreio_diferente_mesma_pagina(r):
         out["p"] = [_post(n) for n in (a, b, cc)]
     cenario(corpo)
     r.check(len(set(out["p"])) == 1, "05.um_post", str(out["p"]))
+
+
+# 19/11 03:00 — começo da Black Friday (logs: post 38633, identity url|home)
+F_18712 = ("🚨🚨 COMEÇOU! Black Friday Amazon\n\nhttps://link.amazon/B024a57KU\n\n🎁 Ganhe 30 dias "
+           "de Prime (Teste Grátis): https://link.amazon/B05CFoCpW")
+S_128470 = ("🔥 🔥 COMEÇOU! Black Friday Amazon\n\nhttps://amzn.to/4gbt4QN\n\n⭐️  Ganhe 30 dias de "
+            "Prime (Teste Grátis): https://amzn.to/4nnzcIc\n\nanúncio")
+
+
+def test_06_vitrine_prova_pelo_titulo(r):
+    """A raiz é VITRINE: serve todas as campanhas. Dois eventos que só
+    apontam para ela juntam quando o TÍTULO prova a mesma campanha (a régua
+    do container da live), de outra fonte, candidato único. Produção de
+    19/11 03:00: "COMEÇOU! Black Friday Amazon" (Fada 18712 × Samuel 128470)
+    é UM post — sem a régua, viraria dois. O link do Prime (anúncio, na 2ª
+    linha) nunca é a âncora: duas campanhas diferentes com o mesmo anúncio
+    não juntam."""
+    for ordem in ("producao", "inversa", "juntos"):
+        out = {}
+
+        async def corpo(c):
+            ns = [_m(FADA, F_18712, [HOME, PRIME]), _m(SAMUEL, S_128470, [HOME, PRIME])]
+            await _publicar_em(ordem, ns)
+            out["p"] = [_post(n) for n in ns]
+            out["novos"] = c.novos
+        cenario(corpo)
+        r.check(len(set(out["p"])) == 1 and out["novos"] == 1, f"06.comecou.{ordem}.um_post",
+                str(out))
+    # campanhas diferentes com o MESMO anúncio do Prime e a home: nunca juntam
+    for ordem in ("producao", "inversa"):
+        o = _par(ordem, _m(FADA, F_18712, [HOME, PRIME]),
+                 _m(SAMUEL, "🔥 Nova Roleta Amazon (Somente no APP )\n\nhttps://amzn.to/4gbt4QN\n\n"
+                            "⭐️ Ganhe 30 dias de Prime: https://amzn.to/4nnzcIc", [HOME, PRIME]))
+        r.check(o["sep"] and o["publicadas"], f"06.anuncio_do_prime_nao_junta.{ordem}", str(o))
+    # cupom nunca junta por título: "Cupom Amazon" com código × "Cupom Amazon"
+    # evento da vitrine, benefícios diferentes
+    for ordem in ("producao", "inversa"):
+        o = _par(ordem, _m(FADA, "🚨 Cupom Amazon\n\nGanhe R$ 30 em compras acima de R$ 150\n\n"
+                                 "https://link.amazon/x", [HOME]),
+                 _m(SAMUEL, "🔥 Cupom Amazon\n\n🎟 R$ 150 OFF em R$ 1499: BLACK150\n\n⭐️ Teste aqui:\n"
+                            "https://amzn.to/4gbt4QN", [HOME], cupons=["BLACK150"]))
+        r.check(o["sep"] and o["publicadas"], f"06.cupom_nao_junta_por_titulo.{ordem}", str(o))
+    # mesma fonte: liberação nova (a Caça ao Tesouro do dia seguinte)
+    # (corpo diferente, título igual; o texto idêntico repetido é outra
+    # regra, a impressão digital do texto)
+    o = _par("producao", _m(FADA, F_18591, [HOME]), _m(FADA, F_18624, [HOME]))
+    r.check(o["sep"], "06.mesma_fonte_nao_junta_pelo_titulo", str(o))
+    o = _par("producao", _m(FADA, F_18591, [HOME]), _m(SAMUEL, F_18624, [HOME]))
+    r.check(not o["sep"], "06.outra_fonte_mesmo_titulo_junta", str(o))
+    # dois posts da vitrine com o mesmo título (a mesma fonte postou duas
+    # vezes: liberação nova): a 3ª fonte é AMBÍGUA — nenhum é escolhido
+    out = {}
+
+    async def corpo(c):
+        a1 = _m(FADA, F_18712, [HOME, PRIME])
+        a2 = _m(FADA, "🚨 COMEÇOU! Black Friday Amazon\n\nCorre que tem desconto em tudo\n\n"
+                      "https://link.amazon/y", [HOME])
+        s1 = _m(SAMUEL, S_128470, [HOME, PRIME])
+        for n in (a1, a2, s1):
+            await publicar(n)
+        out["p"] = [_post(a1), _post(a2), _post(s1)]
+    cenario(corpo)
+    r.check(len(set(out["p"])) == 3, "06.dois_com_o_mesmo_titulo_ambiguo", str(out["p"]))
 
 
 if __name__ == "__main__":
