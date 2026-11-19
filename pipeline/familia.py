@@ -427,6 +427,22 @@ def _filtrar_container(candidatos: list, ofertas: list, titulo: str) -> list:
 # rico evolui pelo score; o seco que chega depois só ensina a âncora).
 # Um post adotado deixa de ser "só genérico": a regra não se repete
 # sobre ele — uma segunda assinatura diferente vira post próprio.
+#
+# [Adoção por página] O candidato único NÃO é prova de que é a mesma
+# promoção: a adoção só acontece quando os dois lados EXIBEM a MESMA
+# página (fato `link|<página>`, a URL de destino limpa do 1º link).
+#   · página diferente  → não adota: são promoções diferentes;
+#   · página desconhecida (sem fato, ou a raiz do site — vitrine que
+#     serve todas as campanhas) em qualquer lado → não adota;
+#   · mesma página → adota, como antes.
+# Casos reais (logs e prévia do canal): 07/11 00:00 o "Cupom 50% OFF
+# Shopee (limitado a R$ 20)" do Samuel (página do 50% Nubank) entrou no
+# "Cupons Shopee" seco do Promotom (página geral de cupons) e a rodada
+# sumiu do canal; 16/11 20:00 o "Cupons Shopee" do Promotom foi
+# descartado dentro do "ÚLTIMA CHANCE! CUPONS RENOVADOS" (cupons da
+# Shopee Oficial, outra página). Nas 5 madrugadas em que a adoção
+# acertou (03, 05, 12, 17 e 19/11) a página era a mesma. A regra só
+# RETIRA adoções: a busca e a ambiguidade continuam as de antes.
 # ─────────────────────────────────────────────────────────────────
 def _so_cupom_sem_nome(chaves, plat: str):
     """"geral" | "assinatura" | None — a natureza das chaves quando TODAS
@@ -443,9 +459,39 @@ def _so_cupom_sem_nome(chaves, plat: str):
     return None
 
 
-def _adotar_cupom_sem_nome(ofertas: list) -> list:
+def _paginas_exibidas(chaves, plat: str) -> set:
+    """[Adoção por página] As páginas CONHECIDAS que o lado exibe: os fatos
+    `<plat>|link|<url>`, menos a raiz do domínio (a vitrine nunca prova a
+    campanha). A raiz é decidida num ponto só: eh_pagina_raiz."""
+    paginas = set()
+    for k in chaves or ():
+        if not eh_chave_link(k) or k.split("|", 1)[0] != plat:
+            continue
+        if not eh_pagina_raiz(k.split("|", 2)[2]):
+            paginas.add(k)
+    return paginas
+
+
+def _pagina_da_adocao(link: str, exibidas_post, plat: str) -> str:
+    """"mesma" | "outra" | "desconhecida" — a página do candidato (`link`,
+    o fato que ELE exibiria) contra a que o post EXIBE AGORA.
+
+    `exibidas_post` é SÓ o que o post exibe (post_exibida), nunca a posse
+    da família (oferta_index): a memória do post diz o que ele já foi, não
+    o que mostra. Uma página que o post já exibiu e não exibe mais não
+    prova nada — o conteúdo no ar é outro."""
+    do_candidato = _paginas_exibidas({link} if link else (), plat)
+    do_post = _paginas_exibidas(exibidas_post, plat)
+    if not do_candidato or not do_post:
+        return "desconhecida"
+    return "mesma" if do_candidato & do_post else "outra"
+
+
+def _adotar_cupom_sem_nome(ofertas: list, link: str = "") -> list:
     """Candidato só-genérico ou só-assinatura sem família: o ÚNICO post
-    vivo do tipo complementar, da mesma plataforma, é a família."""
+    vivo do tipo complementar, da mesma plataforma, é a família — desde
+    que os dois exibam a MESMA página (`link` = o fato de página do
+    candidato, familia.link_exibido; vazio = desconhecida)."""
     ofs = set(ofertas or ())
     plat = next(iter(ofs)).split("|", 1)[0] if ofs else ""
     tipo = _so_cupom_sem_nome(ofs, plat)
@@ -454,22 +500,36 @@ def _adotar_cupom_sem_nome(ofertas: list) -> list:
     procura = "assinatura" if tipo == "geral" else "geral"
     aceitos = []
     for mid in db_posts_vivos_com_prefixo(prefixo_cupom_sem_codigo(plat)):
-        chaves = set(db_ofertas_de_post(mid)) | db_exibida(mid)
+        # A NATUREZA do post (só-genérico/só-valor) é a da família inteira:
+        # posse + exibição. A PÁGINA é só a exibida (_pagina_da_adocao).
+        exibe = db_exibida(mid)
+        chaves = set(db_ofertas_de_post(mid)) | exibe
         if _so_cupom_sem_nome(chaves, plat) == procura:
-            aceitos.append((mid, 0))
+            aceitos.append((mid, 0, exibe))
     if len(aceitos) > 1:
         log_out.info(
             f"🧬 [CUPOM_ADOCAO_AMBIGUA] {sorted(ofs)} — posts "
-            f"{[m for m, _ in aceitos]} só-{procura} vivos; nenhum é adotado")
+            f"{[m for m, _, _c in aceitos]} só-{procura} vivos; nenhum é adotado")
         return []
-    if aceitos:
+    if not aceitos:
+        return []
+    mid, _n, exibe = aceitos[0]
+    pagina = _pagina_da_adocao(link, exibe, plat)
+    if pagina != "mesma":
+        marca = ("CUPOM_ADOCAO_OUTRA_PAGINA" if pagina == "outra"
+                 else "CUPOM_ADOCAO_SEM_PAGINA")
         log_out.info(
-            f"🧬 [CUPOM_ADOTA] {sorted(ofs)} ({tipo}) adota post:{aceitos[0][0]}"
-            f" só-{procura} — único cupom sem nome vivo da plataforma")
-    return aceitos
+            f"🧬 [{marca}] {sorted(ofs)} ({tipo}) não adota post:{mid} "
+            f"só-{procura} — página {pagina} (candidato={link or '-'} "
+            f"post={sorted(_paginas_exibidas(exibe, plat)) or '-'})")
+        return []
+    log_out.info(
+        f"🧬 [CUPOM_ADOTA] {sorted(ofs)} ({tipo}) adota post:{mid}"
+        f" só-{procura} — único cupom sem nome vivo da plataforma, mesma página")
+    return [(mid, 0)]
 
 
-def adocao_obsoleta(msg_id_dest: int, ofertas: list) -> bool:
+def adocao_obsoleta(msg_id_dest: int, ofertas: list, link: str = "") -> bool:
     """A adoção genérico × assinatura que escolheu `msg_id_dest` ainda
     vale? Chamada SOB o lock do post, antes de decidir: entre a escolha
     (sem lock) e o lock, outra mensagem pode ter sido adotada pelo mesmo
@@ -479,7 +539,8 @@ def adocao_obsoleta(msg_id_dest: int, ofertas: list) -> bool:
     Só a adoção é revalidada: candidato que compartilha âncora com o post
     (overlap) ou que não é só cupom sem nome não é afetado."""
     ofs = set(ofertas or ())
-    chaves = set(db_ofertas_de_post(msg_id_dest)) | db_exibida(msg_id_dest)
+    exibe = db_exibida(msg_id_dest)
+    chaves = set(db_ofertas_de_post(msg_id_dest)) | exibe
     if not ofs or ofs & chaves:
         return False
     plat = next(iter(ofs)).split("|", 1)[0]
@@ -488,7 +549,15 @@ def adocao_obsoleta(msg_id_dest: int, ofertas: list) -> bool:
         return False
     procura = "assinatura" if tipo == "geral" else "geral"
     if _so_cupom_sem_nome(chaves, plat) == procura:
-        return False
+        # [Adoção por página] Complementar ainda — mas a página que o post
+        # exibe também tem de continuar a mesma do candidato.
+        pagina = _pagina_da_adocao(link, exibe, plat)
+        if pagina == "mesma":
+            return False
+        log_out.info(
+            f"🧬 [CUPOM_ADOCAO_OBSOLETA] post:{msg_id_dest} — página {pagina} "
+            f"sob o lock — {sorted(ofs)} refaz a busca")
+        return True
     log_out.info(
         f"🧬 [CUPOM_ADOCAO_OBSOLETA] post:{msg_id_dest} deixou de ser "
         f"só-{procura} antes do lock — {sorted(ofs)} refaz a busca")
@@ -547,8 +616,10 @@ def mutexes_de_adocao(ofertas, destinos: tuple = (), container: str = "",
 
 
 def post_da_familia(ofertas: list, dest_fix=None, destinos: tuple = (),
-                    titulo: str = "", container: str = ""):
+                    titulo: str = "", container: str = "", link: str = ""):
     """Post vivo que acolhe estas ofertas, ou None se não houver.
+    `link` é o fato de página que o candidato exibiria
+    (familia.link_exibido) — só a adoção genérico × assinatura o lê.
     `dest_fix` fixa o alvo pelo vínculo de Origem (I2) e curto-circuita
     a busca por sobreposição (e a regra de destino: é a mesma origem).
 
@@ -579,7 +650,7 @@ def post_da_familia(ofertas: list, dest_fix=None, destinos: tuple = (),
     if not candidatos and not dest_fix and not destinos and not container:
         # [Cupom sem nome] genérico × assinatura: candidato único. Com
         # container (live), a autoridade é a da Frente LIVE: sem adoção.
-        candidatos = _adotar_cupom_sem_nome(ofertas)
+        candidatos = _adotar_cupom_sem_nome(ofertas, link)
     if len(candidatos) > 1:
         log_out.debug(
             f"🧬 [FAMILIA_MULTI] {len(candidatos)} posts em sobreposição "
