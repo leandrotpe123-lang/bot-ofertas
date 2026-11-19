@@ -792,10 +792,11 @@ def link_exibido(ofertas, ancora: str, destinos: tuple = (),
     """O fato de link que a mensagem faz o post EXIBIR, ou "". O lado
     cupom (sem ou com código) exibe `link|<página>`. O evento ancorado na
     página já a tem na própria identidade (`url|<página>`); o evento SEM
-    página própria (identidade de texto, link só para a raiz) exibe o
-    mesmo `url|<raiz>` como FATO — é o que o lado cupom procura — sem que
-    a raiz vire identidade: nenhuma mensagem tem `url|<raiz>` nas ofertas,
-    então a família nunca casa por ela; só a ponte, com benefício igual."""
+    página própria (identidade de texto, 1º link na raiz) exibe o mesmo
+    `url|<raiz>` como FATO — é o que a ponte procura — sem que a raiz vire
+    identidade: nenhuma mensagem tem `url|<raiz>` nas ofertas, então a
+    família nunca casa por ela; só a ponte, com prova (benefício provado
+    igual, ou título equivalente sem benefício que o contradiga)."""
     lado = _lado_do_destino(ofertas, ancora, destinos, container)
     plat = next(iter(ofertas)).split("|", 1)[0] if ofertas else ""
     if lado in ("cupom", "codigo"):
@@ -868,12 +869,17 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
                 p = cupom_lancamento.perfil(est.get("texto") or "", plat)
                 regua = cupom_lancamento.compativeis(c, p)
                 # Benefício: só o igual PROVADO junta. Título: o título
-                # prova a campanha, mas nunca por cima de benefício em
-                # CONFLITO — as fontes reciclam o título ("Caça ao Tesouro
-                # Prime (Selecionados)" em 13 e 14/11) e o que separa duas
-                # edições é o benefício (R$20/R$60 × R$50/R$250).
+                # prova a campanha, mas nunca por cima do benefício — as
+                # fontes reciclam o título ("Caça ao Tesouro Prime
+                # (Selecionados)" em 13 e 14/11) e o que separa duas edições
+                # é o benefício (R$20/R$60 × R$50/R$250). Os DOIS declaram
+                # benefício → só o igual (conflito separa; dúvida da leitura
+                # também separa, a régua do E4). Só quando um lado não
+                # declara benefício nenhum o título decide sozinho.
+                um_sem_beneficio = not (c.tem_beneficio and p.tem_beneficio)
                 if regua == "igual" or (prova == PROVA_TITULO
-                                        and regua == "compativel"):
+                                        and regua == "compativel"
+                                        and um_sem_beneficio):
                     provas[mid] = prova
                     aceitos.append(mid)
     except Exception as e:

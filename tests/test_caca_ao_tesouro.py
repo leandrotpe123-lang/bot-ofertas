@@ -612,6 +612,16 @@ def test_07_revisao_de_seguranca(r):
         for ordem in ("producao", "inversa", "juntos"):
             o = _par(ordem, _m(FADA, F_18591, [HOME]), _m(SAMUEL, outro, [HOME]))
             r.check(o["sep"] and o["publicadas"], f"07b.{rot}.{ordem}.dois_posts", str(o))
+    # mesma vitrine, mesmo título, os dois declaram benefício e a leitura
+    # ficou em DÚVIDA ("limie R$ 300"): a dúvida separa (régua do E4)
+    duvida = F_18591.replace("R$20 OFF em R$60", "R$20 OFF em R$60\nlimie R$ 300")
+    for ordem in ("producao", "inversa"):
+        o = _par(ordem, _m(FADA, F_18591, [HOME]), _m(SAMUEL, duvida, [HOME]))
+        r.check(o["sep"] and o["publicadas"], f"07b.duvida.{ordem}.dois_posts", str(o))
+    # um lado sem benefício nenhum: o título decide sozinho (junta)
+    sem = "🚨 Caça ao Tesouro Prime (Selecionados)\n\n👇 Procure o banner aqui:\nhttps://x/3"
+    o = _par("producao", _m(FADA, F_18591, [HOME]), _m(SAMUEL, sem, [HOME]))
+    r.check(not o["sep"], "07b.um_lado_sem_beneficio_junta", str(o))
     # ... e o positivo continua: mesmo título, mesmo benefício, outra fonte
     o = _par("inversa", _m(FADA, F_18591, [HOME]), _m(SAMUEL, F_18624, [HOME]))
     r.check(not o["sep"], "07b.mesmo_beneficio_junta", str(o))

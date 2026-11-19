@@ -192,8 +192,9 @@ def _pagina_exibida(norm) -> str:
     """[Destino comum] A página que a mensagem exibe, para o encontro por
     destino: a âncora de URL — vazia quando o link é de um PRODUTO (o
     produto-veículo de um cupom nunca é a página da campanha). Sem página
-    própria, a raiz do domínio quando é só ela que a mensagem exibe: ponto
-    de encontro, nunca identidade (a ponte exige benefício provado igual)."""
+    própria, a raiz do domínio quando ela é o 1º link (a vitrine): ponto de
+    encontro, nunca identidade (a ponte exige prova além dela —
+    familia.encontro_por_destino)."""
     if norm is None or getattr(norm, "ids_globais", None):
         return ""
     return (getattr(norm, "ancora_url", "") or getattr(norm, "pagina_raiz", "")
