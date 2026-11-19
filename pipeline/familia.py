@@ -41,6 +41,7 @@ from database import (db_absorver_ofertas, db_exibida, db_get_post,
 from logger import log_out
 from plataformas import registry
 from pipeline import cupom_lancamento
+from pipeline.normalizacao_identidade import eh_pagina_raiz
 from pipeline.resolucao_identidade import (chave_cupom_geral,
                                            eh_chave_assinatura,
                                            eh_chave_destino, eh_chave_forte,
@@ -88,7 +89,7 @@ def unir(msg_id_dest: int, ofertas: list) -> list:
     família."""
     return sorted(set(db_ofertas_de_post(msg_id_dest)) | set(ofertas))
 
-def absorver(msg_id_dest: int, ofertas: list) -> int:
+def absorver(msg_id_dest: int, ofertas: list, herdar_de_morto: bool = False) -> int:
     """APRENDIZADO DE ÂNCORA — a família passa a reconhecer estas formas
     de encontrar a mesma oferta, sem que nada do post mude.
 
@@ -99,9 +100,12 @@ def absorver(msg_id_dest: int, ofertas: list) -> int:
     reconhecer a oferta não dá a essa mensagem o direito de substituir
     o texto vencedor.
 
+    `herdar_de_morto`: só o encontro por destino (prova forte) herda a
+    âncora cujo dono teve o ciclo encerrado (db_absorver_ofertas).
+
     Devolve quantas âncoras foram aprendidas (0 = nada novo).
     """
-    novas = db_absorver_ofertas(msg_id_dest, ofertas)
+    novas = db_absorver_ofertas(msg_id_dest, ofertas, herdar_de_morto)
     if novas:
         log_out.info(
             f"🧬 [ANCORA_ABSORVIDA] post:{msg_id_dest} aprendeu {novas} "
@@ -841,7 +845,9 @@ def _lado_do_destino(ofertas, ancora: str, destinos: tuple = (),
     url = f"{plat}|url|{ancora}"
     if eh_chave_container(url):
         return ""
-    if ofs == {url}:
+    # O evento sem página própria só entra com a VITRINE explícita: o
+    # destino exibido é a raiz (identidade de texto sozinha não prova isso).
+    if ofs == {url} or (_so_texto(ofs, plat) and eh_pagina_raiz(ancora)):
         return "evento"
     if cupom_lancamento.candidato(ofs) == plat:
         return "cupom"
@@ -850,53 +856,108 @@ def _lado_do_destino(ofertas, ancora: str, destinos: tuple = (),
     return ""
 
 
+def _so_texto(ofs, plat: str) -> bool:
+    """[Destino comum] Identidade só de TEXTO (`<plat>|txt|…`): o evento
+    sem página própria — o link dele leva só à raiz do domínio, que nunca
+    é identidade (normalizacao_identidade.derivar_pagina_raiz)."""
+    return len(ofs) == 1 and next(iter(ofs)).startswith(f"{plat}|txt|")
+
+
 def link_exibido(ofertas, ancora: str, destinos: tuple = (),
                  container: str = "") -> str:
-    """O fato de link que a mensagem faz o post EXIBIR, ou "". Só o lado
-    cupom (sem ou com código): o evento já tem a página na própria âncora."""
-    if _lado_do_destino(ofertas, ancora, destinos, container) not in (
-            "cupom", "codigo"):
-        return ""
-    plat = next(iter(ofertas)).split("|", 1)[0]
-    return chave_link(plat, ancora)
+    """O fato de link que a mensagem faz o post EXIBIR, ou "". O lado
+    cupom (sem ou com código) exibe `link|<página>`. O evento ancorado na
+    página já a tem na própria identidade (`url|<página>`); o evento SEM
+    página própria (identidade de texto, 1º link na raiz) exibe o mesmo
+    `url|<raiz>` como FATO — é o que a ponte procura — sem que a raiz vire
+    identidade: nenhuma mensagem tem `url|<raiz>` nas ofertas, então a
+    família nunca casa por ela; só a ponte, com prova (benefício provado
+    igual, ou título equivalente sem benefício que o contradiga)."""
+    lado = _lado_do_destino(ofertas, ancora, destinos, container)
+    plat = next(iter(ofertas)).split("|", 1)[0] if ofertas else ""
+    if lado in ("cupom", "codigo"):
+        return chave_link(plat, ancora)
+    if lado == "evento" and _so_texto(set(ofertas), plat):
+        return f"{plat}|url|{ancora}"
+    return ""
+
+
+# A PROVA que achou o post no encontro por destino. Quem chama não perde
+# o tipo: só a prova por benefício autoriza herdar âncora de dono encerrado
+# (publicacao → absorver), nunca a prova por título.
+PROVA_BENEFICIO = "beneficio"
+PROVA_TITULO = "titulo"
 
 
 def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
                          destinos: tuple = (), container: str = ""):
-    """Post vivo do OUTRO lado, mesma página e mesmo lançamento, ou None.
-    Só para mensagem NOVA sem família (quem chama garante). Nunca levanta:
-    erro = comportamento de hoje (post novo)."""
+    """(post, prova) — post vivo do OUTRO lado, mesma página e mesmo
+    lançamento, e a prova que o achou (PROVA_BENEFICIO | PROVA_TITULO) — ou
+    None. Só para mensagem NOVA sem família (quem chama garante). Nunca
+    levanta: erro = comportamento de hoje (post novo)."""
     lado = _lado_do_destino(ofertas, ancora, destinos, container)
     if not lado:
         return None
     plat = next(iter(ofertas)).split("|", 1)[0]
     procura = (f"{plat}|url|{ancora}" if lado in ("cupom", "codigo")
                else chave_link(plat, ancora))
+    # Prova exigida por busca: o lado oposto prova pelo BENEFÍCIO igual.
+    # [Destino comum] O evento sem página própria (identidade de texto,
+    # destino na raiz = vitrine) também encontra o OUTRO evento da mesma
+    # vitrine, e aí a prova é o TÍTULO — a régua do container da live
+    # (mesmo_titulo): "COMEÇOU! Black Friday Amazon" (Fada 18712) ×
+    # "COMEÇOU! Black Friday Amazon" (Samuel 128470) juntam; "Caça ao
+    # Tesouro Prime" × "Nova Roleta Amazon" nunca. Cupom nunca junta por
+    # título ("Cupom Amazon" é genérico): só pela chave e pelo benefício.
+    # O lado "evento" de identidade de texto só existe na VITRINE (a raiz
+    # verificada em _lado_do_destino, o ponto único dessa decisão).
+    buscas = [(procura, PROVA_BENEFICIO)]
+    if lado == "evento" and _so_texto(set(ofertas), plat):
+        buscas.append((f"{plat}|url|{ancora}", PROVA_TITULO))
     try:
         chat = str(chat)
         c = None
-        aceitos = []
-        for mid, _n in db_overlap_posts([procura]):
-            est = db_get_post(mid) or {}
-            if est.get("delete_status"):
-                continue                  # apagado pelo dono: nunca é escolhido
-            chaves = set(db_ofertas_de_post(mid)) | db_exibida(mid)
-            if {k for k in fortes(chaves) if not _eh_chave_codigo(k)}:
-                continue                  # identidade forte além do código
+        aceitos, provas = [], {}
+        for chave, prova in buscas:
+            for mid, _n in db_overlap_posts([chave]):
+                if mid in provas:
+                    continue
+                est = db_get_post(mid) or {}
+                if est.get("delete_status"):
+                    continue              # apagado pelo dono: nunca é escolhido
+                chaves = set(db_ofertas_de_post(mid)) | db_exibida(mid)
+                if {k for k in fortes(chaves) if not _eh_chave_codigo(k)}:
+                    continue              # identidade forte além do código
                                           # (produto, destino declarado)
-            if chat in {str(o) for o, _m in db_origens_do_post(mid)}:
-                continue                  # mesma fonte: liberação nova
-            if lado == "codigo" and not (
-                    {k for k in chaves if _eh_chave_codigo(k)} <= set(ofertas)):
-                continue                  # código diferente: o código é a
+                if chat in {str(o) for o, _m in db_origens_do_post(mid)}:
+                    continue              # mesma fonte: liberação nova
+                if lado == "codigo" and not (
+                        {k for k in chaves if _eh_chave_codigo(k)} <= set(ofertas)):
+                    continue              # código diferente: o código é a
                                           # identidade — nunca junta pela página
-            # D.5 (Frente M): o perfil só é calculado quando há post que
-            # pode mudar a decisão — nunca para a mensagem sem par.
-            if c is None:
-                c = cupom_lancamento.perfil(texto or "", plat)
-            p = cupom_lancamento.perfil(est.get("texto") or "", plat)
-            if cupom_lancamento.compativeis(c, p) == "igual":
-                aceitos.append(mid)
+                if prova == PROVA_TITULO and not mesmo_titulo(
+                        texto or "", est.get("texto") or ""):
+                    continue
+                # D.5 (Frente M): o perfil só é calculado quando há post que
+                # pode mudar a decisão — nunca para a mensagem sem par.
+                if c is None:
+                    c = cupom_lancamento.perfil(texto or "", plat)
+                p = cupom_lancamento.perfil(est.get("texto") or "", plat)
+                regua = cupom_lancamento.compativeis(c, p)
+                # Benefício: só o igual PROVADO junta. Título: o título
+                # prova a campanha, mas nunca por cima do benefício — as
+                # fontes reciclam o título ("Caça ao Tesouro Prime
+                # (Selecionados)" em 13 e 14/11) e o que separa duas edições
+                # é o benefício (R$20/R$60 × R$50/R$250). Os DOIS declaram
+                # benefício → só o igual (conflito separa; dúvida da leitura
+                # também separa, a régua do E4). Só quando um lado não
+                # declara benefício nenhum o título decide sozinho.
+                um_sem_beneficio = not (c.tem_beneficio and p.tem_beneficio)
+                if regua == "igual" or (prova == PROVA_TITULO
+                                        and regua == "compativel"
+                                        and um_sem_beneficio):
+                    provas[mid] = prova
+                    aceitos.append(mid)
     except Exception as e:
         log_out.error(f"❌ [DESTINO_ENCONTRO] {type(e).__name__}")
         return None
@@ -908,13 +969,21 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
         return None
     if not aceitos:
         return None
+    prova = provas[aceitos[0]]
+    if prova == PROVA_TITULO:
+        log_out.info(
+            f"🧬 [DESTINO_ENCONTRO] msg=({chat},{msg_id}) post:{aceitos[0]}"
+            f" lado=evento prova=titulo vitrine={ancora}"
+            f" valores={','.join(sorted(c.valores)) or '-'}"
+            f" — mesma vitrine, mesmo título, benefício sem conflito, outra fonte")
+        return aceitos[0], prova
     log_out.info(
         f"🧬 [DESTINO_ENCONTRO] msg=({chat},{msg_id}) post:{aceitos[0]}"
         f" lado={lado} chaves={sorted(ofertas) if lado == 'cupom' else 'url'}"
         f" nome={c.nome or '-'} pct={c.pct or '-'}"
         f" valores={','.join(sorted(c.valores)) or '-'}"
         f" — mesma página, mesmo lançamento, outra fonte")
-    return aceitos[0]
+    return aceitos[0], prova
 
 
 # ─────────────────────────────────────────────────────────────────

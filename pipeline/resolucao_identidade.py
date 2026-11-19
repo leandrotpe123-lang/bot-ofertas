@@ -44,6 +44,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Tuple
 
+from utils.hashes import _fp4
+
 
 # ─────────────────────────────────────────────────────────────────
 # GRAMÁTICA DA ESPÉCIE "DESTINO"
@@ -403,5 +405,19 @@ def resolver(ev: Evidencias) -> List[Entidade]:
     # canônica; esta camada apenas a pesa.
     if ev.link_canonico:
         return [Entidade("fallback", f"{plat}|url|{ev.link_canonico}")]
-    return [Entidade("fallback", f"{plat}|txt|{ev.fingerprint}")]
+    return [Entidade("fallback", f"{plat}|txt|{_fp_do_texto(ev)}")]
+
+
+def _fp_do_texto(ev: Evidencias) -> str:
+    """Impressão digital do texto como identidade. A do snapshot ignora
+    valores (utils.textos._alma: R$ → VALOR, % → PCT) — certo para medir
+    semelhança, errado para IDENTIDADE quando o texto DECLARA um benefício:
+    "Caça ao Tesouro … cupom R$20 OFF em R$60" e "… R$50 OFF em R$250", de
+    fontes diferentes, ganhavam a MESMA chave e a segunda sumia como
+    DUP_SILENCIOSO (fusão que esconde promoção diferente). Com benefício
+    declarado, a assinatura (assunto_oferta.assinatura_do_beneficio) entra
+    na chave; sem benefício, a chave é a de sempre, byte a byte."""
+    if not ev.assinaturas_beneficio:
+        return ev.fingerprint
+    return _fp4(ev.fingerprint + "|" + ",".join(sorted(ev.assinaturas_beneficio)))
   
