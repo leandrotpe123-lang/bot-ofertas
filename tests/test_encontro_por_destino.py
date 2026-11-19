@@ -316,14 +316,25 @@ def test_06_nao_junta(r):
 
 
 def test_07_fato_exibido_nao_muda_o_resto(r):
-    # genérico × assinatura (madrugada Shopee) com os links exibidos
+    # genérico × assinatura (madrugada Shopee) com os links exibidos.
+    # [Adoção por página] Antes este caso provava que o fato de link "não
+    # muda nada" — inclusive com páginas DIFERENTES a adoção acontecia. A
+    # regra do dono (19/11) mudou exatamente isso: página diferente não
+    # adota (07/11: o 50% Nubank escondeu a rodada). Mesma página adota.
     seco = real(PROMOTOM, "Cupons Shopee\n\n-Resgate aqui:\nhttps://s.shopee.com.br/a", url=OUTRA)
     rico = real(FADA, "🚨 Novos Cupons Shopee\n\n🎟 R$30 OFF em R$299\n\n"
                       "✅ Resgate aqui: \nhttps://s.shopee.com.br/b", url=FIGURINHAS)
     c, out = _rodar([seco, rico])
+    r.check(len(_posts(c)) == 2 and out[rico.msg_id] != out[seco.msg_id],
+            "07.generico_x_assinatura_outra_pagina_nao_adota",
+            f"{list(_posts(c))} {out}")
+    seco = real(PROMOTOM, "Cupons Shopee\n\n-Resgate aqui:\nhttps://s.shopee.com.br/a", url=OUTRA)
+    rico = real(FADA, "🚨 Novos Cupons Shopee\n\n🎟 R$30 OFF em R$299\n\n"
+                      "✅ Resgate aqui: \nhttps://s.shopee.com.br/b", url=OUTRA)
+    c, out = _rodar([seco, rico])
     post = out[seco.msg_id]
     r.check(len(_posts(c)) == 1 and out[rico.msg_id] == post,
-            "07.generico_x_assinatura_continua_adotando", f"{list(_posts(c))} {out}")
+            "07.generico_x_assinatura_mesma_pagina_adota", f"{list(_posts(c))} {out}")
     r.check(familia._so_cupom_sem_nome({"shopee|cupb|geral", "shopee|link|" + OUTRA},
                                        "shopee") == "geral"
             and familia._so_cupom_sem_nome({"shopee|cupb|v:30-299", "shopee|link|x"},

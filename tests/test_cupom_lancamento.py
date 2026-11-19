@@ -740,10 +740,11 @@ def test_13_regra_recebe_o_mesmo_escopo_da_familia(r):
 def _escopos(passos, extra, orig_fam, orig_regra):
     vistos = {"familia": [], "regra": []}
 
-    def fam(ofertas, dest_fix=None, destinos=(), titulo="", container=""):
+    def fam(ofertas, dest_fix=None, destinos=(), titulo="", container="",
+            link=""):
         vistos["familia"].append((tuple(destinos), container))
         return orig_fam(ofertas, dest_fix, destinos, titulo=titulo,
-                        container=container)
+                        container=container, link=link)
 
     def regra(*a, destinos=None, container=None, **k):
         vistos["regra"].append((tuple(destinos) if destinos is not None

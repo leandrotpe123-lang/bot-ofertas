@@ -536,7 +536,14 @@ REPLAY = [
 
 
 def test_12_replay_01_10(r):
-    msgs = [(rot, msg(chat, txt, urls, msg_id=mid), chave)
+    # [Adoção por página] As URLs do REPLAY são as EXPANDIDAS (com o
+    # afiliado de cada fonte: mmp_pid/utm). A normalização recebe a
+    # CANÔNICA que a Shopee entrega — limpa_url(expandida), que só guarda
+    # shopid/itemid/smtt (plataformas/shopee/afiliacao.py). É ela que vira
+    # a página exibida: o link 1 do Promotom e o link da Fada são a MESMA
+    # página, /m/cupom-de-desconto.
+    from plataformas.shopee.links import limpa_url
+    msgs = [(rot, msg(chat, txt, [limpa_url(u) for u in urls], msg_id=mid), chave)
             for rot, chat, mid, txt, urls, chave in REPLAY]
     for rot, n, chave in msgs:
         r.check(chave in identidades(n), f"12.chave.{rot}", str(identidades(n)))

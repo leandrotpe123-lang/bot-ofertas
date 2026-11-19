@@ -258,7 +258,8 @@ async def _enviar_inner(montada: MensagemMontada,
                         + ([link] if link else []))
         msg_id_rel = familia.post_da_familia(ofertas, dest_fix, destinos,
                                              titulo=montada.texto,
-                                             container=container)
+                                             container=container,
+                                             link=link)
         # [CUPOM SEM CÓDIGO] lançamento × liberação — só mensagem NOVA de
         # cupom sem código. Em SOMBRA (padrão) a família é a mesma de
         # sempre: só registra. Em ATIVO, a família escolhida pela regra
@@ -301,7 +302,8 @@ async def _enviar_inner(montada: MensagemMontada,
                         f"→post:{msg_id_rel} — apagado pelo dono; nada vai ao canal")
                     return True
                 if (not dest_fix and not via_lancamento and not via_destino
-                        and familia.adocao_obsoleta(msg_id_rel, ofertas)):
+                        and familia.adocao_obsoleta(msg_id_rel, ofertas,
+                                                    link)):
                     # [Cupom sem nome] adoção revalidada sob o lock: o
                     # alvo deixou de ser complementar → nova busca.
                     raise _AdocaoObsoleta()
