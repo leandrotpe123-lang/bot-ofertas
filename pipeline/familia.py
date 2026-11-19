@@ -50,7 +50,6 @@ from pipeline.resolucao_identidade import (chave_cupom_geral,
 from pipeline.vida_oferta import VIDA_OFERTA_S
 from utils.textos import _RE_EMJ_NORM, _RUIDO_NORM, _rm_acentos
 from utils.urls import _netloc
-from urllib.parse import urlparse
 
 __all__ = ["post_da_familia", "eh_chave_container", "mesmo_titulo",
            "so_container", "adocao_obsoleta", "mutexes_de_adocao",
@@ -463,16 +462,12 @@ def _so_cupom_sem_nome(chaves, plat: str):
 def _paginas_exibidas(chaves, plat: str) -> set:
     """[Adoção por página] As páginas CONHECIDAS que o lado exibe: os fatos
     `<plat>|link|<url>`, menos a raiz do domínio (a vitrine nunca prova a
-    campanha — mesma régua da raiz no destino comum)."""
+    campanha). A raiz é decidida num ponto só: eh_pagina_raiz."""
     paginas = set()
     for k in chaves or ():
         if not eh_chave_link(k) or k.split("|", 1)[0] != plat:
             continue
-        try:
-            raiz = urlparse(k.split("|", 2)[2]).path in ("", "/")
-        except Exception:
-            raiz = True
-        if not raiz:
+        if not eh_pagina_raiz(k.split("|", 2)[2]):
             paginas.add(k)
     return paginas
 
