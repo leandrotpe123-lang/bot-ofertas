@@ -65,7 +65,7 @@ from pipeline.identidade_oferta import identidades              # noqa: E402
 from pipeline.montagem import montar                            # noqa: E402
 from pipeline.normalizacao import MensagemNormalizada           # noqa: E402
 from pipeline.normalizacao_identidade import (                  # noqa: E402
-    derivar_produto, derivar_campanha, derivar_ancora_url,
+    derivar_produto, derivar_campanha, derivar_ancora_url, derivar_pagina_raiz,
     remover_cupons_da_entidade)
 from pipeline.resolucao_identidade import (                     # noqa: E402
     Evidencias, eh_chave_forte, resolver)
@@ -197,7 +197,8 @@ def msg(chat, texto, urls_longas=(), cupons=(), plat="shopee", msg_id=None):
         tem_host_campanha=c.tem_host_campanha,
         tem_sinal_cashback=c.tem_sinal_cashback,
         destinos_declarados=list(c.destinos_declarados),
-        ancora_url=derivar_ancora_url(urls_longas))
+        ancora_url=derivar_ancora_url(urls_longas),
+        pagina_raiz=derivar_pagina_raiz(urls_longas))
 
 
 async def publicar(n, score=None):
@@ -536,7 +537,14 @@ REPLAY = [
 
 
 def test_12_replay_01_10(r):
-    msgs = [(rot, msg(chat, txt, urls, msg_id=mid), chave)
+    # [Adoção por página] As URLs do REPLAY são as EXPANDIDAS (com o
+    # afiliado de cada fonte: mmp_pid/utm). A normalização recebe a
+    # CANÔNICA que a Shopee entrega — limpa_url(expandida), que só guarda
+    # shopid/itemid/smtt (plataformas/shopee/afiliacao.py). É ela que vira
+    # a página exibida: o link 1 do Promotom e o link da Fada são a MESMA
+    # página, /m/cupom-de-desconto.
+    from plataformas.shopee.links import limpa_url
+    msgs = [(rot, msg(chat, txt, [limpa_url(u) for u in urls], msg_id=mid), chave)
             for rot, chat, mid, txt, urls, chave in REPLAY]
     for rot, n, chave in msgs:
         r.check(chave in identidades(n), f"12.chave.{rot}", str(identidades(n)))

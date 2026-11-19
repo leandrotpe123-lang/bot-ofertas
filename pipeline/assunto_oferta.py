@@ -136,6 +136,15 @@ _RE_PRECO_ITEM = re.compile(
     r"(?!\s*(?:de\s+)?(?:off|desc))", re.I)
 _RE_DESC_VAL = re.compile(
     r"r\$\s*\d+[.,]?\d*\s*(?:de\s+)?(?:off|desc)", re.I)
+# O VALOR DO CUPOM sem a palavra OFF: "Cupom R$ 20 em R$ 60 Amazon"
+# (Promotom 114324/114412, 13–14/11). O R$ 20 é o que o cupom vale, não o
+# preço de um item; com o link-veículo de um produto, contado como preço,
+# o cupom virava post do PRODUTO (mesma classe do BLACKPRIME15, 17/11).
+# O grupo 1 é o valor: é a posição que tem_preco_de_item descarta. Só na
+# MESMA linha: "use o cupom⏎⏎R$ 38" (Promotom 109503, o azeite) é o preço
+# do produto, não o valor do cupom.
+_RE_CUPOM_VAL = re.compile(
+    r"\bcupo(?:m|ns)[^\S\n]+(?:de[^\S\n]+)?(r\$[^\S\n]*\d+[.,]?\d*)", re.I)
 
 
 # ══════════ CONDIÇÃO DO BENEFÍCIO — PONTO ÚNICO DE EVOLUÇÃO ══════════
@@ -153,14 +162,28 @@ _RE_DESC_VAL = re.compile(
 _COND_PISO = (          # piso: compra mínima para o cupom valer
     "em",               # Shopee/Amazon: "R$129 OFF em R$599: AQU3C808AF"
     "acima de",         # Mercado Livre: "R$100 OFF acima de R$899"
+    # [18/11] Cupom com link-veículo virava post do PRODUTO porque a
+    # condição não era reconhecida e contava como preço de item:
+    "em compras de",    # Fada 2482: "R$ 200 OFF em compras de R$1.100"
+    "em compras +",     # Samuel 120658: "5% OFF a mais em compras + R$ 80.00"
+    "a partir de",      # Promotom 105426: "15% OFF em compras a partir de …"
+    "a partir",         # Samuel 110022: "10% OFF em compras a partir R$ 800.00"
+    "compra mínima",    # Fada 2789: "20% OFF compra mínima R$30, limitado a R$300"
+    "compra minima",    #   idem, sem acento
+    "mínimo",           # Fada 679: "R$8 OFF mínimo R$50"
+    "minimo",           #   idem, sem acento
 )
 _COND_TETO = (          # teto: desconto máximo concedido
     "limite",           # ML/Shopee: "15% OFF acima de R$79, limite R$60"
     "até",              # Magalu/Pelando: "20% OFF até R$ 500: PELANDO20"
     "ate",              #   idem, sem acento
+    "limite de",        # Samuel 110930: "15% OFF acima de R$ 79, limite de R$ 80"
+    "limitado a",       # Promotom 114525 (17/11): "15% OFF adicional em compras,
+                        #   limitado a R$ 300.00: BLACKPRIME15"; Samuel 126058
+    "limitada a",       #   idem, feminino
 )
 _RE_COND_BENEFICIO = re.compile(
-    r"\b(?:" + "|".join(f.replace(" ", r"\s+")
+    r"\b(?:" + "|".join(re.escape(f).replace(r"\ ", r"\s+")
                         for f in _COND_PISO + _COND_TETO)
     + r")\s*(r?\$)", re.I)
 
@@ -177,6 +200,7 @@ def _condicoes_do_beneficio(t: str) -> set:
         for m in _RE_COND_BENEFICIO.finditer(linha):
             antes = linha[:m.start()]
             if (_RE_BEN_PCT.search(antes) or _RE_DESC_VAL.search(antes)
+                    or _RE_CUPOM_VAL.search(antes)
                     or _RE_BEN_FRETE.search(antes)):
                 pos.add(base + m.start(1))
         base += len(linha)
@@ -222,7 +246,8 @@ def tem_preco_de_item(t: str, codigos=()) -> bool:
     desconto (OFF), condição do benefício (piso/teto), nem valor de uma
     linha estruturalmente reconhecida como item de cupom? `codigos`:
     ver _faixas_de_item_cupom."""
-    descontos = {m.start() for m in _RE_DESC_VAL.finditer(t)}
+    descontos = ({m.start() for m in _RE_DESC_VAL.finditer(t)}
+                 | {m.start(1) for m in _RE_CUPOM_VAL.finditer(t)})
     condicoes = _condicoes_do_beneficio(t)
     itens_cupom = _faixas_de_item_cupom(t, codigos)
     for m in _RE_PRECO_ITEM.finditer(t):
@@ -392,6 +417,12 @@ def nome_declarado(texto: str, plat: str) -> str:
     if not re_plat.search(t):
         return ""
     t = re_plat.sub(" ", t)
+    # [Destino comum] CONDIÇÃO do benefício não é nome: "Cupom Amazon R$40
+    # OFF em compras acima de R$199" (Fada 18660, Samuel 128150, 16/11)
+    # dava o nome `compras` e separava o cupom BLACK40 do evento "Ganhe
+    # R$ 40 off em compras acima de R$ 199" da MESMA página. Sai com as
+    # formas que a leitura de condições reconhece, antes dos valores.
+    t = _sem_condicoes(t)
     # valor monetário sai ANTES da busca de evento: "R$ 9.90" não é 9.9
     t = re.sub(r"r\$\s*\d[\d.,]*", " ", t)
     eventos = _RE_NOME_EVENTO.findall(t)
@@ -429,6 +460,22 @@ _RE_ASS_PCT = re.compile(
     r"\b(\d{1,3})\s*%\s*off"
     r"(?:\s*,?\s*(?:limite|limitad[oa]\s+a)\s*(?:de\s+)?r\$\s*(\d[\d.,]*))?")
 _RE_ASS_VLR = re.compile(r"r\$\s*(\d[\d.,]*)\s*off")
+# [Destino comum] O benefício escrito como a página da campanha o escreve,
+# sem "OFF": "Ganhe R$ 100 em compras acima de R$ 999" (Promotom 114559,
+# PSP da Amazon, 18/11), "Exclusivo Prime: Ganhe R$ 25 em compras a partir
+# de R$ 80" (Fada 15571), "Ganhe R$ 20 na próxima compra" (Fumotom 42490).
+_GANHE = r"\b(?:ganhe|economize)\s+r\$\s*(\d[\d.,]*)"
+# "Cupom R$ 20 em R$ 60 Amazon" (Promotom 114324 e 114412, Samuel 127764 —
+# 13 e 14/11): o valor do cupom e o mínimo, sem "OFF". Só na MESMA linha
+# ([^\S\n] = espaço que não é quebra): "Cupom R$ 20 ⏎ em R$ 60" não é par —
+# a leitura das condições (_ler_beneficios) é por linha e as duas camadas
+# têm de concordar.
+_RE_ASS_CUPOM_PAR = re.compile(
+    r"\bcupom[^\S\n]+(?:de[^\S\n]+)?r\$[^\S\n]*(\d[\d.,]*)[^\S\n]+"
+    r"(?:em|acima[^\S\n]+de)[^\S\n]+r\$[^\S\n]*(\d[\d.,]*)")
+_RE_ASS_GANHE = re.compile(
+    _GANHE + r"\s+(?:em|na|nas|no)\s+(?:sua\s+)?(?:compras?|proxima)"
+    r"(?:\s+(?:acima|a\s*partir)\s+de\s*r\$\s*(\d[\d.,]*))?")
 # "Cupom Shopee 20/69" no título: R$20 OFF em R$69. O mínimo maior que
 # o dobro do desconto separa da data ("30/09").
 _RE_ASS_ABREV = re.compile(r"(?<![\d/.,])(\d{1,4})/(\d{2,5})(?![\d/])")
@@ -468,6 +515,13 @@ def assinatura_do_beneficio(texto: str) -> tuple:
     ass = {f"v:{_valor(m.group(1))}-{_valor(m.group(2))}"
            + _marca_de_incerteza(lidos.get(m.start()))
            for m in _RE_ASS_PAR.finditer(t)}
+    for m in _RE_ASS_CUPOM_PAR.finditer(t):
+        ass.add(f"v:{_valor(m.group(1))}-{_valor(m.group(2))}"
+                + _marca_de_incerteza(lidos.get(m.start(1) - _recuo_moeda(t, m.start(1)))))
+    for m in _RE_ASS_GANHE.finditer(t):
+        ass.add((f"v:{_valor(m.group(1))}-{_valor(m.group(2))}" if m.group(2)
+                 else f"v:{_valor(m.group(1))}")
+                + _marca_de_incerteza(lidos.get(m.start(1) - _recuo_moeda(t, m.start(1)))))
     for a, b in _RE_ASS_ABREV.findall(_sem_acento(_linha_titulo(texto))):
         if int(a) >= 5 and int(b) > 2 * int(a):
             ass.add(f"v:{a}-{b}")
@@ -599,6 +653,14 @@ _RE_SEM_MINIMO = re.compile(r"\bsem\s+(?:valor\s+)?minimo\b")
 _RE_ANCORA_PCT = re.compile(r"(?<![\d.,])(\d{1,3})\s*%")
 _RE_ANCORA_VLR = re.compile(_MOEDA_COND + r"\s*(?:de\s+)?(?:off|desconto)\b")
 _RE_MOEDA_SOLTA = re.compile(_MOEDA_COND)
+# "ganhe R$ N em compras" e "cupom R$ N em R$ M", sem OFF (ver
+# _RE_ASS_GANHE e _RE_ASS_CUPOM_PAR): o valor é benefício
+_RE_ANCORA_GANHE = re.compile(
+    r"\b(?:ganhe|economize)\s+r\$\s*" + _NUM_COND
+    + r"(?=\s+(?:em|na|nas|no)\s+(?:sua\s+)?(?:compras?|proxima))")
+_RE_ANCORA_CUPOM_VALOR = re.compile(          # a mesma linha que _RE_ASS_CUPOM_PAR
+    r"\bcupom[^\S\n]+(?:de[^\S\n]+)?r\$[^\S\n]*" + _NUM_COND
+    + r"(?=[^\S\n]+(?:em|acima[^\S\n]+de)[^\S\n]+r\$)")
 # moeda que não é "R$" ("RF$ 500", "US$ 50", "$ 50"): a leitura não a
 # entende — é resíduo, nunca condição e nunca ausência
 _RE_MOEDA_ESTRANHA = re.compile(r"(?<![a-z0-9$])(?!r\$)[a-z]{0,3}\$\s*\d[\d.,]*")
@@ -678,6 +740,11 @@ def _ler_beneficios(t: str) -> tuple:
         for m in _RE_ANCORA_VLR.finditer(linha):
             if livre(m.start(), m.end()):
                 ancoras.append([m.start(), m.end(), VALOR, _valor(m.group(1))])
+        for m in (*_RE_ANCORA_GANHE.finditer(linha),
+                  *_RE_ANCORA_CUPOM_VALOR.finditer(linha)):
+            ini = m.start(1) - _recuo_moeda(linha, m.start(1))
+            if livre(ini, m.end(1)):
+                ancoras.append([ini, m.end(1), VALOR, _valor(m.group(1))])
         for m in _RE_ANCORA_PCT.finditer(linha):
             if _PCT_MIN <= int(m.group(1)) <= _PCT_MAX and livre(m.start(), m.end()):
                 tipo = (CASHBACK if _RE_CASHBACK_APOS.match(linha[m.end():])
@@ -744,6 +811,20 @@ def _ler_beneficios(t: str) -> tuple:
         teto=_condicao(d["teto"]), compra_max=_condicao(d["compra_max"]),
         residuo=tuple(sorted(set(d["residuo"]))), posicao=d["pos"])
         for d in lidos)
+
+
+def _recuo_moeda(t: str, pos: int) -> int:
+    """Quantos caracteres antes de `pos` (o número) começa o "r$"."""
+    i = t.rfind("r$", 0, pos)
+    return pos - i if i >= 0 else 0
+
+
+def _sem_condicoes(t: str) -> str:
+    """O título (normalizado) sem os trechos que são CONDIÇÃO de benefício:
+    as formas de _FORMAS_CONDICAO e o "sem mínimo"."""
+    for _papel, rx in _FORMAS_CONDICAO:
+        t = rx.sub(" ", t)
+    return _RE_SEM_MINIMO.sub(" ", t)
 
 
 def beneficios_declarados(texto: str) -> tuple:
