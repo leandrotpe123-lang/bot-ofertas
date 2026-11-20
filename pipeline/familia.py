@@ -49,12 +49,14 @@ from pipeline.resolucao_identidade import (chave_cupom_geral,
                                            prefixo_cupom_sem_codigo)
 from pipeline.vida_oferta import VIDA_OFERTA_S
 from utils.textos import _RE_EMJ_NORM, _RUIDO_NORM, _rm_acentos
+from utils.cupom import codigos_em_posicao_de_item
 from utils.urls import _netloc
 
 __all__ = ["post_da_familia", "eh_chave_container", "mesmo_titulo",
            "so_container", "adocao_obsoleta", "mutexes_de_adocao",
            "chave_link", "eh_chave_link", "link_exibido",
-           "encontro_por_destino",
+           "encontro_por_destino", "codigos_no_texto", "encontro_por_codigo",
+           "chave_codigo_no_texto", "eh_chave_codigo_no_texto",
            "unir", "absorver", "compartilhadas", "tem_destino", "fortes", "estrutura", "relacao_composicao",
            "plano_fusao", "Plano", "lancamento_cupom"]
 
@@ -448,7 +450,8 @@ def _so_cupom_sem_nome(chaves, plat: str):
     """"geral" | "assinatura" | None — a natureza das chaves quando TODAS
     são cupom sem nome da plataforma, de um tipo só. O link exibido
     (`eh_chave_link`) é fato do post, não âncora: não conta."""
-    chaves = {k for k in (chaves or ()) if not eh_chave_link(k)}
+    chaves = {k for k in (chaves or ())
+              if not eh_chave_link(k) and not eh_chave_codigo_no_texto(k)}
     if not chaves:
         return None
     if chaves == {chave_cupom_geral(plat)}:
@@ -979,6 +982,143 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
         f" valores={','.join(sorted(c.valores)) or '-'}"
         f" — mesma página, mesmo lançamento, outra fonte")
     return aceitos[0], prova
+
+
+# ─────────────────────────────────────────────────────────────────
+# [Código declarado] CUPOM SEM CRASE × CÓDIGO QUE OUTRA FONTE DECLAROU
+#
+# Caso real (20/11, 22:22 BRT, logs da Railway):
+#   Promotom 114979 "Cupom Amazon Primeira Compra ⏎ 50% OFF em R$ 80,
+#     limite de R$ 50 OFF: TORCIDA50" — SEM crase (codes=0) → âncora
+#     `amazon|cupb|primeira_compra` → post 39773.
+#   Samuel 128677, 5 s depois, o MESMO cupom COM crase → `amazon|cup|
+#     TORCIDA50` → post 39774. Fada 18739 (com crase) entrou no 39774.
+#   O Promotom só pôs a crase 1h04m depois (EDIT_ANTIGO: ignorada).
+#   As âncoras nunca se tocaram: o cupom saiu DUPLICADO até o dono apagar.
+#
+# Sem crase não há cupom (utils.cupom, doutrina de evidência) — e
+# continua não havendo: a mensagem sem crase NÃO ganha `cup|`. O que ela
+# ganha é um FATO exibido, `<plat>|cupt|<COD>` (código escrito em posição
+# de item de cupom: "<valor>…: COD"), que nunca é âncora — nenhuma
+# mensagem o emite nas ofertas; só esta regra o consulta, como o
+# `link|` do encontro por destino.
+#
+# A prova do encontro é cruzada e completa, nas DUAS ordens:
+#   · OUTRA fonte DECLAROU o código (T0, `<plat>|cup|COD`) num post vivo;
+#   · o código está ESCRITO, em posição de item, no outro lado;
+#   · o BENEFÍCIO é o mesmo (régua da Frente M: só "igual");
+#   · os dois são SÓ cupom da mesma plataforma (produto, destino, live,
+#     url: fora — post de produto nunca vira cupom);
+#   · nenhum código em conflito (o que um lado declara o outro menciona);
+#   · outra fonte; um único candidato (dois → nenhum).
+# Falsas crases reais (`MAIS`, `SIGA`, `PRODUTOS`, `GARANTIDO`) não
+# passam: não ocupam posição de código numa linha de desconto e o
+# benefício não bate.
+# ─────────────────────────────────────────────────────────────────
+def chave_codigo_no_texto(plat: str, codigo: str) -> str:
+    """Fato `<plat>|cupt|<COD>`: código escrito, sem crase, que o post EXIBE."""
+    return f"{plat}|cupt|{str(codigo).upper()}"
+
+
+def eh_chave_codigo_no_texto(chave: str) -> bool:
+    partes = (chave or "").split("|", 2)
+    return len(partes) == 3 and partes[1] == "cupt" and bool(partes[2])
+
+
+def _so_cupom(chaves) -> str:
+    """Plataforma quando TODAS as chaves são cupom (`cup`/`cupb`) de uma
+    plataforma só; senão "". Os fatos exibidos (`link|`, `cupt|`) não
+    contam."""
+    plat = ""
+    for k in chaves or ():
+        if eh_chave_link(k) or eh_chave_codigo_no_texto(k):
+            continue
+        partes = (k or "").split("|", 2)
+        if len(partes) != 3 or partes[1] not in ("cup", "cupb") or not partes[2]:
+            return ""
+        if plat and partes[0] != plat:
+            return ""
+        plat = partes[0]
+    return plat
+
+
+def codigos_no_texto(ofertas, texto: str, declarados=()) -> list:
+    """Os fatos `cupt|` desta mensagem: códigos ESCRITOS sem crase, em
+    posição de item de cupom. Só para mensagem que é só cupom de uma
+    plataforma; vazio fora disso (produto, live, destino…)."""
+    plat = _so_cupom(ofertas)
+    if not plat:
+        return []
+    return [chave_codigo_no_texto(plat, c)
+            for c in codigos_em_posicao_de_item(texto, declarados)]
+
+
+def _codigos(chaves, especie: str) -> set:
+    return {k.split("|", 2)[2].upper() for k in chaves or ()
+            if (k or "").count("|") >= 2 and k.split("|", 2)[1] == especie}
+
+
+def encontro_por_codigo(ofertas, fatos_texto, texto: str, chat, msg_id,
+                        destinos: tuple = (), container: str = ""):
+    """Post vivo, de OUTRA fonte, que é o mesmo cupom provado pelo código
+    — declarado (crase) de um lado, escrito sem crase do outro — e pelo
+    benefício igual; ou None. Só para mensagem NOVA sem família (quem
+    chama garante). Nunca levanta: erro = comportamento de hoje."""
+    plat = _so_cupom(ofertas)
+    if not plat or destinos or container:
+        return None
+    declara = _codigos(ofertas, "cup")
+    escreve = _codigos(fatos_texto, "cupt")
+    # Declarado aqui → procura quem o ESCREVEU; escrito aqui → procura
+    # quem o DECLAROU.
+    buscas = ([(chave_codigo_no_texto(plat, c), c, "declarado") for c in sorted(declara)]
+              + [(f"{plat}|cup|{c}", c, "escrito") for c in sorted(escreve)])
+    if not buscas:
+        return None
+    try:
+        chat = str(chat)
+        meu = None
+        aceitos = {}
+        for chave, cod, lado in buscas:
+            for mid, _n in db_overlap_posts([chave]):
+                if mid in aceitos:
+                    continue
+                est = db_get_post(mid) or {}
+                if est.get("delete_status"):
+                    continue              # apagado pelo dono: nunca é escolhido
+                chaves = set(db_ofertas_de_post(mid)) | db_exibida(mid)
+                if _so_cupom(chaves) != plat:
+                    continue              # produto, destino, live, url…: fora
+                if chat in {str(o) for o, _m in db_origens_do_post(mid)}:
+                    continue              # mesma fonte: liberação nova
+                ele_declara = _codigos(chaves, "cup")
+                ele_escreve = _codigos(chaves, "cupt")
+                if not (ele_declara <= (declara | escreve)
+                        and declara <= (ele_declara | ele_escreve)):
+                    continue              # código que um lado tem e o outro
+                                          # não menciona: outro cupom
+                if meu is None:
+                    meu = cupom_lancamento.perfil(texto or "", plat)
+                outro = cupom_lancamento.perfil(est.get("texto") or "", plat)
+                if cupom_lancamento.compativeis(meu, outro) != "igual":
+                    continue              # benefício diferente ou em dúvida
+                aceitos[mid] = (cod, lado)
+    except Exception as e:
+        log_out.error(f"❌ [CODIGO_ENCONTRO] {type(e).__name__}")
+        return None
+    if len(aceitos) > 1:
+        log_out.info(
+            f"🧬 [CODIGO_ENCONTRO_AMBIGUO] msg=({chat},{msg_id}) posts="
+            f"{sorted(aceitos)} — mesmo código e benefício; nenhum é escolhido")
+        return None
+    if not aceitos:
+        return None
+    mid, (cod, lado) = next(iter(aceitos.items()))
+    log_out.info(
+        f"🧬 [CODIGO_ENCONTRO] msg=({chat},{msg_id}) post:{mid} codigo={cod}"
+        f" aqui={lado} — o mesmo cupom: código declarado por uma fonte e"
+        f" escrito pela outra, benefício igual")
+    return mid
 
 
 # ─────────────────────────────────────────────────────────────────

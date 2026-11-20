@@ -268,8 +268,13 @@ async def _enviar_inner(montada: MensagemMontada,
         # [Encontro por destino] O cupom sem código exibe, do mesmo jeito,
         # o fato da página que publica (familia.link_exibido).
         link = familia.link_exibido(ofertas, ancora, destinos, container)
+        # [Código declarado] o código ESCRITO sem crase, em posição de item
+        # de cupom, também é fato exibido (nunca âncora).
+        escritos = familia.codigos_no_texto(
+            ofertas, getattr(norm, "texto_analise", "") or "",
+            getattr(norm, "cupons", ()) or ())
         exibidas_msg = (list(ofertas) + ([container] if container else [])
-                        + ([link] if link else []))
+                        + ([link] if link else []) + escritos)
         msg_id_rel = familia.post_da_familia(ofertas, dest_fix, destinos,
                                              titulo=montada.texto,
                                              container=container,
@@ -281,6 +286,7 @@ async def _enviar_inner(montada: MensagemMontada,
         # refaria a busca em laço).
         via_lancamento = False
         via_destino = False
+        via_codigo = False
         prova_destino = ""
         if not dest_fix and not is_edit:
             msg_id_rel, via_lancamento = familia.lancamento_cupom(
@@ -297,6 +303,14 @@ async def _enviar_inner(montada: MensagemMontada,
                     norm.msg_id, destinos=destinos, container=container)
                 msg_id_rel, prova_destino = achado or (None, "")
                 via_destino = msg_id_rel is not None
+            if msg_id_rel is None:
+                # [Código declarado] cupom sem crase × o mesmo código que
+                # outra fonte declarou, com o mesmo benefício. Só sem
+                # família, depois das outras pontes.
+                msg_id_rel = familia.encontro_por_codigo(
+                    ofertas, escritos, norm.texto_analise, norm.chat,
+                    norm.msg_id, destinos=destinos, container=container)
+                via_codigo = msg_id_rel is not None
         if msg_id_rel is not None:
             alvo_existente = True
             post_lock = await exclusao.lock_post(msg_id_rel)
@@ -318,6 +332,7 @@ async def _enviar_inner(montada: MensagemMontada,
                         f"→post:{msg_id_rel} — apagado pelo dono; nada vai ao canal")
                     return True
                 if (not dest_fix and not via_lancamento and not via_destino
+                        and not via_codigo
                         and familia.adocao_obsoleta(msg_id_rel, ofertas,
                                                     link)):
                     # [Cupom sem nome] adoção revalidada sob o lock: o
