@@ -599,8 +599,21 @@ def test_11_sombra_registra_a_decisao(r):
         got = _marcas(_cena(DISTINTOS[nome], "SOMBRA")["linhas"])
         r.check(not any(m == "CUPOM_ENCONTRO_SOMBRA" for m, _ in got),
                 f"11.distinto_nunca_encontra.{nome}", str(got))
+    # [Chamada não é nome] F30 ("Ainda ativo! Cupom Shopee VIP" × "Cupom
+    # 50% OFF Shopee VIP ainda Ativo!!") não precisa mais da regra: sem a
+    # chamada, as duas mensagens têm a MESMA chave `shopee|cupb|vip` e a
+    # família de hoje já junta — como no F22, a regra fica em silêncio. A
+    # prova muda de lugar, não de força: UM post também em SOMBRA (antes,
+    # `ainda-vip` × `vip-ainda`: dois posts sem a Frente M).
+    pela_chave = {"F30"}
     for nome in JUNTAM:
-        got = _marcas(_cena(JUNTAM[nome], "SOMBRA")["linhas"])
+        cena = _cena(JUNTAM[nome], "SOMBRA")
+        got = _marcas(cena["linhas"])
+        if nome in pela_chave:
+            r.check(got == [] and cena["foto"]["posts"] == [0, 0],
+                    f"11.junta_pela_chave.{nome}",
+                    f"{got} {cena['foto']['posts']}")
+            continue
         r.check(("CUPOM_ENCONTRO_SOMBRA", "mesmo_lancamento") in got,
                 f"11.junta_registrado.{nome}", str(got))
     linha = _cena(CASO1, "SOMBRA")["linhas"][0]
