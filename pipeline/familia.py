@@ -46,7 +46,8 @@ from pipeline.resolucao_identidade import (chave_cupom_geral,
                                            eh_chave_assinatura,
                                            eh_chave_destino, eh_chave_forte,
                                            eh_chave_produto,
-                                           prefixo_cupom_sem_codigo)
+                                           prefixo_cupom_sem_codigo,
+                                           valores_completos)
 from pipeline.vida_oferta import VIDA_OFERTA_S
 from utils.textos import _RE_EMJ_NORM, _RUIDO_NORM, _rm_acentos
 from utils.urls import _netloc
@@ -371,6 +372,65 @@ def _adotar_por_container(container: str, ofertas: list, titulo: str) -> list:
     return aceitos
 
 
+# ─────────────────────────────────────────────────────────────────
+# [Valor completo] VALOR DIFERENTE SEPARA — mesmo com o nome em comum
+#
+# A identidade dá ao cupom sem código o seu valor COMPLETO como chave
+# (resolucao_identidade.eh_valor_completo): "R$ 20 em R$ 60" junta as
+# fontes que escrevem o mesmo cupom com chamadas diferentes. O avesso é
+# a outra metade da regra: dois cupons que declaram valores completos e
+# não têm NENHUM em comum são cupons diferentes, mesmo que o nome bata —
+# "Cupom Amazon Selecionados R$ 20 OFF em R$ 100" × "… R$ 50 OFF em
+# R$ 300" casavam pela âncora `selecionados` e o segundo sumia do canal
+# (a Amazon não tem a Frente M para separar pelo benefício).
+#
+# Só recusa com prova dos DOIS lados: post sem valor completo (só nome,
+# só "50%") nunca é recusado — "Novo Cupom Shopee VIP" e "Novo Cupom 50%
+# OFF Shopee VIP" continuam juntos. Lista ⊃ item ("R$100/999 e R$50/450"
+# × "R$100/999") tem valor em comum: junta. O vínculo de origem (edição
+# da mesma mensagem, `dest_fix`) não passa por aqui.
+#
+# E o valor sozinho não junta categorias diferentes: quando a ÚNICA chave
+# em comum é o valor, os nomes não podem brigar (a régua de nome da
+# Frente M, cupom_lancamento.compativeis — ignora a chamada, compara o
+# radical). "R$ 30 OFF em R$ 150 em Moda" × "… em Casa": dois cupons.
+# Nome de um lado só não briga: "CUPONS RENOVADOS! SHOPEE OFICIAL" ×
+# "Cupons Renovados! Shopee", os dois R$ 100/999, junta.
+# ─────────────────────────────────────────────────────────────────
+def _filtrar_valor(candidatos: list, ofertas, titulo: str = "") -> list:
+    meus = valores_completos(ofertas)
+    if not meus:
+        return candidatos                 # caminho comum: zero consulta
+    ofs = set(ofertas)
+    plat = next(iter(meus)).split("|", 1)[0]
+    meu_perfil = None
+    aceitos = []
+    for mid, n in candidatos:
+        chaves = set(db_ofertas_de_post(mid))
+        dele = valores_completos(chaves)
+        if dele and not (dele & meus):
+            log_out.info(
+                f"🧬 [VALOR_DIFERENTE] post:{mid} recusado — valor completo "
+                f"{sorted(k.split('|', 2)[2] for k in dele)} × candidato "
+                f"{sorted(k.split('|', 2)[2] for k in meus)}: cupons "
+                f"diferentes, mesmo com outra chave em comum")
+            continue
+        if (ofs & chaves) <= meus:
+            # só o valor em comum: os nomes não podem brigar
+            if meu_perfil is None:
+                meu_perfil = cupom_lancamento.perfil(titulo or "", plat)
+            o_dele = cupom_lancamento.perfil(
+                (db_get_post(mid) or {}).get("texto") or "", plat)
+            if meu_perfil.nome and o_dele.nome and meu_perfil.nome != o_dele.nome:
+                log_out.info(
+                    f"🧬 [VALOR_NOME_DIFERENTE] post:{mid} recusado — mesmo "
+                    f"valor, nomes diferentes ({meu_perfil.nome} × "
+                    f"{o_dele.nome}): o valor sozinho não junta categorias")
+                continue
+        aceitos.append((mid, n))
+    return aceitos
+
+
 def _filtrar_container(candidatos: list, ofertas: list, titulo: str) -> list:
     if not any(eh_chave_container(k) for k in ofertas):
         return candidatos                 # caminho comum: zero consulta
@@ -639,6 +699,9 @@ def post_da_familia(ofertas: list, dest_fix=None, destinos: tuple = (),
                 f"não colapsam, mesmo com cupom em comum")
             candidatos = [(mid, n) for mid, n in candidatos
                           if mid not in recusados]
+    if candidatos and not dest_fix:
+        # [Valor completo] valor completo diferente nunca é a mesma família.
+        candidatos = _filtrar_valor(candidatos, ofertas, titulo)
     if candidatos and not dest_fix:
         # [Container] antes de QUALQUER escolha: o candidato recusado aqui
         # nunca chega a DUP/SYNC/evolução/upgrade de mídia daquele post.

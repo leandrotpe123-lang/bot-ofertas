@@ -138,9 +138,20 @@ def test_03_sombra_do_trio_com_a_1a_versao_da_samuel(r):
     r.check(s["foto"] == d["foto"], "03.sombra_nao_muda_nada")
 
 
+# [Valor completo, regra do dono 21/11] Com a versão FINAL a Samuel escreve
+# "R$ 60 OFF em R$ 499" — o MESMO valor completo da Promotom 111397: a
+# família a junta pela chave e a régua não precisa escolher entre dois posts
+# (antes: INCERTO ambiguo). A 1ª versão ("R$60 OFF", sem mínimo) não tem
+# valor completo e segue ambígua (03).
+ESPERADO_SOMBRA_FINAL = [("CUPOM_ENCONTRO_SOMBRA", "mesmo_lancamento")]
+
+
 def test_04_sombra_do_trio_com_a_versao_final_da_samuel(r):
     s = T._cena(TRIO_FINAL, "SOMBRA")
-    r.check(T._marcas(s["linhas"]) == ESPERADO_SOMBRA, "04.encontro_e_ambiguo", T._marcas(s["linhas"]))
+    r.check(T._marcas(s["linhas"]) == ESPERADO_SOMBRA_FINAL, "04.encontro_e_familia_pelo_valor",
+            T._marcas(s["linhas"]))
+    r.check(s["foto"]["posts"][1] == s["foto"]["posts"][2] != s["foto"]["posts"][0],
+            "04.samuel_no_post_da_promotom_pelo_valor_completo", s["foto"]["posts"])
     d = T._cena(TRIO_FINAL, "SOMBRA", T._desligado())
     r.check(s["foto"] == d["foto"], "04.sombra_nao_muda_nada")
 

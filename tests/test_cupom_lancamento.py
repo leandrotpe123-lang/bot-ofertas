@@ -845,7 +845,14 @@ def test_29_ativo_preserva_os_testes_fechados(r):
     tech = "🔥 Novo Cupom Shopee Tech\n\n🎟 R$100 OFF em R$999"
     tE1 = [("e1", seco, PROMOTOM), ("e2", tech, FADA)]
     tE2 = [("e3", tech, PROMOTOM), ("e4", seco, FADA)]
-    for nome, passos in (("08", t08), ("10.nome_x_assinatura", t10a),
+    # [Valor completo, regra do dono 21/11] o 08 (Tech × genérico com o
+    # MESMO R$30/299) passou a ser 1 post — test_cupom_sem_codigo.08. As
+    # categorias diferentes com o mesmo valor continuam 2.
+    t08c = [("t08c", "🔥 Cupons Shopee Tech\n\n🎟 R$30 OFF em R$299", FADA),
+            ("t08d", "🔥 Cupons Shopee Moda\n\n🎟 R$30 OFF em R$299", SAMUEL)]
+    esperado = {"08": 1}
+    for nome, passos in (("08", t08), ("08.categorias", t08c),
+                         ("10.nome_x_assinatura", t10a),
                          ("10.nome_x_geral", t10b), ("E.seco_tech", tE1),
                          ("E.tech_seco", tE2)):
         for k, t, _c in passos:
@@ -863,7 +870,9 @@ def test_29_ativo_preserva_os_testes_fechados(r):
             f = _cena(cena, "ATIVO")["foto"]
         finally:
             globals()["_norm"] = orig
-        r.check(f["novos"] == 2, f"29.{nome}.dois_posts", f"novos={f['novos']}")
+        n = esperado.get(nome, 2)
+        r.check(f["novos"] == n, f"29.{nome}.{'um_post' if n == 1 else 'dois_posts'}",
+                f"novos={f['novos']}")
 
 
 def test_30_ativo_corrida_mesmo_lancamento_um_post(r):
@@ -975,11 +984,16 @@ def test_34_p1_faixa_mesmo_beneficio_outro_grupo_1910(r):
     # SOMBRA: os dois posts da noite (30101 e 30102) estão na faixa com o
     # mesmo benefício → INCERTO ambiguo (decisão de hoje, nada muda). ATIVO:
     # a Fada já entrou no 30101 pela rajada; sobra um post na faixa → JUNTA.
+    # [Valor completo, regra do dono 21/11] Promotom (`proximo-use` +
+    # `v:60-499`) e Samuel (`v:60-499`) declaram o MESMO valor completo: a
+    # família os junta pela chave, antes da régua. SOMBRA: 2 posts (a Fada,
+    # "R$60 OFF" sem mínimo, à parte — antes 3); ATIVO: 1, como antes — a
+    # régua só registra a dúvida da faixa sobre a família que a chave já deu.
     esperado = {
-        "SOMBRA": (3, [0, 1, 2], [("CUPOM_ENCONTRO_SOMBRA", "mesmo_lancamento"),
-                                   ("CUPOM_INCERTO", "ambiguo")]),
+        "SOMBRA": (2, [0, 1, 0], [("CUPOM_ENCONTRO_SOMBRA", "mesmo_lancamento"),
+                                   ("CUPOM_INCERTO", "faixa_cinzenta")]),
         "ATIVO": (1, [0, 0, 0], [("CUPOM_ENCONTRO", "mesmo_lancamento"),
-                                  ("CUPOM_ENCONTRO", "mesmo_beneficio_na_faixa")]),
+                                  ("CUPOM_INCERTO", "faixa_cinzenta")]),
     }
     for modo, (novos, posts, linhas) in esperado.items():
         cena = _cena(P1_1910, modo)
@@ -988,13 +1002,17 @@ def test_34_p1_faixa_mesmo_beneficio_outro_grupo_1910(r):
                 f"novos={f['novos']} posts={f['posts']}")
         got = _marcas(cena["linhas"])
         r.check(got == linhas, f"34.{modo}.linhas", str(got))
+        # a Samuel (3ª) está no post da Promotom (1ª): o valor completo comum
+        r.check(f["posts"][2] == f["posts"][0], f"34.{modo}.samuel_no_post_da_promotom",
+                str(f["posts"]))
     # Pipeline real (publicacao.enviar → familia.lancamento_cupom, banco da
     # bancada) em ATIVO, contando os posts no destino: com a regra do (a) —
-    # a cópia congelada de classificar no lugar da atual — são 2; com o (b),
-    # 1. Em SOMBRA nada muda (3 posts nos dois).
+    # a cópia congelada de classificar no lugar da atual — eram 2; com o (b),
+    # 1. [Valor completo] Agora a chave do valor já junta a Samuel à Promotom
+    # antes da régua: 1 post com qualquer das duas.
     com_a = _cena(P1_1910, "ATIVO", [(_CL(), "classificar", _classificar_a)])["foto"]
     com_b = _cena(P1_1910, "ATIVO")["foto"]
-    r.check((com_a["novos"], com_b["novos"]) == (2, 1), "34.destino_a_2_ab_1",
+    r.check((com_a["novos"], com_b["novos"]) == (1, 1), "34.destino_a_1_ab_1",
             f"(a)={com_a['novos']} (a+b)={com_b['novos']}")
 
 
