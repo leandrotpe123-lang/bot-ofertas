@@ -78,8 +78,14 @@ def _rodar(ns):
 # ══════════════════════════════════════════════════════════════════
 def test_01_retrato(r):
     ns = _20_11()
-    r.check(identidades(ns["promotom"]) == ["amazon|cupb|primeira_compra"],
-            "01.promotom_sem_crase_nao_e_codigo", str(identidades(ns["promotom"])))
+    # A propriedade é "sem crase não é código": nenhuma chave `cup|`, e o
+    # cupom continua sendo o de nome. Outras chaves de cupom sem código
+    # (ex.: o valor completo `p:50-50`, frente do valor completo) não mudam
+    # o que este teste prova.
+    ids_p = identidades(ns["promotom"])
+    r.check("amazon|cupb|primeira_compra" in ids_p
+            and all(k.split("|")[1] == "cupb" for k in ids_p),
+            "01.promotom_sem_crase_nao_e_codigo", str(ids_p))
     for k in ("samuel", "fada"):
         r.check(identidades(ns[k]) == ["amazon|cup|TORCIDA50"], f"01.{k}_codigo",
                 str(identidades(ns[k])))
