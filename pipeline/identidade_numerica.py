@@ -214,6 +214,49 @@ def provado_pelos_numeros(xs, ys) -> bool:
     return False
 
 
+def cupom_completo(cs) -> bool:
+    """O texto declara UM cupom só, lido sem dúvida (sem resíduo, nenhuma
+    condição ambígua) e com ao menos uma condição numérica DECLARADA (piso,
+    teto ou compra máxima). "50% OFF" seco não é completo: o mesmo núcleo
+    serve campanhas diferentes na mesma hora."""
+    cs = tuple(cs or ())
+    if len(cs) != 1 or cs[0].b.residuo:
+        return False
+    estados = [getattr(cs[0].b, p).estado for p in _PAPEIS]
+    return AMBIGUA not in estados and DECLARADA in estados
+
+
+def mesmo_cupom_completo(xs, ys) -> bool:
+    """Prova AFIRMATIVA de que dois textos declaram o MESMO cupom: cada um é
+    UM cupom completo (cupom_completo), com o mesmo núcleo, o mesmo escopo e
+    cada condição no MESMO estado com o MESMO valor — declarada dos dois
+    lados e igual, ou ausente dos dois. Pareamento único por construção (um
+    cupom de cada lado).
+
+    Mais estrita que as outras réguas, de propósito:
+      relacao == COMPATIVEL   só diz que nada se contradiz ("40% OFF,
+                              limite R$ 300" × "40% OFF" é compatível);
+      provado_pelos_numeros   aceita condição declarada de UM lado só
+                              ("50% acima de R$ 80" × "… limite R$ 50") —
+                              prova da ponte, que ainda exige nomes, fonte,
+                              páginas e candidato único;
+      mesmo_cupom_completo    nenhuma condição a mais de um lado, nenhuma
+                              leitura em dúvida, nenhuma lista. É a régua da
+                              EVIDÊNCIA de página (familia.classe_da_pagina),
+                              nunca uma prova de fusão sozinha."""
+    xs, ys = tuple(xs or ()), tuple(ys or ())
+    if not (cupom_completo(xs) and cupom_completo(ys)):
+        return False
+    x, y = xs[0], ys[0]
+    if x.nucleo != y.nucleo or x.escopo != y.escopo:
+        return False
+    for papel in _PAPEIS:
+        cx, cy = getattr(x.b, papel), getattr(y.b, papel)
+        if cx.estado != cy.estado or (cx.estado == DECLARADA and cx.valor != cy.valor):
+            return False
+    return True
+
+
 def resumo(cs) -> str:
     """Para o log: "p30[belez],v20/60" — sem texto, sem URL."""
     partes = []

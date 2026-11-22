@@ -39,6 +39,10 @@ trocado — marcado "variante" no nome.
       Fada 18720)
   18  página DESCONHECIDA (sem evidência): nunca prova, nunca diverge; as
       quatro classes (raiz, vitrine, específica com evidência, desconhecida)
+  19  compatibilidade não prova página: ESPECIFICA só com prova afirmativa
+      (fontes diferentes, um cupom completo, identidade estrita, nomes);
+      compatível, igual sem condição, mesma fonte, lista, apagado e fundido
+      → DESCONHECIDA, e a página não prova
 
 Cada cenário de publicação roda nas duas ordens e com as mensagens
 simultâneas.
@@ -186,6 +190,18 @@ CINQUENTA_80 = ("🔥 Cupom Amazon APP\n\n🎟 50% OFF acima de R$80\n\n✅ Resg
                 "https://amzn.to/4sdA6sw")
 CINQUENTA_80_LIMITE_50 = ("Cupom Amazon APP\n\n50% OFF em R$ 80, limite de R$ 50 OFF\n\n"
                           "-Resgate aqui: https://amzn.to/4vYE0Ie")
+EVID_CONSTRUCAO = "Cupom Amazon APP\n\n50% OFF, limite R$ 100 em Construção\n\nhttps://amzn.to/evc"
+MODA_40_249 = "🔥 Novo Cupom R$ 40 OFF em R$ 249 em Moda\n\nhttps://amzn.to/ev249"
+GANHE_100_999 = "Cupons Amazon\n\nGanhe R$ 100 em compras acima de R$ 999\nhttps://link.amazon/B0e0OL17p"
+CEM_SECO = "🚨 Novo Cupom Amazon\n\n🎟 R$100 OFF\n\nhttps://link.amazon/B03NOngBp"
+# lista de DOIS cupons completos (o 1º também é completo): copiada, não prova
+LISTA_COMPLETA = ("Cupons Amazon\n\nR$ 20 OFF em R$ 100\nhttps://link.amazon/l1\n\n"
+                  "R$ 50 OFF em R$ 250\nhttps://link.amazon/l2")
+VINTE_100 = "Cupom Amazon APP\n\nR$ 20 OFF em R$ 100\n\nhttps://amzn.to/v20"
+VINTE_SECO = "🔥 Cupom Amazon APP\n\n🎟 R$ 20 OFF\n\nhttps://amzn.to/v20s"
+CINQUENTA_LIMITE_100_BELEZA = "Cupom Amazon APP\n\n50% OFF, limite R$ 100 em Beleza\n\nhttps://amzn.to/evb"
+MODA_NOMEADO = "Cupom Amazon Moda\n\nR$ 40 OFF em R$ 299\n\nhttps://amzn.to/evm"
+CASA_NOMEADO = "Cupom Amazon Casa\n\nR$ 40 OFF em R$ 299\n\nhttps://amzn.to/evk"
 CINQUENTA_LIMITE_50 = "🔥 Cupom Amazon APP\n\n🎟 50% OFF, limite R$ 50\n\nhttps://amzn.to/4sdA6sw"
 CINQUENTA_100 = "Cupom Amazon APP\n\n50% OFF acima de R$ 100\n\n-Resgate aqui: https://amzn.to/4vYE0Ie"
 # uma linha da lista do Promotom 114898 e a mesma categoria escrita maior
@@ -236,7 +252,7 @@ def _msg(chat, texto, plat, url, codigos=None):
     return real(chat, texto, plat, url=url, codigos=codigos)
 
 
-def _cena(msgs, ordem="dir", modo=None, antes=(), encerrados=()):
+def _cena(msgs, ordem="dir", modo=None, antes=(), encerrados=(), invalidar=None):
     """Publica `encerrados` (e encerra o ciclo deles: só histórico), `antes`
     (na ordem) e depois `msgs` na `ordem` — dir, inv ou juntos. Devolve (nº
     de posts VIVOS das mensagens + antes, {msg_id: post}, linhas)."""
@@ -248,13 +264,14 @@ def _cena(msgs, ordem="dir", modo=None, antes=(), encerrados=()):
     async def corpo(c):
         velhos = set()
         from database_conexao import _db
-        for n in encerrados:                # cada um, uma ocasião PASSADA
+        for i, n in enumerate(encerrados):  # cada um, uma ocasião PASSADA
             await E.pub(n)
             mid = E.principal_de(c, n)      # (fora do _db: o mutex não é reentrante)
             velhos.add(mid)
             with _db() as db:               # o ciclo dele acabou
                 db.execute("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?",
                            (1.0, mid))
+            _invalida(mid, (invalidar or {}).get(i))
         out["_velhos"] = len(velhos)
         for n in antes:
             await E.pub(n)
@@ -277,19 +294,31 @@ def _cena(msgs, ordem="dir", modo=None, antes=(), encerrados=()):
     return out.pop("_posts"), out, h.linhas
 
 
-def _classe(url, encerrados=(), vivos=()):
+def _invalida(mid, marca):
+    """Post apagado pelo dono (delete_status) ou fundido (fused_into)."""
+    if not marca:
+        return
+    from database_conexao import _db
+    col, val = {"apagado": ("delete_status", "dono"), "fundido": ("fused_into", 999999),
+                "sem_lider": ("lider", "")}[marca]
+    with _db() as db:
+        db.execute(f"UPDATE post_estado SET {col}=? WHERE msg_id_dest=?", (val, mid))
+
+
+def _classe(url, encerrados=(), vivos=(), invalidar=None):
     """A classe da página `url` depois de publicar `encerrados` (ocasiões
-    passadas, um a um) e `vivos`."""
+    passadas, um a um; `invalidar` {índice: "apagado"|"fundido"}) e `vivos`."""
     out = {}
 
     async def corpo(c):
         from database_conexao import _db
-        for n in encerrados:
+        for i, n in enumerate(encerrados):
             await E.pub(n)
             mid = E.principal_de(c, n)      # (fora do _db: o mutex não é reentrante)
             with _db() as db:
                 db.execute("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?",
                            (1.0, mid))
+            _invalida(mid, (invalidar or {}).get(i))
         for n in vivos:
             await E.pub(n)
         out["c"] = familia.classe_da_pagina(familia.chave_link("amazon", url), "amazon")
@@ -462,7 +491,7 @@ def test_07_dado_incompleto_nao_prova_igualdade(r):
         # sem ser a mesma), mesmo na mesma página específica única
         a = _msg(FADA, CONSTRUCAO_114898, "amazon", PSP_PRIMEIRA)
         b = _msg(SAMUEL, REFORMA_CONSTRUCAO_LIMITE, "amazon", PSP_PRIMEIRA)
-        n, out, linhas = _cena((a, b), ordem, encerrados=_evidencia(PSP_PRIMEIRA, CONSTRUCAO_114898))
+        n, out, linhas = _cena((a, b), ordem, encerrados=_evidencia(PSP_PRIMEIRA, EVID_CONSTRUCAO))
         r.check(n == 2 and IN.relacao(_b(CONSTRUCAO_114898), _b(REFORMA_CONSTRUCAO_LIMITE)) == IN.INCERTO,
                 f"07.duvida_um_cupom_nao_junta.{ordem}", f"{n} {out} {linhas}")
         # a ponte recusa: a página serve DOIS posts vivos (cupons diferentes
@@ -483,7 +512,7 @@ def test_07_dado_incompleto_nao_prova_igualdade(r):
         # a ponte recusa: nomes que brigam (Moda × Beleza), mesma página
         a = _msg(SAMUEL, SAMUEL_126005, "amazon", PSP_MODA)
         b = _msg(FADA, FADA_18478_BELEZA, "amazon", PSP_MODA)
-        n, out, _l = _cena((a, b), ordem, encerrados=_evidencia(PSP_MODA, MODA_40))
+        n, out, _l = _cena((a, b), ordem, encerrados=_evidencia(PSP_MODA, MODA_40_299))
         r.check(n == 2, f"07.nomes_brigam.{ordem}", f"{n} {out}")
 
 
@@ -534,7 +563,7 @@ def test_14_ambiguidade_nao_escolhe(r):
         # as três páginas ESPECÍFICAS (com evidência): os dois são recusados
         # pela página
         hist = (_evidencia(PSP_40_299, MODA_40_299) + _evidencia(PSP_MODA, MODA_40_199)
-                + _evidencia(PSP_POKEMON, MODA_40))
+                + _evidencia(PSP_POKEMON, MODA_40_249))
         a = _msg(FADA, MODA_40_299, "amazon", PSP_40_299)
         b = _msg(SAMUEL, MODA_40_199, "amazon", PSP_MODA)
         m = _msg(PROMOTOM, MODA_40, "amazon", PSP_POKEMON)
@@ -576,14 +605,14 @@ def test_10_codigo_declarado_mantem_a_identidade(r):
 
         async def corpo(c, cod=cod, seco=seco, out=out):
             from database_conexao import _db
-            for n in _evidencia(PSP_PRIME, SEM_CODIGO_25):      # página com evidência
+            for n in _evidencia(PSP_PRIME, SEM_CODIGO_25_40):   # página com evidência
                 await E.pub(n)
                 mid = E.principal_de(c, n)
                 with _db() as db:
                     db.execute("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?", (1.0, mid))
             await E.pub(cod)
             mid = E.principal_de(c, cod)
-            familia.absorver(mid, ["amazon|cupb|p:25-40"])
+            familia.absorver(mid, ["amazon|cupb|black-friday"])
             await E.pub(seco)
             out["n"], out["a"], out["b"] = len(D._posts(c)) - 2, mid, E.principal_de(c, seco)
         E.cenario(corpo)
@@ -770,7 +799,7 @@ def test_18_pagina_desconhecida(r):
          (_msg(FADA, DEALS_20_60, "amazon", PSP_NOVA),), familia.VITRINE),
         ("especifica_com_evidencia", PSP_PRIMEIRA, _evidencia(PSP_PRIMEIRA), (), familia.ESPECIFICA),
         ("lista_copiada_duas_vezes", AMZ_BLACK, _evidencia(AMZ_BLACK, PROMOTOM_114898), (),
-         familia.ESPECIFICA),
+         familia.DESCONHECIDA),
         ("historico_em_duvida", PSP_NOVA, (_msg(FUMOTOM, CONSTRUCAO_114898, "amazon", PSP_NOVA),
                                            _msg(SAMUEL, REFORMA_CONSTRUCAO_LIMITE, "amazon", PSP_NOVA)),
          (), familia.DESCONHECIDA),
@@ -829,9 +858,10 @@ def test_17_prova_numeros_lista_real(r):
     é /blackfriday/2) e o R$ 100/999 da Fada 18720 (sem o código), na PSP
     que a própria lista traz para esse cupom. Nenhuma chave em comum; a
     lista não tem página de campanha (são 20)."""
-    # as duas páginas com EVIDÊNCIA de específicas: se a lista tivesse
-    # "página de campanha", o /blackfriday/2 divergiria da PSP do cupom
-    hist = _evidencia(AMZ_BLACK, PROMOTOM_114898) + _evidencia(PSP_100_999, FADA_18720_SEM_CODIGO)
+    # as duas páginas com EVIDÊNCIA de específicas (cupons avulsos e
+    # completos, de duas fontes): se a LISTA tivesse "página de campanha", o
+    # /blackfriday/2 divergiria da PSP do cupom
+    hist = _evidencia(AMZ_BLACK, GANHE_100_999) + _evidencia(PSP_100_999, FADA_18720_SEM_CODIGO)
     for ordem in ORDENS:
         a = _msg(PROMOTOM, PROMOTOM_114898, "amazon", AMZ_BLACK)
         b = _msg(FADA, FADA_18720_SEM_CODIGO, "amazon", PSP_100_999)
@@ -848,6 +878,123 @@ def test_17_prova_numeros_lista_real(r):
         a = _msg(PROMOTOM, PROMOTOM_114898, "amazon", AMZ_BLACK)
         n, out, linhas = _cena((a, x), ordem)
         r.check(n == 2, f"17.fora_da_lista_nao_junta.{ordem}", f"{n} {out}")
+
+
+def test_19_compatibilidade_nao_prova_pagina(r):
+    """ESPECIFICA só com PROVA AFIRMATIVA: duas ocasiões passadas válidas,
+    de fontes diferentes, cada uma UM cupom completo e todas o MESMO cupom
+    pela régua estrita (identidade_numerica.mesmo_cupom_completo), sem
+    nomes que brigam. Compatível, igual sem condição, mesma fonte, lista,
+    post apagado ou fundido: DESCONHECIDA — e a página não prova."""
+    F, Sa = FUMOTOM, SAMUEL
+    # ── a régua (pura) ──
+    r.check(IN.relacao(_b(FADA_18194), _b(SAMUEL_124689_SEM_LIMITE)) == IN.COMPATIVEL
+            and not IN.mesmo_cupom_completo(_b(FADA_18194), _b(SAMUEL_124689_SEM_LIMITE)),
+            "19.regua.40_teto_x_40_compativel_nao_e_mesmo", "")
+    r.check(IN.provado_pelos_numeros(_b(CINQUENTA_80), _b(CINQUENTA_80_LIMITE_50))
+            and not IN.mesmo_cupom_completo(_b(CINQUENTA_80), _b(CINQUENTA_80_LIMITE_50)),
+            "19.regua.provado_nao_e_estrito", "")
+    r.check(_b(CINQUENTA_SECO) == _b(CINQUENTA_SECO)
+            and not IN.mesmo_cupom_completo(_b(CINQUENTA_SECO), _b(CINQUENTA_SECO)),
+            "19.regua.igual_sem_condicao_nao_e_completo", "")
+    r.check(not IN.mesmo_cupom_completo(_b(PROMOTOM_114898), _b(PROMOTOM_114898)),
+            "19.regua.lista_nao_e_um_cupom", "")
+    r.check(IN.mesmo_cupom_completo(_b(CINQUENTA_80_LIMITE_50), _b(CINQUENTA_80_LIMITE_50))
+            and IN.mesmo_cupom_completo(_b(FADA_18194), _b(PROMOTOM_112589)),
+            "19.regua.mesmo_cupom_completo", "")
+    # ── a classe da página ──
+    casos = (
+        ("40_teto_x_40_sem_teto", PSP_PRIME, (_msg(F, FADA_18194, "amazon", PSP_PRIME),
+                                              _msg(Sa, SAMUEL_124689_SEM_LIMITE, "amazon", PSP_PRIME)),
+         None, familia.DESCONHECIDA),
+        ("condicao_a_mais_de_um_lado", PSP_NOVA, (_msg(F, CINQUENTA_80_LIMITE_50, "amazon", PSP_NOVA),
+                                                  _msg(Sa, CINQUENTA_80, "amazon", PSP_NOVA)),
+         None, familia.DESCONHECIDA),
+        ("identicos_sem_condicao", PSP_NOVA, (_msg(F, CINQUENTA_SECO, "amazon", PSP_NOVA),
+                                              _msg(Sa, CINQUENTA_SECO, "amazon", PSP_NOVA)),
+         None, familia.DESCONHECIDA),
+        ("identicos_mesma_fonte", PSP_NOVA, _evidencia(PSP_NOVA, fontes=(F, F)), None,
+         familia.DESCONHECIDA),
+        ("lista_copiada_duas_vezes", AMZ_BLACK, _evidencia(AMZ_BLACK, PROMOTOM_114898), None,
+         familia.DESCONHECIDA),
+        ("lista_de_cupons_completos_copiada", PSP_NOVA, _evidencia(PSP_NOVA, LISTA_COMPLETA), None,
+         familia.DESCONHECIDA),
+        ("um_sem_fonte_legado", PSP_NOVA, _evidencia(PSP_NOVA), {1: "sem_lider"},
+         familia.DESCONHECIDA),
+        ("mesmo_numero_escopos_diferentes", PSP_NOVA,
+         (_msg(F, EVID_CONSTRUCAO, "amazon", PSP_NOVA),
+          _msg(Sa, CINQUENTA_LIMITE_100_BELEZA, "amazon", PSP_NOVA)), None, familia.DESCONHECIDA),
+        ("nomes_que_brigam", PSP_NOVA, (_msg(F, MODA_NOMEADO, "amazon", PSP_NOVA),
+                                        _msg(Sa, CASA_NOMEADO, "amazon", PSP_NOVA)),
+         None, familia.DESCONHECIDA),
+        ("um_apagado_pelo_dono", PSP_NOVA, _evidencia(PSP_NOVA), {1: "apagado"}, familia.DESCONHECIDA),
+        ("um_fundido", PSP_NOVA, _evidencia(PSP_NOVA), {0: "fundido"}, familia.DESCONHECIDA),
+        ("especifica_valida", PSP_NOVA, _evidencia(PSP_NOVA), None, familia.ESPECIFICA),
+        ("especifica_valida_tres_fontes", PSP_NOVA,
+         _evidencia(PSP_NOVA, fontes=(F, Sa, PROMOTOM)), None, familia.ESPECIFICA),
+        ("vitrine_beneficios_diferentes", AMZ_DEALS,
+         (_msg(F, DEALS_20_60, "amazon", AMZ_DEALS), _msg(Sa, DEALS_150_1499, "amazon", AMZ_DEALS)),
+         None, familia.VITRINE),
+        ("nova_sem_historico", PSP_NOVA, (), None, familia.DESCONHECIDA),
+        ("um_post_so", PSP_NOVA, (_msg(F, CINQUENTA_80_LIMITE_50, "amazon", PSP_NOVA),), None,
+         familia.DESCONHECIDA),
+    )
+    for rot, url, enc, inval, esperado in casos:
+        got = _classe(url, enc, invalidar=inval)
+        r.check(got == esperado, f"19.classe.{rot}", got)
+    r.check(_classe(PSP_NOVA, _evidencia(PSP_NOVA), vivos=(_msg(FADA, CINQUENTA_80, "amazon", PSP_NOVA),))
+            == familia.ESPECIFICA, "19.classe.especifica_com_vivo_compativel", "")
+    # ── na publicação: histórico SEM prova afirmativa nunca deixa a página
+    # provar; com a prova, a mesma dupla junta pela página (controle) ──
+    cenarios = (
+        ("40_teto_x_40_sem_teto", PSP_PRIME,
+         (_msg(F, FADA_18194, "amazon", PSP_PRIME), _msg(Sa, SAMUEL_124689_SEM_LIMITE, "amazon", PSP_PRIME)),
+         None, FADA_18194, SAMUEL_124689_SEM_LIMITE, 2),
+        ("identicos_sem_condicao", PSP_NOVA,
+         (_msg(F, CINQUENTA_SECO, "amazon", PSP_NOVA), _msg(Sa, CINQUENTA_SECO, "amazon", PSP_NOVA)),
+         None, CINQUENTA_SECO, CINQUENTA_80_LIMITE_50, 2),
+        ("identicos_mesma_fonte", PSP_NOVA, _evidencia(PSP_NOVA, fontes=(F, F)), None,
+         CINQUENTA_SECO, CINQUENTA_80_LIMITE_50, 2),
+        ("lista_copiada_duas_vezes", AMZ_BLACK, _evidencia(AMZ_BLACK, PROMOTOM_114898), None,
+         GANHE_100_999, CEM_SECO, 2),
+        ("lista_de_cupons_completos_copiada", PSP_NOVA, _evidencia(PSP_NOVA, LISTA_COMPLETA), None,
+         VINTE_SECO, VINTE_100, 2),
+        ("um_apagado_pelo_dono", PSP_NOVA, _evidencia(PSP_NOVA), {1: "apagado"},
+         CINQUENTA_SECO, CINQUENTA_80_LIMITE_50, 2),
+        ("um_fundido", PSP_NOVA, _evidencia(PSP_NOVA), {0: "fundido"},
+         CINQUENTA_SECO, CINQUENTA_80_LIMITE_50, 2),
+        ("controle_especifica_valida", PSP_NOVA, _evidencia(PSP_NOVA), None,
+         CINQUENTA_SECO, CINQUENTA_80_LIMITE_50, 1),
+        ("controle_cupom_avulso_completo", PSP_NOVA, _evidencia(PSP_NOVA, VINTE_100), None,
+         VINTE_SECO, VINTE_100, 1),
+        ("controle_lista_com_evidencia_avulsa", AMZ_BLACK, _evidencia(AMZ_BLACK, GANHE_100_999), None,
+         GANHE_100_999, CEM_SECO, 1),
+    )
+    for rot, url, enc, inval, ta, tb, esperado in cenarios:
+        for ordem in ORDENS:
+            a, b = _msg(FADA, ta, "amazon", url), _msg(PROMOTOM, tb, "amazon", url)
+            n, out, linhas = _cena((a, b), ordem, encerrados=enc, invalidar=inval)
+            if esperado == 2:
+                ok = n == 2 and not any("[NUMERO_ENCONTRO]" in l for l in linhas)
+            else:
+                ok = n == 1 and any("prova=pagina" in l for l in linhas)
+            r.check(ok, f"19.publica.{rot}.{ordem}", f"{n} {out} {linhas}")
+    # ── duas ESPECÍFICAS comprovadas e diferentes divergem; DESCONHECIDA ×
+    # ESPECÍFICA não divergem ──
+    for ordem in ORDENS:
+        a = _msg(FADA, CINQUENTA_80, "amazon", PSP_NOVA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_OUTRA)
+        n, out, linhas = _cena((a, b), ordem, encerrados=_evidencia(PSP_NOVA) + _evidencia(PSP_OUTRA))
+        r.check(n == 2 and any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas),
+                f"19.especificas_diferentes_divergem.{ordem}", f"{n} {out} {linhas}")
+        a = _msg(FADA, CINQUENTA_80, "amazon", PSP_NOVA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_OUTRA)
+        n, out, linhas = _cena((a, b), ordem, encerrados=_evidencia(PSP_OUTRA)
+                               + (_msg(FUMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_NOVA),
+                                  _msg(SAMUEL, CINQUENTA_80, "amazon", PSP_NOVA)))
+        r.check(n == 1 and not any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas)
+                and any("prova=numeros" in l for l in linhas),
+                f"19.desconhecida_x_especifica_nao_divergem.{ordem}", f"{n} {out} {linhas}")
 
 
 if __name__ == "__main__":
