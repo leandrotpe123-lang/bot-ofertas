@@ -39,8 +39,8 @@ from typing import Optional
 import config
 from database import (db_absorver_ofertas, db_exibida, db_get_post,
                       db_ofertas_de_post, db_origens_do_post,
-                      db_overlap_posts, db_posts_com_identidade,
-                      db_posts_vivos_com_prefixo)
+                      db_overlap_posts, db_posts_vivos_com_prefixo,
+                      db_textos_com_identidade)
 from logger import log_out
 from plataformas import registry
 from pipeline import cupom_lancamento, identidade_numerica
@@ -510,8 +510,8 @@ def numeros_em_conflito(texto_a: str, texto_b: str, plat: str) -> bool:
 #     declarado em conflito, nenhuma dúvida de leitura ou de pareamento;
 #   · nomes que não brigam (nome dos dois lados e diferente → não);
 #   · páginas que não se contradizem: os dois lados com página de campanha
-#     ESPECÍFICA e as duas DIFERENTES → não junta, nem com a condição
-#     numérica igual ([NUMERO_PAGINA_DIFERENTE]);
+#     ESPECÍFICA (com evidência — ver abaixo) e as duas DIFERENTES → não
+#     junta, nem com a condição numérica igual ([NUMERO_PAGINA_DIFERENTE]);
 #   · e UMA prova além do número:
 #       numeros  uma condição declarada dos dois lados e igual (piso, teto,
 #                compra máxima ou a mesma categoria);
@@ -523,18 +523,31 @@ def numeros_em_conflito(texto_a: str, texto_b: str, plat: str) -> bool:
 # PÁGINA (classe_da_pagina), sempre a CANÔNICA — o destino resolvido do
 # link, sem `www.`, sem barra final e sem parâmetro de rastreio/afiliado:
 # dois links curtos que levam à mesma página nunca são "páginas
-# diferentes". Três classes:
-#   raiz        a página inicial do domínio (eh_pagina_raiz): vitrine de
-#               tudo — nunca prova, nunca contradiz;
-#   vitrine     página que o próprio canal já viu servir cupons em
-#               CONFLITO (vivos ou encerrados, enquanto o banco os retém) —
-#               nunca prova, nunca contradiz. Medido nas 5 fontes (01/10–
-#               21/11): `amazon.com.br/b?node=214025934011` serviu R$ 150/
-#               1499, 25%/40, R$ 70/349, 35%/50 e 20%/80/50;
-#               `/events/ofertasmensais`, três cupons de primeira compra;
-#               `/deals`, quase todos. A vitrine se reconhece pelo que ela
-#               serviu, não pela URL — nenhuma lista fixa a manter;
-#   especifica  o resto: uma PSP, a landing de uma campanha.
+# diferentes". Quatro classes, pelo que o próprio canal já viu a página
+# servir (posts vivos ou encerrados, enquanto o banco os retém; os
+# _HISTORICO_DA_PAGINA mais recentes) — nenhuma lista fixa de URLs:
+#   raiz         a página inicial do domínio (eh_pagina_raiz): vitrine de
+#                tudo;
+#   vitrine      EVIDÊNCIA de que serve cupons diferentes: dois posts dela
+#                em CONFLITO. Medido nas 5 fontes (01/10–21/11):
+#                `amazon.com.br/b?node=214025934011` serviu R$ 150/1499,
+#                25%/40, R$ 70/349, 35%/50 e 20%/80/50;
+#                `/events/ofertasmensais`, três cupons de primeira compra;
+#                `/deals`, quase todos;
+#   especifica   EVIDÊNCIA de que é a página de UM cupom: ao menos
+#                _EVIDENCIA_DA_PAGINA posts ENCERRADOS dela (ocasiões
+#                passadas, não fundidos), todos COMPATÍVEIS entre si (o
+#                mesmo cupom visto de novo), e nenhum post — vivo ou não —
+#                em conflito. Ex.: a Caça ao Tesouro (`/b?node=223186559011`),
+#                R$ 20/60 em 13, 14, 15 e 21/11. Os posts VIVOS nunca contam
+#                como evidência de "específica": o post que a ponte vai
+#                julgar não pode provar a página que o prova;
+#   desconhecida o resto: página nova, um post encerrado só, leitura em
+#                dúvida. Não ter visto conflito NÃO prova que a página é de
+#                um cupom só (um post de `/deals` parece específico).
+# Raiz, vitrine e desconhecida nunca provam e nunca contradizem: só a
+# página ESPECÍFICA prova (pagina) e só duas específicas diferentes
+# separam ([NUMERO_PAGINA_DIFERENTE]).
 # Só a mensagem (ou o post) de UM cupom tem página de campanha: numa lista,
 # o 1º link é a página de um dos cupons, não da lista ("Cupons Amazon" do
 # Promotom 114898 abre em /blackfriday/2 e traz 20 PSPs).
@@ -548,8 +561,10 @@ def numeros_em_conflito(texto_a: str, texto_b: str, plat: str) -> bool:
 # ─────────────────────────────────────────────────────────────────
 PROVA_NUMEROS = "numeros"
 PROVA_PAGINA = "pagina"
-ESPECIFICA, VITRINE, RAIZ = "especifica", "vitrine", "raiz"
+ESPECIFICA, VITRINE, RAIZ, DESCONHECIDA = (
+    "especifica", "vitrine", "raiz", "desconhecida")
 _HISTORICO_DA_PAGINA = 12           # posts mais recentes lidos por página
+_EVIDENCIA_DA_PAGINA = 2            # posts do MESMO cupom para "específica"
 # Parâmetros que não mudam a página: rastreio, afiliado, idioma.
 _PARAMS_FORA_DA_PAGINA = frozenset({
     "tag", "ref", "ref_", "ascsubtag", "linkcode", "linkid", "smid", "psc",
@@ -576,21 +591,30 @@ def pagina_canonica(fato_ou_url: str) -> str:
 
 
 def classe_da_pagina(fato: str, plat: str) -> str:
-    """raiz | vitrine | especifica — ver o bloco acima. Lê o histórico da
-    página no banco (só leitura, no máximo _HISTORICO_DA_PAGINA posts)."""
+    """raiz | vitrine | especifica | desconhecida — ver o bloco acima. UMA
+    leitura do banco (db_textos_com_identidade: até _HISTORICO_DA_PAGINA
+    posts, só leitura); as leituras de benefício são memoizadas."""
     url = fato.split("|", 2)[2] if eh_chave_link(fato) else fato
     if eh_pagina_raiz(url):
         return RAIZ
-    leituras = []
-    for mid in db_posts_com_identidade(fato, _HISTORICO_DA_PAGINA):
-        bs = identidade_numerica.beneficios(
-            (db_get_post(mid) or {}).get("texto") or "", plat)
+    leituras, passadas = [], []
+    for _mid, texto, encerrado in db_textos_com_identidade(fato, _HISTORICO_DA_PAGINA):
+        bs = identidade_numerica.beneficios(texto, plat)
         if bs:
             leituras.append(bs)
+            if encerrado:
+                passadas.append(bs)
     if any(identidade_numerica.relacao(x, y) == identidade_numerica.CONFLITO
            for x, y in combinations(leituras, 2)):
         return VITRINE
-    return ESPECIFICA
+    # Leituras IDÊNTICAS são o mesmo conjunto de cupons (a lista copiada
+    # por outra fonte), mesmo quando o pareamento item a item fica ambíguo
+    # dentro dela ("30% de desconto em 1 item(ns)" casa com dois 30%).
+    if (len(passadas) >= _EVIDENCIA_DA_PAGINA
+            and all(x == y or identidade_numerica.relacao(x, y) == identidade_numerica.COMPATIVEL
+                    for x, y in combinations(passadas, 2))):
+        return ESPECIFICA
+    return DESCONHECIDA
 
 
 def encontro_numerico(ofertas, texto: str, chat, msg_id, link: str = "",

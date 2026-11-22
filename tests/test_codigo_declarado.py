@@ -291,23 +291,34 @@ def test_10_dois_codigos_escritos_nao_entram_em_post_de_um(r):
 
 def test_11_ponte_numerica_respeita_o_codigo_escrito(r):
     """A identidade numérica junta o mesmo cupom em outro nível de detalhe
-    (aqui pela MESMA página de campanha, única). Com códigos ESCRITOS
-    diferentes (sem crase), são cupons diferentes — o código mencionado é
-    identidade. Sem código nenhum, a mesma dupla junta (controle)."""
+    (aqui pela MESMA página de campanha, única e com EVIDÊNCIA de
+    específica: o mesmo cupom em duas ocasiões passadas). Com códigos
+    ESCRITOS diferentes (sem crase), são cupons diferentes — o código
+    mencionado é identidade. Sem código nenhum, a mesma dupla junta
+    (controle)."""
     seco = "Cupom Amazon APP\n\nR$ 20 OFF: ABCVINTE20\n\n-Resgate aqui: https://amzn.to/4vYE0Ie"
     piso = "🔥 Cupom Amazon APP\n\n🎟 R$ 20 OFF em R$ 100: XYZVINTE20\n\nhttps://amzn.to/4mgvnU7"
     casos = (("codigos_diferentes", seco, piso, 2),
              ("mesmo_codigo", seco, piso.replace("XYZVINTE20", "ABCVINTE20"), 1),
              ("sem_codigo", seco.replace(": ABCVINTE20", ""), piso.replace(": XYZVINTE20", ""), 1))
-    import asyncio
+    evidencia = "Cupom Amazon APP\n\nR$ 20 OFF em R$ 100\n\n-Resgate aqui: https://amzn.to/ev"
+
+    async def passado(c):
+        from database_conexao import _db
+        for fonte in (FUMOTOM, FADA):           # duas ocasiões PASSADAS
+            n = real(fonte, evidencia)
+            await E.pub(n)
+            mid = E.principal_de(c, n)          # (fora do _db: mutex não reentrante)
+            with _db() as db:
+                db.execute("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?", (1.0, mid))
+
     for rot, ta, tb, esperado in casos:
         for nome, ordem in (("a_antes", ("a", "b")), ("b_antes", ("b", "a")), ("juntos", None)):
             ns = {"a": real(PROMOTOM, ta), "b": real(SAMUEL, tb)}
-            if ordem is None:
-                c, out = D._rodar([ns["a"], ns["b"]], juntos=True)
-                posts = D._posts(c)
-            else:
-                posts, out = _rodar(ns[k] for k in ordem)
+            seq = [ns["a"], ns["b"]] if ordem is None else [ns[k] for k in ordem]
+            c, out = D._rodar(seq, antes=passado, juntos=ordem is None)
+            posts = {i: m for i, m in D._posts(c).items()
+                     if "amzn.to/ev" not in (getattr(m, "message", "") or "")}
             mesmo = out[ns["a"].msg_id] == out[ns["b"].msg_id]
             r.check(len(posts) == esperado and mesmo == (esperado == 1),
                     f"11.{rot}.{nome}", f"{len(posts)} {out}")
