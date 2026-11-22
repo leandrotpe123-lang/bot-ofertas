@@ -368,6 +368,32 @@ _NOME_MOLDURA = frozenset({
     # família de "renovar" (fora do vocabulário canônico de retorno)
     "renovado", "renovada", "renovados", "renovadas", "renova", "renovar",
     "renovou",
+    # [Chamada não é nome] Verbo de soltura, quantidade, continuidade e
+    # convite a testar: dizem COMO a fonte anuncia, nunca QUAL é a
+    # campanha. Como nome, erram nos dois sentidos — medido em produção:
+    #   · duplica: 21/11 10:25, "Liberou mais cupons! Cupom R$ 20 em R$ 60
+    #     Amazon" (Promotom 115073) → `liberou-mais`, post 40026; 34 s
+    #     depois, o MESMO cupom, "🔥 mais cupons! …" (Samuel 128846) →
+    #     `mais`, post 40027, com os mesmos dois links publicados;
+    #   · funde: dois cupons Amazon diferentes com a mesma chamada ("mais
+    #     cupons! R$ 20 em R$ 60" × "Mais cupons! R$ 50 em R$ 250"; "Ainda
+    #     ativo! R$ 15/100" × "… R$ 40/300") casam pela âncora `mais`/`ainda`
+    #     e o segundo cupom some do canal — a Amazon não tem a Frente M.
+    # Sem a chamada, sobra o que a fonte declarou: o nome de verdade, a
+    # assinatura do benefício (`v:20-60`) ou o genérico.
+    # Corpus (31/08–10/11): "Liberou mais cupons!" (Promotom 115073),
+    # "LIBEROU! CUPOM DE FRETE GRÁTIS SHOPEE" (Fada 846); "Mais cupons
+    # Amazon" (Promotom 113100), "Mais Cupons Mercado Livre" (Promotom
+    # 110799); "Ainda ativo! Cupom Amazon APP" (Fada 13002), "Cupom Shopee
+    # ainda Ativo" (Samuel 121620), 54 títulos — o mesmo "ainda" que a
+    # Frente M já tira da comparação; "SAIU CUPOM SHOPEE" (Fada 2586, 54
+    # títulos); "Ativou! Cupom Amazon APP" (Fada 13450, 17 títulos);
+    # "Tentem agora! Cupom Amazon" (Promotom 105092), "testem Cupom Amazon"
+    # (Promotom 105418).
+    # Fora, de propósito: aviso de cupom que AINDA vai sair ("próximo",
+    # "possível", "provável", "tem", "libera 17h") — a regra do teaser é
+    # decisão pendente do dono.
+    "liberou", "mais", "ainda", "saiu", "ativou", "tentem", "testem",
 })
 _NOME_CONECTIVO = frozenset({
     "de", "do", "da", "dos", "das", "em", "no", "na", "nos", "nas", "para",
