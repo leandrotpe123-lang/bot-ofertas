@@ -217,7 +217,7 @@ def test_02_chave_carrega_a_duvida(r):
 # Pipeline completo (publicacao.enviar), banco limpo a cada cenário
 # ─────────────────────────────────────────────────────────────────
 class _Captura(logging.Handler):
-    MARCAS = ("[CUPOM_", "[OVERLAP_MATCH]", "[CUPOM_ADOTA")
+    MARCAS = ("[CUPOM_", "[OVERLAP_MATCH]", "[CUPOM_ADOTA", "[VALOR_")
 
     def __init__(self):
         super().__init__()
@@ -304,12 +304,17 @@ def test_05_familia_por_nome_e_condicao_incerta(r):
 
 
 def test_06_familia_por_nome_e_conflito_declarado(r):
+    # [Valor completo, regra do dono 21/11] "20% OFF, limite R$ 50" × "…
+    # limite R$ 100": valores completos diferentes → a família recusa o post
+    # do mesmo nome ([VALOR_DIFERENTE]) nos DOIS modos; a separação não
+    # depende mais da Frente M (antes: SOMBRA 1 post — o cupom de R$ 100
+    # sumia —, ATIVO 2 pela régua).
     nome = "Cupom Mercado Livre Lojas Oficiais\n\n"
     for modo, o in _matriz(r, "06", nome + "🎟 20% OFF, limite R$ 50",
-                           nome + "20% OFF, limite R$ 100", {"SOMBRA": 1, "ATIVO": 2}):
-        esperado = ("CUPOM_LIBERACAO/beneficio_diferente" if modo == "ATIVO"
-                    else "CUPOM_LIBERACAO_SOMBRA/beneficio_diferente")
-        r.check(_marcas(o["linhas"]) == [esperado], f"06.{modo}.liberacao",
+                           nome + "20% OFF, limite R$ 100", {"SOMBRA": 2, "ATIVO": 2}):
+        r.check(any("[VALOR_DIFERENTE]" in l for l in o["linhas"]),
+                f"06.{modo}.valor_diferente_separa", str(o["linhas"][-3:]))
+        r.check(_marcas(o["linhas"]) == [], f"06.{modo}.regua_sem_caso",
                 str(_marcas(o["linhas"])))
 
 

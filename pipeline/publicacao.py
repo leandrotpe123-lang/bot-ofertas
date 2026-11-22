@@ -287,6 +287,7 @@ async def _enviar_inner(montada: MensagemMontada,
         via_lancamento = False
         via_destino = False
         via_codigo = False
+        via_numero = False
         prova_destino = ""
         if not dest_fix and not is_edit:
             msg_id_rel, via_lancamento = familia.lancamento_cupom(
@@ -311,6 +312,20 @@ async def _enviar_inner(montada: MensagemMontada,
                     ofertas, escritos, norm.texto_analise, norm.chat,
                     norm.msg_id, destinos=destinos, container=container)
                 via_codigo = msg_id_rel is not None
+            if msg_id_rel is None:
+                # [Identidade numérica] o mesmo cupom sem código em outro
+                # nível de detalhe ("R$ 20 OFF" × "R$ 20 OFF em R$ 60"), sem
+                # chave em comum: números compatíveis + prova (condição
+                # declarada igual, ou a mesma página única). Só sem família,
+                # e fora da Frente M (que é a autoridade do tempo no ML e na
+                # Shopee). Depois do código: o mesmo código prova mais, e o
+                # código mencionado diferente nunca junta pelo número.
+                achado = familia.encontro_numerico(
+                    ofertas, norm.texto_analise, norm.chat, norm.msg_id,
+                    link=link, destinos=destinos, container=container,
+                    fatos_texto=escritos)
+                msg_id_rel = achado[0] if achado else None
+                via_numero = msg_id_rel is not None
         if msg_id_rel is not None:
             alvo_existente = True
             post_lock = await exclusao.lock_post(msg_id_rel)
@@ -332,7 +347,7 @@ async def _enviar_inner(montada: MensagemMontada,
                         f"→post:{msg_id_rel} — apagado pelo dono; nada vai ao canal")
                     return True
                 if (not dest_fix and not via_lancamento and not via_destino
-                        and not via_codigo
+                        and not via_codigo and not via_numero
                         and familia.adocao_obsoleta(msg_id_rel, ofertas,
                                                     link)):
                     # [Cupom sem nome] adoção revalidada sob o lock: o

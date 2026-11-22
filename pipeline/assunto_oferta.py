@@ -368,6 +368,32 @@ _NOME_MOLDURA = frozenset({
     # família de "renovar" (fora do vocabulário canônico de retorno)
     "renovado", "renovada", "renovados", "renovadas", "renova", "renovar",
     "renovou",
+    # [Chamada não é nome] Verbo de soltura, quantidade, continuidade e
+    # convite a testar: dizem COMO a fonte anuncia, nunca QUAL é a
+    # campanha. Como nome, erram nos dois sentidos — medido em produção:
+    #   · duplica: 21/11 10:25, "Liberou mais cupons! Cupom R$ 20 em R$ 60
+    #     Amazon" (Promotom 115073) → `liberou-mais`, post 40026; 34 s
+    #     depois, o MESMO cupom, "🔥 mais cupons! …" (Samuel 128846) →
+    #     `mais`, post 40027, com os mesmos dois links publicados;
+    #   · funde: dois cupons Amazon diferentes com a mesma chamada ("mais
+    #     cupons! R$ 20 em R$ 60" × "Mais cupons! R$ 50 em R$ 250"; "Ainda
+    #     ativo! R$ 15/100" × "… R$ 40/300") casam pela âncora `mais`/`ainda`
+    #     e o segundo cupom some do canal — a Amazon não tem a Frente M.
+    # Sem a chamada, sobra o que a fonte declarou: o nome de verdade, a
+    # assinatura do benefício (`v:20-60`) ou o genérico.
+    # Corpus (31/08–10/11): "Liberou mais cupons!" (Promotom 115073),
+    # "LIBEROU! CUPOM DE FRETE GRÁTIS SHOPEE" (Fada 846); "Mais cupons
+    # Amazon" (Promotom 113100), "Mais Cupons Mercado Livre" (Promotom
+    # 110799); "Ainda ativo! Cupom Amazon APP" (Fada 13002), "Cupom Shopee
+    # ainda Ativo" (Samuel 121620), 54 títulos — o mesmo "ainda" que a
+    # Frente M já tira da comparação; "SAIU CUPOM SHOPEE" (Fada 2586, 54
+    # títulos); "Ativou! Cupom Amazon APP" (Fada 13450, 17 títulos);
+    # "Tentem agora! Cupom Amazon" (Promotom 105092), "testem Cupom Amazon"
+    # (Promotom 105418).
+    # Fora, de propósito: aviso de cupom que AINDA vai sair ("próximo",
+    # "possível", "provável", "tem", "libera 17h") — a regra do teaser é
+    # decisão pendente do dono.
+    "liberou", "mais", "ainda", "saiu", "ativou", "tentem", "testem",
 })
 _NOME_CONECTIVO = frozenset({
     "de", "do", "da", "dos", "das", "em", "no", "na", "nos", "nas", "para",
@@ -833,3 +859,105 @@ def beneficios_declarados(texto: str) -> tuple:
     AMBIGUA), mais o `residuo` não interpretado. Pura. Ver o bloco acima."""
     t = _sem_acento((texto or "")[:_ESCOPO_BENEFICIO].lower())
     return _ler_beneficios(_sem_linha_cortada(t, texto))
+
+
+# ══════════ [Identidade numérica] ESCOPO DECLARADO DE CADA BENEFÍCIO ══════════
+# O número sozinho não separa categorias: "Cupons Amazon ⏎ 30% OFF em Beleza
+# ⏎ 30% OFF em Itens Automotivos" (Promotom 110729, Samuel 119230, Fada
+# 17561 — 05/10, a mesma lista da Mega Oferta Prime) são DOIS cupons de 30%.
+# Sem nome declarado (o título não cita a plataforma), os dois liam o mesmo
+# benefício — piso, teto e compra máxima ausentes — e a régua os dava iguais.
+#
+# O ESCOPO é a categoria que a própria linha do benefício declara DEPOIS
+# dele, pela preposição: "30% OFF em Beleza", "R$ 30 OFF em R$ 150 em Moda",
+# "50% OFF no mais barato levando 2". Só o trecho do benefício até o
+# próximo benefício da mesma linha; sem link, sem parêntese, sem as
+# condições já lidas (piso, teto, compra máxima), sem valores. Sobra o
+# conjunto de palavras (radical: plural e gênero não separam). Conjunto
+# vazio = AUSENTE — nunca "sem categoria": a fonte só não escreveu.
+#
+# Fora, de propósito: o título ("Shopee Figurinhas, ganhe cupons de até
+# R$ 100 OFF" — o nome é da régua de nome) e a chamada antes do benefício
+# ("Liberou mais cupons! R$ 20 em R$ 60"). Palavras genéricas de escopo
+# (produtos, itens, selecionados, compras, lojas…) não declaram categoria.
+_RE_ESCOPO_PREP = re.compile(r"\b(?:em|no|na|nos|nas)\s+(.*)$")
+_RE_ESCOPO_LIXO = re.compile(
+    r"https?://\S+|\([^)]*\)|r\$\s*\d[\d.,]*|\d+\s*%|\d+")
+_ESCOPO_GENERICO = frozenset({
+    "off", "desconto", "descontos", "cashback", "volta", "reais", "real",
+    "valor", "valores", "minimo", "limite", "limitado", "limitada", "acima",
+    "produto", "produtos", "item", "itens", "selecionado", "selecionada",
+    "selecionados", "selecionadas", "compra", "compras", "pedido", "pedidos",
+    "loja", "lojas", "site", "todo", "toda", "todos", "todas", "tudo",
+    "varios", "diversos", "categoria", "categorias", "pagina", "carrinho",
+    "frete", "gratis", "primeira", "usar", "use", "aplicar", "resgatar",
+})
+
+
+def _radical_escopo(w: str) -> str:
+    w = re.sub(r"s$", "", w)
+    return re.sub(r"[ao]$", "", w)
+
+
+def _palavras_de_escopo(trecho: str, fora: frozenset) -> frozenset:
+    t = _RE_ESCOPO_LIXO.sub(" ", _sem_condicoes(trecho))
+    m = _RE_ESCOPO_PREP.search(t)
+    if not m:
+        return frozenset()
+    return frozenset(
+        _radical_escopo(w) for w in re.findall(r"[a-z]+", m.group(1))
+        if len(w) >= _NOME_MIN_LETRAS and w not in fora)
+
+
+def leitura_completa(texto: str) -> bool:
+    """[Identidade numérica] A janela do cabeçalho (as primeiras
+    _ESCOPO_BENEFICIO letras, de onde saem as chaves de valor) cobriu TODOS
+    os benefícios do texto? False quando o resto do texto — a partir da
+    primeira linha não lida — ainda declara benefício. Casos reais: a lista
+    "Cupons Amazon" do Promotom 114898 (19/11) tem o "Ganhe R$ 100 em
+    compras acima de R$ 999" depois da janela; a Mega Oferta Prime (Promotom
+    110729) PUBLICADA, com os links convertidos, deixa "30% OFF em Itens
+    Automotivos" fora dela. Chave que não nasceu da lista inteira não prova
+    que um cupom NÃO está na lista. Linhas de produto com preço ("= R$ 7")
+    não são benefício e não contam."""
+    texto = texto or ""
+    if len(texto) <= _ESCOPO_BENEFICIO:
+        return True
+    t = _sem_linha_cortada(
+        _sem_acento(texto[:_ESCOPO_BENEFICIO].lower()), texto)
+    if "\n" in t:
+        resto = "\n".join(texto.split("\n")[t.count("\n") + 1:])
+    else:
+        resto = texto[_ESCOPO_BENEFICIO:]
+    return not _ler_beneficios(_sem_acento(resto.lower()))
+
+
+def escopos_declarados(texto: str, plataformas: frozenset = frozenset(),
+                       texto_inteiro: bool = False) -> tuple:
+    """((BeneficioDeclarado, escopo), …) na ordem de beneficios_declarados;
+    `escopo` é o frozenset de radicais da categoria declarada na linha do
+    benefício, vazio quando AUSENTE. `plataformas`: nomes de plataforma a
+    tirar ("amazon", "mercado"…). Pura. Ver o bloco acima.
+
+    `texto_inteiro`: lê o texto TODO, não só a janela do cabeçalho
+    (_ESCOPO_BENEFICIO) — a comparação de identidade numérica precisa de
+    todos os cupons de uma lista longa; as chaves continuam da janela."""
+    if texto_inteiro:
+        t = _sem_acento((texto or "").lower())
+    else:
+        t = _sem_linha_cortada(
+            _sem_acento((texto or "")[:_ESCOPO_BENEFICIO].lower()), texto)
+    bs = _ler_beneficios(t)
+    fora = (_NOME_CUPOM | _NOME_MOLDURA | _NOME_CONECTIVO | _ESCOPO_GENERICO
+            | frozenset(plataformas))
+    posicoes = sorted({b.posicao for b in bs})
+    out = []
+    for b in bs:
+        ini = b.posicao
+        fim_linha = t.find("\n", ini)
+        fim = len(t) if fim_linha < 0 else fim_linha
+        prox = [p for p in posicoes if ini < p < fim]
+        if prox:
+            fim = prox[0]
+        out.append((b, _palavras_de_escopo(t[ini:fim], fora)))
+    return tuple(out)

@@ -32,6 +32,8 @@ Falsas crases REAIS do corpus (as fontes marcam palavra como código):
   09  post que aprendeu produto nunca é escolhido
   10  dois códigos ESCRITOS × post de um só: separados, nas duas ordens e
       simultâneos; os mesmos dois códigos dos dois lados: um post
+  11  integração com a identidade numérica: a ponte pelo número/página
+      nunca junta códigos escritos diferentes; sem código, junta
 
     python tests/test_codigo_declarado.py
 """
@@ -285,6 +287,30 @@ def test_10_dois_codigos_escritos_nao_entram_em_post_de_um(r):
             posts, out = _rodar(ns[k] for k in ordem)
         r.check(len(posts) == 1 and out[ns["p"].msg_id] == out[ns["s"].msg_id],
                 f"10.{nome}.mesmos_dois_um_post", f"{len(posts)} {out}")
+
+
+def test_11_ponte_numerica_respeita_o_codigo_escrito(r):
+    """A identidade numérica junta o mesmo cupom em outro nível de detalhe
+    (aqui pela MESMA página de campanha, única). Com códigos ESCRITOS
+    diferentes (sem crase), são cupons diferentes — o código mencionado é
+    identidade. Sem código nenhum, a mesma dupla junta (controle)."""
+    seco = "Cupom Amazon APP\n\nR$ 20 OFF: ABCVINTE20\n\n-Resgate aqui: https://amzn.to/4vYE0Ie"
+    piso = "🔥 Cupom Amazon APP\n\n🎟 R$ 20 OFF em R$ 100: XYZVINTE20\n\nhttps://amzn.to/4mgvnU7"
+    casos = (("codigos_diferentes", seco, piso, 2),
+             ("mesmo_codigo", seco, piso.replace("XYZVINTE20", "ABCVINTE20"), 1),
+             ("sem_codigo", seco.replace(": ABCVINTE20", ""), piso.replace(": XYZVINTE20", ""), 1))
+    import asyncio
+    for rot, ta, tb, esperado in casos:
+        for nome, ordem in (("a_antes", ("a", "b")), ("b_antes", ("b", "a")), ("juntos", None)):
+            ns = {"a": real(PROMOTOM, ta), "b": real(SAMUEL, tb)}
+            if ordem is None:
+                c, out = D._rodar([ns["a"], ns["b"]], juntos=True)
+                posts = D._posts(c)
+            else:
+                posts, out = _rodar(ns[k] for k in ordem)
+            mesmo = out[ns["a"].msg_id] == out[ns["b"].msg_id]
+            r.check(len(posts) == esperado and mesmo == (esperado == 1),
+                    f"11.{rot}.{nome}", f"{len(posts)} {out}")
 
 
 if __name__ == "__main__":
