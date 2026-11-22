@@ -30,6 +30,8 @@ Falsas crases REAIS do corpus (as fontes marcam palavra como código):
   07  mesma fonte: a regra não junta
   08  contrato direto: dois candidatos → nenhum; apagado pelo dono → nenhum
   09  post que aprendeu produto nunca é escolhido
+  10  dois códigos ESCRITOS × post de um só: separados, nas duas ordens e
+      simultâneos; os mesmos dois códigos dos dois lados: um post
 
     python tests/test_codigo_declarado.py
 """
@@ -246,6 +248,43 @@ def test_09_post_que_aprendeu_produto_nunca_e_escolhido(r):
     E.cenario(corpo)
     r.check(out["antes"] == out["m1"], "09.so_cupom_e_escolhido", str(out))
     r.check(out["depois"] is None, "09.com_produto_nunca", str(out))
+
+
+def test_10_dois_codigos_escritos_nao_entram_em_post_de_um(r):
+    """A mensagem sem crase que escreve DOIS códigos não é o cupom do post
+    que declara só um deles (o segundo sumiria dentro dele) — e o post da
+    lista de dois não acolhe o cupom avulso de um: o resultado não depende
+    da ordem. Com os MESMOS dois códigos dos dois lados, é o mesmo cupom."""
+    dois_sem_crase = PROMOTOM_114979.replace(
+        "OFF: TORCIDA50", "OFF: TORCIDA50\n\nR$ 20 OFF em R$ 100: OUTRO20")
+    dois_com_crase = SAMUEL_128677.replace(
+        "OFF: TORCIDA50", "OFF: TORCIDA50\n🎟 R$ 20 OFF em R$ 100: OUTRO20")
+    import asyncio
+    for nome, ordem in (("crase_antes", ("s", "p")), ("sem_crase_antes", ("p", "s")),
+                        ("juntos", None)):
+        ns = {"p": real(PROMOTOM, dois_sem_crase),
+              "s": real(SAMUEL, SAMUEL_128677, crase=["TORCIDA50"])}
+        fatos = familia.codigos_no_texto(identidades(ns["p"]), ns["p"].texto_analise,
+                                         ns["p"].cupons)
+        r.check(sorted(fatos) == ["amazon|cupt|OUTRO20", "amazon|cupt|TORCIDA50"],
+                f"10.{nome}.dois_fatos_escritos", str(fatos))
+        if ordem is None:
+            c, out = D._rodar([ns["p"], ns["s"]], juntos=True)
+            posts = D._posts(c)
+        else:
+            posts, out = _rodar(ns[k] for k in ordem)
+        r.check(len(posts) == 2 and out[ns["p"].msg_id] != out[ns["s"].msg_id],
+                f"10.{nome}.dois_posts", f"{len(posts)} {out}")
+        # controle: os MESMOS dois códigos dos dois lados → um post
+        ns = {"p": real(PROMOTOM, dois_sem_crase),
+              "s": real(SAMUEL, dois_com_crase, crase=["TORCIDA50", "OUTRO20"])}
+        if ordem is None:
+            c, out = D._rodar([ns["p"], ns["s"]], juntos=True)
+            posts = D._posts(c)
+        else:
+            posts, out = _rodar(ns[k] for k in ordem)
+        r.check(len(posts) == 1 and out[ns["p"].msg_id] == out[ns["s"].msg_id],
+                f"10.{nome}.mesmos_dois_um_post", f"{len(posts)} {out}")
 
 
 if __name__ == "__main__":

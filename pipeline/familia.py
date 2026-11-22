@@ -1093,10 +1093,16 @@ def encontro_por_codigo(ofertas, fatos_texto, texto: str, chat, msg_id,
                     continue              # mesma fonte: liberação nova
                 ele_declara = _codigos(chaves, "cup")
                 ele_escreve = _codigos(chaves, "cupt")
-                if not (ele_declara <= (declara | escreve)
-                        and declara <= (ele_declara | ele_escreve)):
-                    continue              # código que um lado tem e o outro
-                                          # não menciona: outro cupom
+                if (declara | escreve) != (ele_declara | ele_escreve):
+                    # Os códigos MENCIONADOS (declarados ou escritos) têm de
+                    # ser os mesmos dos dois lados: código que um lado tem e
+                    # o outro não menciona é outro cupom. Antes só os
+                    # declarados eram cobrados, e a mensagem que escreve DOIS
+                    # códigos ("…: TORCIDA50 ⏎ …: OUTRO20", sem crase)
+                    # entrava no post que declara só um — o segundo cupom
+                    # sumia do canal. A igualdade (e não a inclusão) deixa o
+                    # resultado independente da ordem de chegada.
+                    continue
                 if meu is None:
                     meu = cupom_lancamento.perfil(texto or "", plat)
                 outro = cupom_lancamento.perfil(est.get("texto") or "", plat)
