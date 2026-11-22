@@ -194,6 +194,10 @@ CINQUENTA_80 = ("🔥 Cupom Amazon APP\n\n🎟 50% OFF acima de R$80\n\n✅ Resg
 CINQUENTA_80_LIMITE_50 = ("Cupom Amazon APP\n\n50% OFF em R$ 80, limite de R$ 50 OFF\n\n"
                           "-Resgate aqui: https://amzn.to/4vYE0Ie")
 EVID_CONSTRUCAO = "Cupom Amazon APP\n\n50% OFF, limite R$ 100 em Construção\n\nhttps://amzn.to/evc"
+# evento (sem a palavra cupom) da mesma página do cupom: o feitio de
+# fumotom/48064 ("Ganhe R$ 40 off em compras acima de R$ 299"), que o encontro
+# por destino junta ao cupom de fadadoscupons/18478 (replay do corpus real)
+EVENTO_50_80 = "Ganhe 50% OFF em compras acima de R$ 80, limite de R$ 50\nhttps://link.amazon/B01Ev50pc"
 MODA_40_249 = "🔥 Novo Cupom R$ 40 OFF em R$ 249 em Moda\n\nhttps://amzn.to/ev249"
 GANHE_100_999 = "Cupons Amazon\n\nGanhe R$ 100 em compras acima de R$ 999\nhttps://link.amazon/B0e0OL17p"
 CEM_SECO = "🚨 Novo Cupom Amazon\n\n🎟 R$100 OFF\n\nhttps://link.amazon/B03NOngBp"
@@ -1086,6 +1090,67 @@ def test_20_pagina_so_pelo_que_o_post_exibe(r):
         n, out2, linhas = _cena((a, b), ordem, preparo=lambda c: prep(c, com_par=True))
         r.check(n == 1 and any("prova=pagina" in l for l in linhas),
                 f"20.publica.controle_dois_que_exibem.{ordem}", f"{n} {out2} {linhas}")
+
+
+
+def _cupom_com_evento(ordem, com_evento=True):
+    """Forma o post do cupom (CINQUENTA_80_LIMITE_50 na PSP_PRIMEIRA) — com o
+    evento da MESMA página (EVENTO_50_80), na `ordem` — e só DEPOIS publica a
+    mensagem nova (CINQUENTA_80, outra fonte, outra página)."""
+    h = _Captura()
+    log_out.addHandler(h)
+    out = {}
+    cupom = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA)
+    evento = _msg(FUMOTOM, EVENTO_50_80, "amazon", PSP_PRIMEIRA)
+    nova = _msg(FADA, CINQUENTA_80, "amazon", PSP_NOVA)
+
+    async def corpo(c):
+        from database import db_ofertas_de_post
+        par = (((cupom, evento) if ordem != "inv" else (evento, cupom)) if com_evento
+               else (cupom,))
+        if ordem == "juntos":
+            await asyncio.gather(*(E.pub(m) for m in par))
+        else:
+            for m in par:
+                await E.pub(m)
+        P = E.principal_de(c, cupom)
+        out["um_post"] = P is not None and all(E.principal_de(c, m) == P for m in par)
+        out["posse"] = sorted({k.split("|", 2)[1] for k in db_ofertas_de_post(P)})
+        await E.pub(nova)
+        out["nova_no_post"] = E.principal_de(c, nova) == P
+        out["posts"] = len(D._posts(c))
+    try:
+        E.cenario(corpo)
+    finally:
+        log_out.removeHandler(h)
+    return out, h.linhas
+
+
+def test_21_ponte_so_escolhe_post_so_de_cupom(r):
+    """A ponte numérica só escolhe post cuja identidade é SÓ cupom sem código.
+    No replay do corpus real, o encontro por destino forma posts de cupom +
+    página de evento (fadadoscupons/18478 + fumotom/48064: R$ 40/R$ 299 na
+    PSP; fadadoscupons/18761 + promotom/115073: R$ 20/R$ 60 no Caça ao
+    Tesouro): a posse tem `cupb` e `url`. Esse post tem também a identidade
+    da página; a mensagem de outra fonte, em outra página, provada só pelos
+    números, não entra nele. Sem o evento, a mesma dupla junta (prova=numeros)
+    — a recusa é da guarda, não dos números."""
+    nova, cupom = (_msg(FADA, CINQUENTA_80, "amazon", PSP_NOVA),
+                   _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA))
+    r.check(not set(identidades(nova)) & set(identidades(cupom)), "21.sem_chave_comum",
+            f"{identidades(nova)} {identidades(cupom)}")
+    for ordem in ORDENS:                  # ordem de FORMAÇÃO do post (cupom × evento)
+        out, linhas = _cupom_com_evento(ordem)
+        r.check(out.get("um_post") and out.get("posse") == ["cupb", "url"],
+                f"21.post_de_cupom_e_pagina.{ordem}", str(out))
+        r.check(out.get("nova_no_post") is False and out.get("posts") == 2
+                and not any("[NUMERO_ENCONTRO" in l for l in linhas),
+                f"21.ponte_nao_escolhe.{ordem}", f"{out} {linhas}")
+        out, linhas = _cupom_com_evento(ordem, com_evento=False)
+        r.check(out.get("posse") == ["cupb"] and out.get("nova_no_post") is True
+                and out.get("posts") == 1
+                and any("[NUMERO_ENCONTRO]" in l and "prova=numeros" in l for l in linhas),
+                f"21.controle_so_cupom_junta.{ordem}", f"{out} {linhas}")
 
 
 if __name__ == "__main__":
