@@ -48,6 +48,7 @@ from database_posts import (
     db_origem_set,
     db_origens_do_post,
     db_overlap_posts,
+    db_textos_que_exibem,
     db_posts_vivos_com_prefixo,
     db_posts_vivos_recentes,
     db_registrar_conflito,

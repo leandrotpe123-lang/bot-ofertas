@@ -31,22 +31,27 @@ from __future__ import annotations
 
 import re
 import time
+from itertools import combinations
+from urllib.parse import parse_qsl, urlencode, urlparse
 from dataclasses import dataclass, field
 from typing import Optional
 
 import config
 from database import (db_absorver_ofertas, db_exibida, db_get_post,
                       db_ofertas_de_post, db_origens_do_post,
-                      db_overlap_posts, db_posts_vivos_com_prefixo)
+                      db_overlap_posts, db_posts_vivos_com_prefixo,
+                      db_textos_que_exibem)
 from logger import log_out
 from plataformas import registry
-from pipeline import cupom_lancamento
+from pipeline import cupom_lancamento, identidade_numerica
+from pipeline.assunto_oferta import leitura_completa
 from pipeline.normalizacao_identidade import eh_pagina_raiz
 from pipeline.resolucao_identidade import (chave_cupom_geral,
                                            eh_chave_assinatura,
                                            eh_chave_destino, eh_chave_forte,
                                            eh_chave_produto,
-                                           prefixo_cupom_sem_codigo)
+                                           prefixo_cupom_sem_codigo,
+                                           valores_completos)
 from pipeline.vida_oferta import VIDA_OFERTA_S
 from utils.textos import _RE_EMJ_NORM, _RUIDO_NORM, _rm_acentos
 from utils.urls import _netloc
@@ -54,7 +59,7 @@ from utils.urls import _netloc
 __all__ = ["post_da_familia", "eh_chave_container", "mesmo_titulo",
            "so_container", "adocao_obsoleta", "mutexes_de_adocao",
            "chave_link", "eh_chave_link", "link_exibido",
-           "encontro_por_destino",
+           "encontro_por_destino", "encontro_numerico", "numeros_em_conflito",
            "unir", "absorver", "compartilhadas", "tem_destino", "fortes", "estrutura", "relacao_composicao",
            "plano_fusao", "Plano", "lancamento_cupom"]
 
@@ -371,6 +376,355 @@ def _adotar_por_container(container: str, ofertas: list, titulo: str) -> list:
     return aceitos
 
 
+# ─────────────────────────────────────────────────────────────────
+# [Valor completo] VALOR DIFERENTE SEPARA — mesmo com o nome em comum
+#
+# A identidade dá ao cupom sem código o seu valor COMPLETO como chave
+# (resolucao_identidade.eh_valor_completo): "R$ 20 em R$ 60" junta as
+# fontes que escrevem o mesmo cupom com chamadas diferentes. O avesso é
+# a outra metade da regra: dois cupons que declaram valores completos e
+# não têm NENHUM em comum são cupons diferentes, mesmo que o nome bata —
+# "Cupom Amazon Selecionados R$ 20 OFF em R$ 100" × "… R$ 50 OFF em
+# R$ 300" casavam pela âncora `selecionados` e o segundo sumia do canal
+# (a Amazon não tem a Frente M para separar pelo benefício).
+#
+# Só recusa com prova dos DOIS lados: post sem valor completo (só nome,
+# só "50%") nunca é recusado — "Novo Cupom Shopee VIP" e "Novo Cupom 50%
+# OFF Shopee VIP" continuam juntos. Lista ⊃ item ("R$100/999 e R$50/450"
+# × "R$100/999") tem valor em comum: junta. O vínculo de origem (edição
+# da mesma mensagem, `dest_fix`) não passa por aqui.
+#
+# E o valor sozinho não junta categorias diferentes: quando a ÚNICA chave
+# em comum é o valor, os nomes não podem brigar (a régua de nome da
+# Frente M, cupom_lancamento.compativeis — ignora a chamada, compara o
+# radical). "R$ 30 OFF em R$ 150 em Moda" × "… em Casa": dois cupons.
+# Nome de um lado só não briga: "CUPONS RENOVADOS! SHOPEE OFICIAL" ×
+# "Cupons Renovados! Shopee", os dois R$ 100/999, junta.
+# ─────────────────────────────────────────────────────────────────
+def _filtrar_valor(candidatos: list, ofertas, titulo: str = "") -> list:
+    if not candidatos:
+        return candidatos
+    meus = valores_completos(ofertas)
+    # [Identidade numérica] Os números do TEXTO só julgam cupom sem código
+    # dos dois lados (todas as âncoras `cupb`): com código, produto ou
+    # destino, a identidade é deles. O veto do valor completo (abaixo) segue
+    # como sempre.
+    plat_num = cupom_lancamento.candidato(ofertas)
+    meus_bs = (identidade_numerica.beneficios(titulo or "", plat_num)
+               if plat_num else ())
+    if not meus and not meus_bs:
+        return candidatos                 # caminho comum: zero consulta
+    plat = plat_num or next(iter(meus)).split("|", 1)[0]
+    ofs = set(ofertas)
+    meu_perfil = None
+    aceitos = []
+    for mid, n in candidatos:
+        chaves = set(db_ofertas_de_post(mid))
+        if meus_bs and cupom_lancamento.candidato(
+                {k for k in chaves if not eh_chave_link(k)}) == plat_num:
+            dele_bs = identidade_numerica.beneficios(
+                (db_get_post(mid) or {}).get("texto") or "", plat_num)
+        else:
+            dele_bs = ()                  # post com código/produto: não julga
+        if dele_bs and identidade_numerica.relacao(meus_bs, dele_bs) == identidade_numerica.CONFLITO:
+            # [Identidade numérica] valor declarado diferente veta — o
+            # próprio valor é campo: "Cupom Amazon Selecionados R$ 20 OFF" ×
+            # "… R$ 50 OFF em R$ 300" casavam pelo nome; e condição declarada
+            # diferente dos dois lados ("50% limite R$ 20" × "limite R$ 10").
+            log_out.info(
+                f"🧬 [VALOR_DIFERENTE] post:{mid} recusado — benefícios "
+                f"{identidade_numerica.resumo(dele_bs)} × candidato {identidade_numerica.resumo(meus_bs)}: cupons "
+                f"diferentes, mesmo com outra chave em comum")
+            continue
+        dele = valores_completos(chaves)
+        if meus and dele and not (dele & meus):
+            vals = (f"{sorted(k.split('|', 2)[2] for k in dele)} × candidato "
+                    f"{sorted(k.split('|', 2)[2] for k in meus)}")
+            texto_post = (db_get_post(mid) or {}).get("texto") or ""
+            # [Identidade numérica] As chaves de valor nascem da JANELA do
+            # cabeçalho (300 letras). Com as duas janelas completas, valores
+            # disjuntos são conflito, como sempre. Com uma lista longa, o
+            # cupom pode estar depois da janela (Promotom 114898, 19/11: o
+            # R$ 100/999 fora dela): aí só o TEXTO INTEIRO confirma o
+            # conflito — sem confirmação, não veta.
+            if not (leitura_completa(titulo or "") and leitura_completa(texto_post)) \
+                    and identidade_numerica.relacao(
+                        identidade_numerica.beneficios(titulo or "", plat),
+                        identidade_numerica.beneficios(texto_post, plat)
+                    ) != identidade_numerica.CONFLITO:
+                log_out.info(
+                    f"🧬 [VALOR_NAO_CONFIRMADO] post:{mid} — valor completo "
+                    f"{vals}: leitura do cabeçalho incompleta e o texto "
+                    f"inteiro não confirma o conflito — não veta")
+            else:
+                log_out.info(
+                    f"🧬 [VALOR_DIFERENTE] post:{mid} recusado — valor completo "
+                    f"{vals}: cupons diferentes, mesmo com outra chave em comum")
+                continue
+        if (ofs & chaves) <= meus:
+            # só o valor em comum: os nomes não podem brigar
+            if meu_perfil is None:
+                meu_perfil = cupom_lancamento.perfil(titulo or "", plat)
+            o_dele = cupom_lancamento.perfil(
+                (db_get_post(mid) or {}).get("texto") or "", plat)
+            if meu_perfil.nome and o_dele.nome and meu_perfil.nome != o_dele.nome:
+                log_out.info(
+                    f"🧬 [VALOR_NOME_DIFERENTE] post:{mid} recusado — mesmo "
+                    f"valor, nomes diferentes ({meu_perfil.nome} × "
+                    f"{o_dele.nome}): o valor sozinho não junta categorias")
+                continue
+        aceitos.append((mid, n))
+    return aceitos
+
+
+def numeros_em_conflito(texto_a: str, texto_b: str, plat: str) -> bool:
+    """[Identidade numérica] Os dois textos declaram benefícios que se
+    contradizem (valor, condição ou categoria declarados diferentes dos
+    dois lados)? A régua é pipeline.identidade_numerica; aqui só o atalho."""
+    return identidade_numerica.relacao(
+        identidade_numerica.beneficios(texto_a or "", plat),
+        identidade_numerica.beneficios(texto_b or "", plat)) == identidade_numerica.CONFLITO
+
+
+# ─────────────────────────────────────────────────────────────────
+# [Identidade numérica] ENCONTRO NUMÉRICO — o mesmo cupom sem código em
+# níveis diferentes de detalhe, sem chave em comum
+#
+# A chave do cupom sem código é o nome declarado ou a assinatura do
+# benefício. Quando uma fonte escreve menos que a outra, as chaves não se
+# encontram: "Cupom R$ 20 OFF Amazon" (`v:20`) × "R$ 20 OFF em compras
+# acima de R$ 60" (`v:20-60`); "30% OFF" × "30% OFF, limite R$ 50". Regra
+# do dono (22/11): o benefício decide a identidade; campo de um lado só não
+# separa; campo declarado diferente separa; ambíguo não é igual nem
+# ausência; e o número igual SOZINHO não junta — a mesma hora tem "Shopee
+# Tech R$100 OFF em R$999" e "Shopee Figurinhas, até R$ 100 OFF".
+#
+# Mensagem NOVA sem família, só cupom sem código, sem destino e sem
+# container; post vivo só cupom sem código da MESMA plataforma, sem âncora
+# forte, não apagado, de OUTRA fonte (mensagem nova da mesma fonte é
+# liberação nova) e:
+#   · benefícios COMPATÍVEIS (identidade_numerica.relacao) — nenhum campo
+#     declarado em conflito, nenhuma dúvida de leitura ou de pareamento;
+#   · nomes que não brigam (nome dos dois lados e diferente → não);
+#   · páginas que não se contradizem: os dois lados com página de campanha
+#     ESPECÍFICA (com evidência — ver abaixo) e as duas DIFERENTES → não
+#     junta, nem com a condição numérica igual ([NUMERO_PAGINA_DIFERENTE]);
+#   · e UMA prova além do número:
+#       numeros  uma condição declarada dos dois lados e igual (piso, teto,
+#                compra máxima ou a mesma categoria);
+#       pagina   a MESMA página de campanha ESPECÍFICA exibida (fato
+#                `link|`) que NENHUM outro post vivo exibe.
+# Mais de um post → nenhum (na dúvida, não funde). O tempo só descobre: os
+# candidatos são os posts vivos (vida da oferta), nunca prova nem prazo.
+#
+# PÁGINA (classe_da_pagina), sempre a CANÔNICA — o destino resolvido do
+# link, sem `www.`, sem barra final e sem parâmetro de rastreio/afiliado:
+# dois links curtos que levam à mesma página nunca são "páginas
+# diferentes". Quatro classes, pelo que o próprio canal já viu a página
+# servir (posts vivos ou encerrados, enquanto o banco os retém; os
+# _HISTORICO_DA_PAGINA mais recentes) — nenhuma lista fixa de URLs. "Servir"
+# é EXIBIR: só post_exibida liga a página ao texto no ar; a posse
+# (oferta_index) guarda âncoras antigas e nunca prova que o texto atual
+# foi publicado naquela página:
+#   raiz         a página inicial do domínio (eh_pagina_raiz): vitrine de
+#                tudo;
+#   vitrine      EVIDÊNCIA de que serve cupons diferentes: dois posts dela
+#                em CONFLITO. Medido nas 5 fontes (01/10–21/11):
+#                `amazon.com.br/b?node=214025934011` serviu R$ 150/1499,
+#                25%/40, R$ 70/349, 35%/50 e 20%/80/50;
+#                `/events/ofertasmensais`, três cupons de primeira compra;
+#                `/deals`, quase todos;
+#   especifica   PROVA AFIRMATIVA de que é a página de UM cupom — tudo
+#                junto:
+#                · ocasiões PASSADAS válidas (posts encerrados, não
+#                  fundidos, não apagados pelo dono) de ao menos
+#                  _EVIDENCIA_DA_PAGINA FONTES diferentes (o líder de cada
+#                  post; líder vazio, do legado, não conta): observações
+#                  independentes;
+#                · cada uma, UM cupom completo, e todas o MESMO cupom pela
+#                  régua estrita (identidade_numerica.mesmo_cupom_completo:
+#                  mesmo núcleo, mesmo escopo, cada condição no mesmo estado
+#                  com o mesmo valor, nada ambíguo);
+#                · nomes de campanha que não brigam;
+#                · e nenhum post da página, vivo ou não, em conflito.
+#                Ex.: a Caça ao Tesouro (`/b?node=223186559011`), R$ 20/60
+#                em 13, 14, 15 e 21/11, por três fontes.
+#                NÃO é evidência: benefícios só compatíveis ("40% OFF,
+#                limite R$ 300" × "40% OFF"), leituras iguais sem condição
+#                declarada ("50% OFF" × "50% OFF"), a mesma fonte repetida,
+#                e listas — duas cópias da mesma lista não fazem do 1º link
+#                a página de todos os cupons dela. Posts VIVOS nunca contam
+#                como evidência: o post que a ponte vai julgar não pode
+#                provar a página que o prova;
+#   desconhecida o resto: página nova, histórico insuficiente, ambíguo ou
+#                inválido. Não ter visto conflito NÃO prova nada.
+# Raiz, vitrine e desconhecida nunca provam e nunca contradizem: só a
+# página ESPECÍFICA prova (pagina) e só duas específicas diferentes
+# separam ([NUMERO_PAGINA_DIFERENTE]).
+# Só a mensagem (ou o post) de UM cupom tem página de campanha: numa lista,
+# o 1º link é a página de um dos cupons, não da lista ("Cupons Amazon" do
+# Promotom 114898 abre em /blackfriday/2 e traz 20 PSPs).
+#
+# Mercado Livre e Shopee têm a Frente M (cupom_lancamento), a autoridade do
+# tempo entre lançamento e liberação (rajada, zona cinzenta): ali esta regra
+# não entra — juntar pelo número depois de uma NOVA seria desfazer a
+# liberação que a Frente M separou. Em SOMBRA (config.CUPOM_MODO), só
+# registra; em ATIVO, a serialização é a do mutex `<plat>|cupb|*`
+# (mutexes_de_adocao: todo candidato só-`cupb` em ATIVO).
+# ─────────────────────────────────────────────────────────────────
+PROVA_NUMEROS = "numeros"
+PROVA_PAGINA = "pagina"
+ESPECIFICA, VITRINE, RAIZ, DESCONHECIDA = (
+    "especifica", "vitrine", "raiz", "desconhecida")
+_HISTORICO_DA_PAGINA = 12           # posts mais recentes lidos por página
+_EVIDENCIA_DA_PAGINA = 2            # FONTES distintas (ocasiões independentes)
+# Parâmetros que não mudam a página: rastreio, afiliado, idioma.
+_PARAMS_FORA_DA_PAGINA = frozenset({
+    "tag", "ref", "ref_", "ascsubtag", "linkcode", "linkid", "smid", "psc",
+    "th", "_encoding", "language", "forceinapp", "fbclid", "gclid",
+})
+
+
+def pagina_canonica(fato_ou_url: str) -> str:
+    """A página que um fato `<plat>|link|<url>` (ou uma URL) exibe, na forma
+    de COMPARAÇÃO: host sem `www.`, caminho sem barra final, só os
+    parâmetros que mudam a página (ex.: `node`), em ordem."""
+    url = (fato_ou_url.split("|", 2)[2] if eh_chave_link(fato_ou_url)
+           else (fato_ou_url or ""))
+    try:
+        p = urlparse(url)
+        host = (p.hostname or "").lower()
+        host = host[4:] if host.startswith("www.") else host
+        q = sorted((k, v) for k, v in parse_qsl(p.query)
+                   if k.lower() not in _PARAMS_FORA_DA_PAGINA
+                   and not k.lower().startswith(("utm_", "matt_")))
+        return host + p.path.rstrip("/") + (f"?{urlencode(q)}" if q else "")
+    except Exception:
+        return url.strip().lower()
+
+
+def classe_da_pagina(fato: str, plat: str) -> str:
+    """raiz | vitrine | especifica | desconhecida — ver o bloco acima. UMA
+    leitura do banco (db_textos_que_exibem: até _HISTORICO_DA_PAGINA
+    posts válidos, só leitura); as leituras de benefício são memoizadas.
+    Na dúvida, DESCONHECIDA."""
+    url = fato.split("|", 2)[2] if eh_chave_link(fato) else fato
+    if eh_pagina_raiz(url):
+        return RAIZ
+    leituras, passadas = [], []
+    for _mid, texto, encerrado, lider in db_textos_que_exibem(fato, _HISTORICO_DA_PAGINA):
+        bs = identidade_numerica.beneficios(texto, plat)
+        if not bs:
+            continue
+        leituras.append(bs)
+        if encerrado:
+            passadas.append((bs, lider, texto))
+    if any(identidade_numerica.relacao(x, y) == identidade_numerica.CONFLITO
+           for x, y in combinations(leituras, 2)):
+        return VITRINE
+    if len({lider for _bs, lider, _t in passadas if lider}) < _EVIDENCIA_DA_PAGINA:
+        return DESCONHECIDA               # sem ocasiões passadas de fontes
+                                          # diferentes (líder vazio: legado)
+    if not all(identidade_numerica.mesmo_cupom_completo(x, y)
+               for (x, _l1, _t1), (y, _l2, _t2) in combinations(passadas, 2)):
+        return DESCONHECIDA               # compatível não é o mesmo cupom
+    nomes = {cupom_lancamento.perfil(t, plat).nome for _bs, _l, t in passadas} - {""}
+    if len(nomes) > 1:
+        return DESCONHECIDA               # nomes de campanha que brigam
+    return ESPECIFICA
+
+
+def encontro_numerico(ofertas, texto: str, chat, msg_id, link: str = "",
+                      destinos: tuple = (), container: str = ""):
+    """(post, prova) — o único post vivo do mesmo cupom sem código provado
+    pelos números ou pela página única, sem páginas específicas que se
+    contradigam — ou None. Só para mensagem NOVA sem família (quem chama
+    garante). Nunca levanta: erro = post novo."""
+    if destinos or container:
+        return None
+    plat = cupom_lancamento.candidato(ofertas)
+    if not plat or plat in config.CUPOM_RAJADA_S:
+        return None
+    try:
+        ids = db_posts_vivos_com_prefixo(prefixo_cupom_sem_codigo(plat))
+        if not ids:
+            return None
+        meus = identidade_numerica.beneficios(texto or "", plat)
+        if not meus:
+            return None
+        chat = str(chat)
+        classes = {}
+
+        def classe(fato):
+            if fato not in classes:
+                classes[fato] = classe_da_pagina(fato, plat)
+            return classes[fato]
+
+        # a página da MENSAGEM só é página de campanha com UM cupom
+        minha = next(iter(_paginas_exibidas({link} if link else (), plat)), "")
+        minha_esp = None                  # calculada no 1º candidato
+        meu_nome = None
+        aceitos = []
+        for mid in ids:
+            est = db_get_post(mid) or {}
+            if not est or est.get("delete_status") or est.get("fused_into"):
+                continue
+            exibe = db_exibida(mid)
+            chaves = {k for k in db_ofertas_de_post(mid) if not eh_chave_link(k)}
+            if cupom_lancamento.candidato(chaves) != plat or fortes(chaves | exibe):
+                continue                  # código, produto, destino: outra
+                                          # identidade
+            if chat in {str(o) for o, _m in db_origens_do_post(mid)}:
+                continue                  # mesma fonte: liberação nova
+            deles = identidade_numerica.beneficios(est.get("texto") or "", plat)
+            if identidade_numerica.relacao(meus, deles) != identidade_numerica.COMPATIVEL:
+                continue
+            if meu_nome is None:
+                meu_nome = cupom_lancamento.perfil(texto or "", plat).nome
+            nome = cupom_lancamento.perfil(est.get("texto") or "", plat).nome
+            if meu_nome and nome and meu_nome != nome:
+                continue                  # nomes que brigam
+            if minha_esp is None:
+                minha_esp = (pagina_canonica(minha) if minha and len(meus) == 1
+                             and classe(minha) == ESPECIFICA else "")
+            paginas_dele = _paginas_exibidas(exibe, plat)
+            esp_dele = ({pagina_canonica(p) for p in paginas_dele
+                         if classe(p) == ESPECIFICA} if len(deles) == 1 else set())
+            if minha_esp and esp_dele and minha_esp not in esp_dele:
+                log_out.info(
+                    f"🧬 [NUMERO_PAGINA_DIFERENTE] msg=({chat},{msg_id}) "
+                    f"post:{mid} — páginas de campanha diferentes ({minha_esp}"
+                    f" × {sorted(esp_dele)}): não junta pelo número")
+                continue
+            if identidade_numerica.provado_pelos_numeros(meus, deles):
+                aceitos.append((mid, PROVA_NUMEROS))
+            elif (minha_esp and len(deles) == 1
+                  and minha_esp in {pagina_canonica(p) for p in paginas_dele}
+                  and len(db_overlap_posts([minha])) == 1):
+                aceitos.append((mid, PROVA_PAGINA))
+    except Exception as e:
+        log_out.error(f"❌ [NUMERO_ENCONTRO] {type(e).__name__}")
+        return None
+    if not aceitos:
+        return None
+    sufixo = "" if config.CUPOM_MODO == "ATIVO" else "_SOMBRA"
+    if len(aceitos) > 1:
+        log_out.info(
+            f"🧬 [NUMERO_ENCONTRO_AMBIGUO{sufixo}] msg=({chat},{msg_id}) "
+            f"posts={[m for m, _p in aceitos]} beneficios="
+            f"{identidade_numerica.resumo(meus)} — nenhum é escolhido")
+        return None
+    mid, prova = aceitos[0]
+    log_out.info(
+        f"🧬 [NUMERO_ENCONTRO{sufixo}] msg=({chat},{msg_id}) post:{mid} "
+        f"prova={prova} chaves={sorted(ofertas)} beneficios="
+        f"{identidade_numerica.resumo(meus)} — mesmo cupom, outro nível de "
+        f"detalhe, outra fonte")
+    if sufixo:
+        return None
+    return mid, prova
+
+
 def _filtrar_container(candidatos: list, ofertas: list, titulo: str) -> list:
     if not any(eh_chave_container(k) for k in ofertas):
         return candidatos                 # caminho comum: zero consulta
@@ -640,6 +994,9 @@ def post_da_familia(ofertas: list, dest_fix=None, destinos: tuple = (),
             candidatos = [(mid, n) for mid, n in candidatos
                           if mid not in recusados]
     if candidatos and not dest_fix:
+        # [Valor completo] valor completo diferente nunca é a mesma família.
+        candidatos = _filtrar_valor(candidatos, ofertas, titulo)
+    if candidatos and not dest_fix:
         # [Container] antes de QUALQUER escolha: o candidato recusado aqui
         # nunca chega a DUP/SYNC/evolução/upgrade de mídia daquele post.
         candidatos = _filtrar_container(candidatos, ofertas, titulo)
@@ -729,6 +1086,17 @@ def lancamento_cupom(ofertas: list, texto: str, chat, msg_id,
         d = cupom_lancamento.classificar(
             c, chat, agora, vivos, familia_hoje, float(rajada), superior)
         if d.acao == cupom_lancamento.MANTER:
+            return familia_hoje, False
+        if (d.acao == cupom_lancamento.JUNTA and d.post != familia_hoje
+                and numeros_em_conflito(texto, (db_get_post(d.post) or {})
+                                        .get("texto") or "", plat)):
+            # [Identidade numérica] o mesmo lançamento pelo tempo e pela
+            # régua da Frente M, mas a categoria (ou outro campo declarado
+            # dos dois lados) diverge: "20% OFF em Moda" × "20% OFF em
+            # Casa". Na dúvida, não funde — a família é a de hoje.
+            log_out.info(
+                f"🧬 [VALOR_DIFERENTE] msg=({chat},{msg_id}) post:{d.post} "
+                f"— lançamento recusado: benefícios em conflito")
             return familia_hoje, False
         # O registro fica DENTRO da guarda: em SOMBRA, nem uma falha ao
         # escrever a linha pode mudar a publicação.
@@ -948,6 +1316,9 @@ def encontro_por_destino(ofertas, ancora: str, texto: str, chat, msg_id,
                 # também separa, a régua do E4). Só quando um lado não
                 # declara benefício nenhum o título decide sozinho.
                 um_sem_beneficio = not (c.tem_beneficio and p.tem_beneficio)
+                if numeros_em_conflito(texto or "", est.get("texto") or "", plat):
+                    continue              # [Identidade numérica] campo
+                                          # declarado diferente dos dois lados
                 if regua == "igual" or (prova == PROVA_TITULO
                                         and regua == "compativel"
                                         and um_sem_beneficio):

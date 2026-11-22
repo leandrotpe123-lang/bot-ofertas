@@ -41,6 +41,7 @@ e regressão — nunca dentro de uma extração.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import List, Tuple
 
@@ -100,6 +101,26 @@ def eh_chave_assinatura(chave: str) -> bool:
     partes = (chave or "").split("|", 2)
     return (len(partes) == 3 and partes[1] == _SEGMENTO_CUPOM_SEM_CODIGO
             and ":" in partes[2])
+
+
+# [Valor completo] O benefício lido POR INTEIRO, com as duas pontas:
+#   `v:<desconto>-<mínimo>` .. "R$ 20 em R$ 60", "R$ 30 OFF em R$ 299"
+#   `p:<pct>-<limite>` ....... "50% OFF, limite de R$ 20"
+# Fora: valor de uma ponta só (`v:40`, `p:50` — "50%" serve a campanhas
+# diferentes ao mesmo tempo) e a leitura com dúvida (sufixo `?`, E4).
+_RE_VALOR_COMPLETO = re.compile(r"^[vp]:\d+(?:\.\d+)?-\d+(?:\.\d+)?$")
+
+
+def eh_valor_completo(assinatura: str) -> bool:
+    """A assinatura (`v:…`/`p:…`, sem a plataforma) é valor completo?"""
+    return bool(_RE_VALOR_COMPLETO.match(assinatura or ""))
+
+
+def valores_completos(chaves) -> frozenset:
+    """Os valores completos (`<plat>|cupb|<assinatura>`) entre as chaves."""
+    return frozenset(
+        k for k in chaves or ()
+        if eh_chave_assinatura(k) and eh_valor_completo(k.split("|", 2)[2]))
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -323,14 +344,26 @@ def resolver(ev: Evidencias) -> List[Entidade]:
             # construção, pois o efeito de cupom só roda sobre os
             # códigos, aqui vazios.
             #
-            # [Cupom sem código] Níveis EXCLUSIVOS por mensagem:
-            #   tema (nome declarado ou legado) → UMA chave;
+            # [Cupom sem código] Níveis por mensagem:
+            #   tema (nome declarado ou legado) → a chave do nome, mais
+            #     uma por valor COMPLETO declarado (abaixo);
             #   sem tema e com assinatura de benefício → UMA chave por
             #     cupom declarado (como um código por chave);
             #   nada disso → "geral".
-            # A mensagem nomeada nunca recebe assinatura: nome e
-            # assinatura não compartilham chave. Toda chave aqui segue
-            # `cupb` — ÂNCORA FRACA, mesma semântica de sempre.
+            # Toda chave aqui segue `cupb` — ÂNCORA FRACA, mesma semântica
+            # de sempre.
+            #
+            # [Valor completo] A mensagem NOMEADA também leva o seu valor
+            # COMPLETO (eh_valor_completo) como chave. O nome é o texto da
+            # fonte e cada fonte escreve o seu; o valor completo é o mesmo
+            # em todas. Caso real (16/11 11:59): "CUPONS RENOVADOS! SHOPEE
+            # OFICIAL" (Fada 18649, `oficial`) e "Cupons Renovados! Shopee"
+            # (Samuel 128093, `v:100-999`), os dois com R$ 100 OFF em
+            # R$ 999, saíram em dois posts. O valor de uma ponta só ("50%",
+            # "R$ 40") NÃO vira chave ao lado do nome: "50%" serve a
+            # campanhas diferentes na mesma hora. O outro lado da regra — o
+            # valor completo DIFERENTE separa, mesmo com o mesmo nome — mora
+            # na família (familia._filtrar_valor).
             if ev.tema_campanha == TEMA_GERAL and ev.assinaturas_beneficio:
                 for a in ev.assinaturas_beneficio:
                     _add("cupom-beneficio",
@@ -338,6 +371,10 @@ def resolver(ev: Evidencias) -> List[Entidade]:
             else:
                 _add("cupom-beneficio",
                      f"{prefixo_cupom_sem_codigo(plat)}{ev.tema_campanha}")
+                for a in ev.assinaturas_beneficio:
+                    if eh_valor_completo(a):
+                        _add("cupom-beneficio",
+                             f"{prefixo_cupom_sem_codigo(plat)}{a}")
         return saida
 
     # C3 — quando o CUPOM é o assunto, o produto no link é VEÍCULO e não
