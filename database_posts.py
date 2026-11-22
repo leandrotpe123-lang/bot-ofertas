@@ -144,27 +144,33 @@ def db_posts_vivos_com_prefixo(prefixo: str) -> list[int]:
         return []
 
 
-def db_posts_com_identidade(identity: str, limite: int = 12) -> list[int]:
-    """Os posts — VIVOS OU ENCERRADOS, enquanto o banco os retém — que
-    possuem ou exibem `identity`, do mais recente ao mais antigo (pela
-    janela), no máximo `limite`. Leitura pura. Uso: a identidade numérica
-    (familia) pergunta se uma página de campanha já serviu cupons
-    diferentes — a vitrine se reconhece pelo histórico, não pela URL."""
+def db_textos_com_identidade(identity: str, limite: int = 12) -> list[tuple]:
+    """[(msg_id_dest, texto, encerrado)] dos posts — VIVOS OU ENCERRADOS,
+    enquanto o banco os retém — que possuem ou exibem `identity`, do mais
+    recente ao mais antigo (pela janela), no máximo `limite`. `encerrado`:
+    o ciclo do post acabou (janela fechada) e ele não foi fundido — uma
+    ocasião PASSADA e independente. UMA consulta (índices idx_oi e
+    idx_px_identity + a chave de post_estado), só leitura. Uso: a
+    identidade numérica (familia.classe_da_pagina) lê o que uma página já
+    serviu — a vitrine e a página específica se reconhecem pelo histórico,
+    não pela URL."""
     if not identity or limite <= 0:
         return []
     try:
         with _db() as db:
             rows = db.execute(
-                "SELECT x.msg_id_dest, MAX(pe.janela_fim) AS jf"
-                "  FROM (SELECT msg_id_dest FROM oferta_index WHERE identity = ?"
-                "        UNION"
-                "        SELECT msg_id_dest FROM post_exibida WHERE identity = ?) x"
-                "  JOIN post_estado pe ON pe.msg_id_dest = x.msg_id_dest"
-                " GROUP BY x.msg_id_dest ORDER BY jf DESC LIMIT ?",
-                (identity, identity, int(limite))).fetchall()
-        return [r[0] for r in rows]
+                "SELECT pe.msg_id_dest, pe.texto,"
+                "       (pe.janela_fim <= ? AND pe.fused_into IS NULL)"
+                "  FROM post_estado pe"
+                " WHERE pe.msg_id_dest IN ("
+                "   SELECT msg_id_dest FROM oferta_index WHERE identity = ?"
+                "   UNION"
+                "   SELECT msg_id_dest FROM post_exibida WHERE identity = ?)"
+                " ORDER BY pe.janela_fim DESC, pe.msg_id_dest DESC LIMIT ?",
+                (time.time(), identity, identity, int(limite))).fetchall()
+        return [(r[0], r[1] or "", bool(r[2])) for r in rows]
     except Exception as e:
-        log_db.error(f"❌ db_posts_com_identidade: {e}")
+        log_db.error(f"❌ db_textos_com_identidade: {e}")
         return []
 
 

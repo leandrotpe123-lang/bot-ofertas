@@ -33,10 +33,12 @@ trocado — marcado "variante" no nome.
       (veto do valor completo só com confirmação do texto inteiro); o que
       a lista não tem segue vetado
   16  páginas canônicas na ponte: mesma página junta (prova=numeros), dois
-      links curtos da mesma página não divergem, páginas específicas
-      diferentes não juntam, vitrine e raiz nunca provam sozinhas
+      links curtos da mesma página não divergem, páginas específicas (com
+      evidência) diferentes não juntam, vitrine e raiz nunca provam sozinhas
   17  ponte por números, ponta a ponta, em textos reais (Promotom 114898 ×
       Fada 18720)
+  18  página DESCONHECIDA (sem evidência): nunca prova, nunca diverge; as
+      quatro classes (raiz, vitrine, específica com evidência, desconhecida)
 
 Cada cenário de publicação roda nas duas ordens e com as mensagens
 simultâneas.
@@ -75,6 +77,7 @@ AMZ_DEALS = "https://www.amazon.com.br/deals"                           # vitrin
 PSP_PRIMEIRA = "https://www.amazon.com.br/promotion/psp/A1PRIMEIRACOMPRA"
 PSP_PRIMEIRA_REF = PSP_PRIMEIRA + "?ref_=apps_sf_mob&linkCode=ll2"      # outro link curto
 PSP_OUTRA = "https://www.amazon.com.br/promotion/psp/A2OUTRACAMPANHA"
+PSP_NOVA = "https://www.amazon.com.br/promotion/psp/A3PAGINANOVA00"
 SHP_TECH = "https://shopee.com.br/m/espaco-tecnologia"
 SHP_FIG = "https://shopee.com.br/m/shopee-figurinhas"
 SHP_TV = "https://shopee.com.br/Smart-Tv-43-Philco-i.811034337.58207219245"
@@ -191,6 +194,12 @@ REFORMA_CONSTRUCAO_LIMITE = ("🔥 Cupons Amazon\n\n🔹 50% OFF, limite R$ 100 
                              "\nhttps://amzn.to/4egpNQn")
 CINQUENTA_SECO = "🔥 Cupom Amazon APP\n\n🎟 50% OFF\n\n✅ Resgate aqui:\nhttps://amzn.to/4sdA6sw"
 # a vitrine /deals de verdade: cupons DIFERENTES que ela já serviu (07/10 e 08/11)
+def _evidencia(url, texto=None, fontes=(FUMOTOM, SAMUEL)):
+    """Duas ocasiões PASSADAS do mesmo cupom em `url` (evidência positiva
+    de página específica). Por padrão, o 50% acima de R$ 80, limite R$ 50."""
+    return tuple(_msg(f, texto or CINQUENTA_80_LIMITE_50, "amazon", url) for f in fontes)
+
+
 DEALS_20_60 = "Cupom Amazon APP\n\nR$ 20 OFF em R$ 60\n\n-Resgate aqui: https://amzn.to/d1"
 DEALS_150_1499 = "Cupom Amazon APP\n\nR$ 150 OFF em R$ 1499\n\n-Resgate aqui: https://amzn.to/d2"
 # Lista NOMEADA com as linhas reais do Promotom 114898: R$ 40/199 DENTRO da
@@ -238,14 +247,14 @@ def _cena(msgs, ordem="dir", modo=None, antes=(), encerrados=()):
 
     async def corpo(c):
         velhos = set()
-        for n in encerrados:
+        from database_conexao import _db
+        for n in encerrados:                # cada um, uma ocasião PASSADA
             await E.pub(n)
-            velhos.add(E.principal_de(c, n))
-        if velhos:
-            from database_conexao import _db
-            with _db() as db:               # o ciclo deles acabou
-                db.executemany("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?",
-                               [(1.0, m) for m in velhos])
+            mid = E.principal_de(c, n)      # (fora do _db: o mutex não é reentrante)
+            velhos.add(mid)
+            with _db() as db:               # o ciclo dele acabou
+                db.execute("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?",
+                           (1.0, mid))
         out["_velhos"] = len(velhos)
         for n in antes:
             await E.pub(n)
@@ -266,6 +275,26 @@ def _cena(msgs, ordem="dir", modo=None, antes=(), encerrados=()):
     finally:
         log_out.removeHandler(h)
     return out.pop("_posts"), out, h.linhas
+
+
+def _classe(url, encerrados=(), vivos=()):
+    """A classe da página `url` depois de publicar `encerrados` (ocasiões
+    passadas, um a um) e `vivos`."""
+    out = {}
+
+    async def corpo(c):
+        from database_conexao import _db
+        for n in encerrados:
+            await E.pub(n)
+            mid = E.principal_de(c, n)      # (fora do _db: o mutex não é reentrante)
+            with _db() as db:
+                db.execute("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?",
+                           (1.0, mid))
+        for n in vivos:
+            await E.pub(n)
+        out["c"] = familia.classe_da_pagina(familia.chave_link("amazon", url), "amazon")
+    E.cenario(corpo)
+    return out["c"]
 
 
 def _b(texto, plat="amazon"):
@@ -433,7 +462,7 @@ def test_07_dado_incompleto_nao_prova_igualdade(r):
         # sem ser a mesma), mesmo na mesma página específica única
         a = _msg(FADA, CONSTRUCAO_114898, "amazon", PSP_PRIMEIRA)
         b = _msg(SAMUEL, REFORMA_CONSTRUCAO_LIMITE, "amazon", PSP_PRIMEIRA)
-        n, out, linhas = _cena((a, b), ordem)
+        n, out, linhas = _cena((a, b), ordem, encerrados=_evidencia(PSP_PRIMEIRA, CONSTRUCAO_114898))
         r.check(n == 2 and IN.relacao(_b(CONSTRUCAO_114898), _b(REFORMA_CONSTRUCAO_LIMITE)) == IN.INCERTO,
                 f"07.duvida_um_cupom_nao_junta.{ordem}", f"{n} {out} {linhas}")
         # a ponte recusa: a página serve DOIS posts vivos (cupons diferentes
@@ -442,31 +471,43 @@ def test_07_dado_incompleto_nao_prova_igualdade(r):
         p1 = _msg(FADA, CINQUENTA_80, "amazon", PSP_PRIMEIRA)
         p2 = _msg(FADA, CINQUENTA_LIMITE_50, "amazon", PSP_PRIMEIRA)
         m = _msg(PROMOTOM, CINQUENTA_100, "amazon", PSP_PRIMEIRA)
-        n, out, linhas = _cena((m,), "dir", antes=(p1, p2) if ordem != "inv" else (p2, p1))
+        n, out, linhas = _cena((m,), "dir", antes=(p1, p2) if ordem != "inv" else (p2, p1),
+                               encerrados=_evidencia(PSP_PRIMEIRA))
         r.check(n == 3 and len(set(out.values())) == 3, f"07.pagina_de_dois_vivos.{ordem}",
                 f"{n} {out} {linhas}")
         # a ponte recusa: a mesma fonte (mensagem nova = liberação nova)
         a = _msg(FADA, FADA_18194, "amazon", PSP_PRIME)
         b = _msg(FADA, SAMUEL_124689_SEM_LIMITE, "amazon", PSP_PRIME)
-        n, out, _l = _cena((a, b), ordem)
+        n, out, _l = _cena((a, b), ordem, encerrados=_evidencia(PSP_PRIME, FADA_18194))
         r.check(n == 2, f"07.mesma_fonte.{ordem}", f"{n} {out}")
         # a ponte recusa: nomes que brigam (Moda × Beleza), mesma página
         a = _msg(SAMUEL, SAMUEL_126005, "amazon", PSP_MODA)
         b = _msg(FADA, FADA_18478_BELEZA, "amazon", PSP_MODA)
-        n, out, _l = _cena((a, b), ordem)
+        n, out, _l = _cena((a, b), ordem, encerrados=_evidencia(PSP_MODA, MODA_40))
         r.check(n == 2, f"07.nomes_brigam.{ordem}", f"{n} {out}")
 
 
 def test_08_niveis_de_detalhe_mesma_pagina_um_post(r):
+    # A PSP da Prime 40%/300 com EVIDÊNCIA de página específica: o mesmo
+    # cupom em duas ocasiões passadas (01 e 02/11). A dupla sem chave em
+    # comum (um lado sem o limite) junta pela página.
+    passado = (_msg(FUMOTOM, FADA_18194, "amazon", PSP_PRIME),
+               _msg(PROMOTOM, PROMOTOM_112589, "amazon", PSP_PRIME))
     for ordem in ORDENS:
         a = _msg(FADA, FADA_18194, "amazon", PSP_PRIME)
         b = _msg(SAMUEL, SAMUEL_124689_SEM_LIMITE, "amazon", PSP_PRIME)
         r.check(not set(identidades(a)) & set(identidades(b)), f"08.sem_chave_comum.{ordem}",
                 f"{identidades(a)} {identidades(b)}")
-        n, out, linhas = _cena((a, b), ordem)
+        n, out, linhas = _cena((a, b), ordem, encerrados=passado)
         r.check(n == 1 and out[a.msg_id] == out[b.msg_id], f"08.um_post.{ordem}", f"{n} {out}")
         r.check(any("[NUMERO_ENCONTRO]" in l and "prova=pagina" in l for l in linhas),
                 f"08.prova_pagina.{ordem}", str(linhas))
+        # sem a evidência, a mesma página é DESCONHECIDA: não prova
+        a = _msg(FADA, FADA_18194, "amazon", PSP_PRIME)
+        b = _msg(SAMUEL, SAMUEL_124689_SEM_LIMITE, "amazon", PSP_PRIME)
+        n, out, linhas = _cena((a, b), ordem)
+        r.check(n == 2 and not any("[NUMERO_ENCONTRO]" in l for l in linhas),
+                f"08.sem_evidencia_nao_prova.{ordem}", f"{n} {out} {linhas}")
 
 
 def test_14_ambiguidade_nao_escolhe(r):
@@ -481,13 +522,26 @@ def test_14_ambiguidade_nao_escolhe(r):
         r.check(n == 3 and len(set(out.values())) == 3, f"14.tres_posts.{ordem}", f"{n} {out}")
         r.check(any("[NUMERO_ENCONTRO_AMBIGUO]" in l for l in linhas), f"14.registra.{ordem}",
                 str(linhas))
-        # a mensagem leva a OUTRA página específica: os dois são recusados
+        # páginas DESCONHECIDAS (sem evidência): não divergem — a recusa é a
+        # da ambiguidade
         a = _msg(FADA, MODA_40_299, "amazon", PSP_40_299)
         b = _msg(SAMUEL, MODA_40_199, "amazon", PSP_MODA)
         m = _msg(PROMOTOM, MODA_40, "amazon", PSP_POKEMON)
         n, out, linhas = _cena((m,), "dir", antes=(a, b) if ordem == "dir" else (b, a))
+        r.check(n == 3 and any("[NUMERO_ENCONTRO_AMBIGUO]" in l for l in linhas)
+                and not any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas),
+                f"14.desconhecidas_nao_divergem.{ordem}", f"{n} {out} {linhas}")
+        # as três páginas ESPECÍFICAS (com evidência): os dois são recusados
+        # pela página
+        hist = (_evidencia(PSP_40_299, MODA_40_299) + _evidencia(PSP_MODA, MODA_40_199)
+                + _evidencia(PSP_POKEMON, MODA_40))
+        a = _msg(FADA, MODA_40_299, "amazon", PSP_40_299)
+        b = _msg(SAMUEL, MODA_40_199, "amazon", PSP_MODA)
+        m = _msg(PROMOTOM, MODA_40, "amazon", PSP_POKEMON)
+        n, out, linhas = _cena((m,), "dir", antes=(a, b) if ordem == "dir" else (b, a),
+                               encerrados=hist)
         r.check(n == 3 and sum("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas) == 2,
-                f"14.paginas_diferentes_recusam.{ordem}", f"{n} {out} {linhas}")
+                f"14.especificas_diferentes_recusam.{ordem}", f"{n} {out} {linhas}")
 
 
 def test_09_lista_pareia_cupom_a_cupom(r):
@@ -521,11 +575,17 @@ def test_10_codigo_declarado_mantem_a_identidade(r):
         out = {}
 
         async def corpo(c, cod=cod, seco=seco, out=out):
+            from database_conexao import _db
+            for n in _evidencia(PSP_PRIME, SEM_CODIGO_25):      # página com evidência
+                await E.pub(n)
+                mid = E.principal_de(c, n)
+                with _db() as db:
+                    db.execute("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?", (1.0, mid))
             await E.pub(cod)
             mid = E.principal_de(c, cod)
             familia.absorver(mid, ["amazon|cupb|p:25-40"])
             await E.pub(seco)
-            out["n"], out["a"], out["b"] = len(D._posts(c)), mid, E.principal_de(c, seco)
+            out["n"], out["a"], out["b"] = len(D._posts(c)) - 2, mid, E.principal_de(c, seco)
         E.cenario(corpo)
         r.check(out["n"] == 2 and out["a"] != out["b"], f"10.post_com_codigo_fora.{ordem}", str(out))
     # a ponte e o veto nunca julgam código
@@ -568,8 +628,8 @@ def test_12_edicao_mantem_o_post(r):
 
 def test_13_sombra_e_frente_m(r):
     for ordem in ORDENS:
-        a = _msg(FADA, FADA_18194, "amazon", PSP_PRIME)
-        b = _msg(SAMUEL, SAMUEL_124689_SEM_LIMITE, "amazon", PSP_PRIME)
+        a = _msg(FADA, CINQUENTA_80, "amazon", PSP_PRIMEIRA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA)
         n, out, linhas = _cena((a, b), ordem, modo="SOMBRA")
         r.check(n == 2, f"13.sombra_nao_junta.{ordem}", f"{n} {out}")
         r.check(any("[NUMERO_ENCONTRO_SOMBRA]" in l for l in linhas), f"13.sombra_registra.{ordem}",
@@ -583,7 +643,7 @@ def test_13_sombra_e_frente_m(r):
         await E.pub(p)
         out["post"] = E.principal_de(c, p)
         out["ponte"] = familia.encontro_numerico(
-            ["shopee|cupb|p:50"], "Cupom Shopee 50% OFF", FADA, 1,
+            ["shopee|cupb|p:50"], "Cupom Shopee 50% OFF, Limite de R$ 20 OFF", FADA, 1,
             link=familia.chave_link("shopee", SHP_TECH))
     E.cenario(corpo)
     r.check(out["post"] and out["ponte"] is None, "13.shopee_com_post_vivo", str(out))
@@ -626,15 +686,17 @@ def test_15_lista_longa_beneficio_depois_do_limite(r):
 
 def test_16_paginas_canonicas_na_ponte(r):
     """A página canônica entra na decisão da ponte: a mesma página (mesmo
-    por links curtos diferentes) não diverge; páginas ESPECÍFICAS diferentes
-    não juntam nem com a condição numérica igual; vitrine e raiz nunca
-    provam sozinhas e nunca contradizem."""
+    por links curtos diferentes) não diverge; páginas ESPECÍFICAS (com
+    evidência) diferentes não juntam nem com a condição numérica igual;
+    vitrine e raiz nunca provam sozinhas e nunca contradizem."""
     r.check(familia.pagina_canonica("amazon|link|" + PSP_PRIMEIRA_REF)
             == familia.pagina_canonica("amazon|link|" + PSP_PRIMEIRA)
             == "amazon.com.br/promotion/psp/A1PRIMEIRACOMPRA", "16.canonica", "")
     r.check(familia.pagina_canonica("amazon|link|" + AMZ_CACA)
             != familia.pagina_canonica("amazon|link|https://www.amazon.com.br/b?node=214025934011"),
             "16.node_e_pagina", "")
+    hist_deals = (_msg(FUMOTOM, DEALS_20_60, "amazon", AMZ_DEALS),
+                  _msg(FUMOTOM, DEALS_150_1499, "amazon", AMZ_DEALS))
     for ordem in ORDENS:
         # a) 50% acima de R$80 × o mesmo com limite R$50, MESMA página: junta pelo número
         a = _msg(FADA, CINQUENTA_80, "amazon", PSP_PRIMEIRA)
@@ -645,33 +707,34 @@ def test_16_paginas_canonicas_na_ponte(r):
         r.check(n == 1 and out[a.msg_id] == out[b.msg_id]
                 and any("[NUMERO_ENCONTRO]" in l and "prova=numeros" in l for l in linhas),
                 f"16.mesma_pagina_junta_prova_numeros.{ordem}", f"{n} {out} {linhas}")
-        # b) dois links curtos que resolvem para a mesma página: não divergem
+        # b) dois links curtos da MESMA página, as duas formas com evidência de
+        #    específica: a forma canônica não as trata como divergentes
+        hist = _evidencia(PSP_PRIMEIRA) + _evidencia(PSP_PRIMEIRA_REF)
         a = _msg(FADA, CINQUENTA_80, "amazon", PSP_PRIMEIRA)
         b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA_REF)
-        n, out, linhas = _cena((a, b), ordem)
+        n, out, linhas = _cena((a, b), ordem, encerrados=hist)
         r.check(n == 1 and not any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas),
                 f"16.mesma_pagina_outro_link.{ordem}", f"{n} {out} {linhas}")
-        # c) páginas ESPECÍFICAS diferentes: não junta, nem com o piso igual
+        # c) páginas ESPECÍFICAS (com evidência) diferentes: não junta, nem com o piso igual
+        hist = _evidencia(PSP_PRIMEIRA) + _evidencia(PSP_OUTRA)
         a = _msg(FADA, CINQUENTA_80, "amazon", PSP_PRIMEIRA)
         b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_OUTRA)
-        n, out, linhas = _cena((a, b), ordem)
+        n, out, linhas = _cena((a, b), ordem, encerrados=hist)
         r.check(n == 2 and any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas)
                 and not any("[NUMERO_ENCONTRO]" in l for l in linhas),
                 f"16.paginas_especificas_diferentes.{ordem}", f"{n} {out} {linhas}")
         # d) vitrine (/deals já serviu cupons diferentes): não prova sozinha
-        hist = (_msg(FUMOTOM, DEALS_20_60, "amazon", AMZ_DEALS),
-                _msg(FUMOTOM, DEALS_150_1499, "amazon", AMZ_DEALS))
         a = _msg(FADA, CINQUENTA_SECO, "amazon", AMZ_DEALS)
         b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", AMZ_DEALS)
-        n, out, linhas = _cena((a, b), ordem, encerrados=hist)
+        n, out, linhas = _cena((a, b), ordem, encerrados=hist_deals)
         r.check(n == 2 and not any("[NUMERO_ENCONTRO]" in l for l in linhas),
                 f"16.vitrine_nao_prova.{ordem}", f"{n} {out} {linhas}")
-        # controle de d): a mesma dupla numa página ESPECÍFICA única junta
+        # controle de d): a mesma dupla numa página ESPECÍFICA (com evidência) junta
         a = _msg(FADA, CINQUENTA_SECO, "amazon", PSP_PRIMEIRA)
         b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA)
-        n, out, linhas = _cena((a, b), ordem, encerrados=hist)
+        n, out, linhas = _cena((a, b), ordem, encerrados=_evidencia(PSP_PRIMEIRA))
         r.check(n == 1 and any("prova=pagina" in l for l in linhas),
-                f"16.especifica_unica_prova.{ordem}", f"{n} {out} {linhas}")
+                f"16.especifica_com_evidencia_prova.{ordem}", f"{n} {out} {linhas}")
         # e) raiz: não prova sozinha
         a = _msg(FADA, CINQUENTA_SECO, "amazon", AMZ_RAIZ)
         b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", AMZ_RAIZ)
@@ -681,9 +744,83 @@ def test_16_paginas_canonicas_na_ponte(r):
         # f) vitrine de um lado, específica do outro: não contradiz — o número prova
         a = _msg(FADA, CINQUENTA_80, "amazon", AMZ_DEALS)
         b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA)
-        n, out, linhas = _cena((a, b), ordem, encerrados=hist)
+        n, out, linhas = _cena((a, b), ordem, encerrados=hist_deals + _evidencia(PSP_PRIMEIRA))
         r.check(n == 1 and any("prova=numeros" in l for l in linhas),
                 f"16.vitrine_nao_contradiz.{ordem}", f"{n} {out} {linhas}")
+
+
+def test_18_pagina_desconhecida(r):
+    """Ausência de conflito observado não prova que a página é de um cupom
+    só. Página sem evidência é DESCONHECIDA: nunca prova (PROVA_PAGINA) e
+    nunca diverge de uma específica; só o número pode juntar."""
+    # retrato das quatro classes (ocasiões passadas = posts encerrados)
+    casos = (
+        ("nova_sem_historico", PSP_NOVA, (), (), familia.DESCONHECIDA),
+        ("um_post_historico", AMZ_DEALS, (_msg(FUMOTOM, DEALS_20_60, "amazon", AMZ_DEALS),),
+         (), familia.DESCONHECIDA),
+        ("um_encerrado_e_um_vivo_do_mesmo_cupom", PSP_NOVA,
+         (_msg(FUMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_NOVA),),
+         (_msg(SAMUEL, CINQUENTA_80, "amazon", PSP_NOVA),), familia.DESCONHECIDA),
+        ("vitrine_comprovada", AMZ_DEALS, (_msg(FUMOTOM, DEALS_20_60, "amazon", AMZ_DEALS),
+                                           _msg(SAMUEL, DEALS_150_1499, "amazon", AMZ_DEALS)),
+         (), familia.VITRINE),
+        ("vitrine_por_um_vivo_em_conflito", PSP_NOVA,
+         (_msg(FUMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_NOVA),
+          _msg(SAMUEL, CINQUENTA_80_LIMITE_50, "amazon", PSP_NOVA)),
+         (_msg(FADA, DEALS_20_60, "amazon", PSP_NOVA),), familia.VITRINE),
+        ("especifica_com_evidencia", PSP_PRIMEIRA, _evidencia(PSP_PRIMEIRA), (), familia.ESPECIFICA),
+        ("lista_copiada_duas_vezes", AMZ_BLACK, _evidencia(AMZ_BLACK, PROMOTOM_114898), (),
+         familia.ESPECIFICA),
+        ("historico_em_duvida", PSP_NOVA, (_msg(FUMOTOM, CONSTRUCAO_114898, "amazon", PSP_NOVA),
+                                           _msg(SAMUEL, REFORMA_CONSTRUCAO_LIMITE, "amazon", PSP_NOVA)),
+         (), familia.DESCONHECIDA),
+        ("raiz", AMZ_RAIZ, (), (), familia.RAIZ),
+    )
+    for rot, url, encerrados, vivos, esperado in casos:
+        got = _classe(url, encerrados, vivos)
+        r.check(got == esperado, f"18.classe.{rot}", got)
+    for ordem in ORDENS:
+        # página nova: a mesma dupla que a página específica juntaria (16)
+        # fica separada — a página desconhecida nunca prova sozinha
+        a = _msg(FADA, CINQUENTA_SECO, "amazon", PSP_NOVA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_NOVA)
+        n, out, linhas = _cena((a, b), ordem)
+        r.check(n == 2 and not any("[NUMERO_ENCONTRO]" in l for l in linhas),
+                f"18.nova_nao_prova.{ordem}", f"{n} {out} {linhas}")
+        # página geral com UM post histórico (do mesmo cupom): ainda desconhecida
+        a = _msg(FADA, CINQUENTA_SECO, "amazon", AMZ_DEALS)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", AMZ_DEALS)
+        n, out, linhas = _cena((a, b), ordem,
+                               encerrados=(_msg(FUMOTOM, CINQUENTA_80_LIMITE_50, "amazon", AMZ_DEALS),))
+        r.check(n == 2 and not any("[NUMERO_ENCONTRO]" in l for l in linhas),
+                f"18.um_historico_nao_prova.{ordem}", f"{n} {out} {linhas}")
+        # desconhecida × específica, números provados: não diverge — junta pelo número
+        a = _msg(FADA, CINQUENTA_80, "amazon", PSP_NOVA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA)
+        n, out, linhas = _cena((a, b), ordem, encerrados=_evidencia(PSP_PRIMEIRA))
+        r.check(n == 1 and any("prova=numeros" in l for l in linhas)
+                and not any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas),
+                f"18.desconhecida_x_especifica_numeros.{ordem}", f"{n} {out} {linhas}")
+        # desconhecida × específica, números NÃO provados: nem prova, nem diverge
+        a = _msg(FADA, CINQUENTA_SECO, "amazon", PSP_NOVA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA)
+        n, out, linhas = _cena((a, b), ordem, encerrados=_evidencia(PSP_PRIMEIRA))
+        r.check(n == 2 and not any("[NUMERO_ENCONTRO]" in l or "[NUMERO_PAGINA_DIFERENTE]" in l
+                                   for l in linhas),
+                f"18.desconhecida_x_especifica_sem_prova.{ordem}", f"{n} {out} {linhas}")
+        # a mesma campanha em níveis de detalhe diferentes, na página nova:
+        # o número prova (o piso declarado dos dois lados) — junta
+        a = _msg(FADA, CINQUENTA_80, "amazon", PSP_NOVA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_NOVA)
+        n, out, linhas = _cena((a, b), ordem)
+        r.check(n == 1 and any("prova=numeros" in l for l in linhas),
+                f"18.niveis_de_detalhe_pelo_numero.{ordem}", f"{n} {out} {linhas}")
+        # duas páginas desconhecidas diferentes, números provados: não divergem
+        a = _msg(FADA, CINQUENTA_80, "amazon", PSP_NOVA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_OUTRA)
+        n, out, linhas = _cena((a, b), ordem)
+        r.check(n == 1 and not any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas),
+                f"18.desconhecidas_diferentes_nao_divergem.{ordem}", f"{n} {out} {linhas}")
 
 
 def test_17_prova_numeros_lista_real(r):
@@ -692,12 +829,15 @@ def test_17_prova_numeros_lista_real(r):
     é /blackfriday/2) e o R$ 100/999 da Fada 18720 (sem o código), na PSP
     que a própria lista traz para esse cupom. Nenhuma chave em comum; a
     lista não tem página de campanha (são 20)."""
+    # as duas páginas com EVIDÊNCIA de específicas: se a lista tivesse
+    # "página de campanha", o /blackfriday/2 divergiria da PSP do cupom
+    hist = _evidencia(AMZ_BLACK, PROMOTOM_114898) + _evidencia(PSP_100_999, FADA_18720_SEM_CODIGO)
     for ordem in ORDENS:
         a = _msg(PROMOTOM, PROMOTOM_114898, "amazon", AMZ_BLACK)
         b = _msg(FADA, FADA_18720_SEM_CODIGO, "amazon", PSP_100_999)
         r.check(not set(identidades(a)) & set(identidades(b)), f"17.sem_chave_comum.{ordem}",
                 f"{identidades(a)} {identidades(b)}")
-        n, out, linhas = _cena((a, b), ordem)
+        n, out, linhas = _cena((a, b), ordem, encerrados=hist)
         r.check(n == 1 and out[a.msg_id] == out[b.msg_id], f"17.um_post.{ordem}", f"{n} {out}")
         r.check(any("[NUMERO_ENCONTRO]" in l and "prova=numeros" in l for l in linhas)
                 and not any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas),
