@@ -99,7 +99,7 @@ from database import (db_exibida, db_fundir_posts, db_get_post,
 from logger import log_out
 from pipeline import (apagados_pelo_worker, cupom_lancamento, espelho_cupons,
                       exclusao)
-from pipeline.familia import eh_chave_link
+from pipeline.familia import eh_chave_codigo_no_texto, eh_chave_link
 from pipeline.resolucao_identidade import prefixo_cupom_sem_codigo
 from pipeline.vida_oferta import VIDA_OFERTA_S, viva
 
@@ -172,10 +172,11 @@ def _fontes(mid: int) -> frozenset:
 
 
 def _plataforma_cupb(mid: int) -> str:
-    # O link exibido (familia.eh_chave_link) é fato do post, não âncora.
+    # O link exibido (familia.eh_chave_link) e o código escrito sem crase
+    # (familia.eh_chave_codigo_no_texto) são fatos do post, não âncoras.
     return cupom_lancamento.candidato(
         {k for k in set(db_ofertas_de_post(mid)) | db_exibida(mid)
-         if not eh_chave_link(k)})
+         if not eh_chave_link(k) and not eh_chave_codigo_no_texto(k)})
 
 
 def sobrevivente(apagado: int, est: dict, agora: float) -> tuple:

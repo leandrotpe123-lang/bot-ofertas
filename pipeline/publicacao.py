@@ -268,8 +268,13 @@ async def _enviar_inner(montada: MensagemMontada,
         # [Encontro por destino] O cupom sem código exibe, do mesmo jeito,
         # o fato da página que publica (familia.link_exibido).
         link = familia.link_exibido(ofertas, ancora, destinos, container)
+        # [Código declarado] o código ESCRITO sem crase, em posição de item
+        # de cupom, também é fato exibido (nunca âncora).
+        escritos = familia.codigos_no_texto(
+            ofertas, getattr(norm, "texto_analise", "") or "",
+            getattr(norm, "cupons", ()) or ())
         exibidas_msg = (list(ofertas) + ([container] if container else [])
-                        + ([link] if link else []))
+                        + ([link] if link else []) + escritos)
         msg_id_rel = familia.post_da_familia(ofertas, dest_fix, destinos,
                                              titulo=montada.texto,
                                              container=container,
@@ -281,6 +286,7 @@ async def _enviar_inner(montada: MensagemMontada,
         # refaria a busca em laço).
         via_lancamento = False
         via_destino = False
+        via_codigo = False
         via_numero = False
         prova_destino = ""
         if not dest_fix and not is_edit:
@@ -299,15 +305,25 @@ async def _enviar_inner(montada: MensagemMontada,
                 msg_id_rel, prova_destino = achado or (None, "")
                 via_destino = msg_id_rel is not None
             if msg_id_rel is None:
+                # [Código declarado] cupom sem crase × o mesmo código que
+                # outra fonte declarou, com o mesmo benefício. Só sem
+                # família, depois das outras pontes.
+                msg_id_rel = familia.encontro_por_codigo(
+                    ofertas, escritos, norm.texto_analise, norm.chat,
+                    norm.msg_id, destinos=destinos, container=container)
+                via_codigo = msg_id_rel is not None
+            if msg_id_rel is None:
                 # [Identidade numérica] o mesmo cupom sem código em outro
                 # nível de detalhe ("R$ 20 OFF" × "R$ 20 OFF em R$ 60"), sem
                 # chave em comum: números compatíveis + prova (condição
                 # declarada igual, ou a mesma página única). Só sem família,
                 # e fora da Frente M (que é a autoridade do tempo no ML e na
-                # Shopee).
+                # Shopee). Depois do código: o mesmo código prova mais, e o
+                # código mencionado diferente nunca junta pelo número.
                 achado = familia.encontro_numerico(
                     ofertas, norm.texto_analise, norm.chat, norm.msg_id,
-                    link=link, destinos=destinos, container=container)
+                    link=link, destinos=destinos, container=container,
+                    fatos_texto=escritos)
                 msg_id_rel = achado[0] if achado else None
                 via_numero = msg_id_rel is not None
         if msg_id_rel is not None:
@@ -331,7 +347,7 @@ async def _enviar_inner(montada: MensagemMontada,
                         f"→post:{msg_id_rel} — apagado pelo dono; nada vai ao canal")
                     return True
                 if (not dest_fix and not via_lancamento and not via_destino
-                        and not via_numero
+                        and not via_codigo and not via_numero
                         and familia.adocao_obsoleta(msg_id_rel, ofertas,
                                                     link)):
                     # [Cupom sem nome] adoção revalidada sob o lock: o
