@@ -29,6 +29,14 @@ trocado — marcado "variante" no nome.
   12  edição da mesma mensagem: o mesmo post
   13  SOMBRA só registra; Mercado Livre e Shopee: a Frente M decide
   14  ambiguidade: dois posts possíveis → nenhum é escolhido
+  15  lista longa: o cupom DEPOIS da janela de 300 letras não vira conflito
+      (veto do valor completo só com confirmação do texto inteiro); o que
+      a lista não tem segue vetado
+  16  páginas canônicas na ponte: mesma página junta (prova=numeros), dois
+      links curtos da mesma página não divergem, páginas específicas
+      diferentes não juntam, vitrine e raiz nunca provam sozinhas
+  17  ponte por números, ponta a ponta, em textos reais (Promotom 114898 ×
+      Fada 18720)
 
 Cada cenário de publicação roda nas duas ordens e com as mensagens
 simultâneas.
@@ -62,6 +70,11 @@ PSP_POKEMON = "https://www.amazon.com.br/promotion/psp/AP6O9OWF34MLU"   # 08/10
 PSP_BELEZA = "https://www.amazon.com.br/promotion/psp/AVRBB6RTGMFKO"    # 05/10
 PSP_AUTO = "https://www.amazon.com.br/promotion/psp/AOVC2RB4DZUDL"      # 05/10
 AMZ_CACA = "https://www.amazon.com.br/b?node=223186559011"              # 21/11
+AMZ_RAIZ = "https://www.amazon.com.br/"
+AMZ_DEALS = "https://www.amazon.com.br/deals"                           # vitrine real
+PSP_PRIMEIRA = "https://www.amazon.com.br/promotion/psp/A1PRIMEIRACOMPRA"
+PSP_PRIMEIRA_REF = PSP_PRIMEIRA + "?ref_=apps_sf_mob&linkCode=ll2"      # outro link curto
+PSP_OUTRA = "https://www.amazon.com.br/promotion/psp/A2OUTRACAMPANHA"
 SHP_TECH = "https://shopee.com.br/m/espaco-tecnologia"
 SHP_FIG = "https://shopee.com.br/m/shopee-figurinhas"
 SHP_TV = "https://shopee.com.br/Smart-Tv-43-Philco-i.811034337.58207219245"
@@ -114,6 +127,32 @@ FADAPROMOS_13434 = ("🔥 Smart Tv 43'' Philco Full Hd Tv Hdr10 Dolby P43cra\n\n
                     "https://s.shopee.com.br/6L4i48c31v\n\nanúncio")
 PROMOTOM_114233 = "Cupom Amazon APP  25% OFF, Limite de R$ 40 OFF: BLACK25OFF  -Resgate aqui: https://amzn.to/4noiFF0"
 
+# A lista "Cupons Amazon" do Promotom 114898 (19/11 04:45), 20 cupons: o
+# "Ganhe R$ 100 em compras acima de R$ 999" (PSP AGABGJDX1LQDJ) está DEPOIS
+# da janela de 300 letras do leitor E4. A Fada 18720 (19/11 12:18) é o
+# mesmo R$ 100/999, na MESMA PSP (com o código 100BLACKOFF).
+PROMOTOM_114898 = (
+    "Cupons Amazon\n\nhttps://link.amazon/B0aoszoyo\n\nEconomize 50% em Spigen Watch BFCM "
+    "Discounts\nhttps://link.amazon/B06jqk7lz\n\nSó no app: 50% off em Construção\n"
+    "https://link.amazon/B04QzVCcv\n\nSó no app: 50% off em Itens Automotivoss\n"
+    "https://link.amazon/B06gTqvAM\n\nEconomize 40% em EDC GAMING BFCM\nhttps://link.amazon/"
+    "B00G3U1Po\n\n30% de desconto em 1 item(ns)\nhttps://link.amazon/B0a9IaO2Q\n\n30% de "
+    "desconto em 1 item(ns)\nhttps://link.amazon/B07O0HgTf\n\nExclusivo Prime: A partir de "
+    "R$10: Compre 6 e ganhe 30% OFF\nhttps://link.amazon/B07gPObPE\n\nSó no app - 30% off em "
+    "Acessórios\nhttps://link.amazon/B0a4wxdIF\n\n25% de desconto em 8 item(ns)\nhttps://"
+    "link.amazon/B02R1fWlT\n\n25% de desconto em 1 item(ns)\nhttps://link.amazon/B0dVjzSqE"
+    "\n\n25% de desconto em 1 item(ns)\nhttps://link.amazon/B08LV4IZt\n\n25% de desconto em "
+    "1 item(ns)\nhttps://link.amazon/B0ieD0PAe\n\n25% de desconto em 1 item(ns)\nhttps://"
+    "link.amazon/B0iTI9tmk\n\n20% de desconto em 1 item(ns)\nhttps://link.amazon/B0a9Ru9bQ"
+    "\n\n20% de desconto em 1 item(ns)\nhttps://link.amazon/B0irVDpBC\n\n20% de desconto em "
+    "6 item(ns)\nhttps://link.amazon/B08bDfhtJ\n\nSó no app: 15% off em Philips\nhttps://"
+    "link.amazon/B05m2stNP\n\nGanhe R$ 100 em compras acima de R$ 999\nhttps://link.amazon/"
+    "B0e0OL17p\n\nR$ 400 OFF em Bebês\nhttps://link.amazon/B0hEa4rTn")
+FADA_18720 = ("🚨 Novo Cupom Amazon\n\n🎟 R$100 OFF acima de R$999 100BLACKOFF\n\n"
+              "https://link.amazon/B03NOngBp")
+AMZ_BLACK = "https://www.amazon.com.br/blackfriday/2"                       # 1º link da lista
+PSP_100_999 = "https://www.amazon.com.br/promotion/psp/AGABGJDX1LQDJ"       # 19/11
+
 # ── variantes (texto real, UM campo trocado) ─────────────────────
 SAMUEL_124689_SEM_LIMITE = SAMUEL_124689.replace("40% OFF, limite R$ 300", "40% OFF")
 SAMUEL_124689_LIMITE_150 = SAMUEL_124689.replace("limite R$ 300", "limite R$ 150")
@@ -136,13 +175,43 @@ MODA_40_299 = "🚨 Novo Cupom R$ 40 OFF em R$ 299 em Moda\n\nhttps://link.amazo
 MODA_40_199 = "🔥 Novo Cupom R$ 40 OFF em R$ 199 em Moda\n\nhttps://amzn.to/3Wu4C7D"
 MODA_40 = "Cupom R$ 40 off em Moda\n\nhttps://amzn.to/4k2xFcc"
 SEM_CODIGO_25 = PROMOTOM_114233.replace(", Limite de R$ 40 OFF: BLACK25OFF", "")
+FADA_18720_SEM_CODIGO = FADA_18720.replace(" 100BLACKOFF", "")
+# O cupom de primeira compra de 20/11 (50% acima de R$ 80, limite R$ 50): a
+# Fada sem o limite, o Promotom com ele — sem código e sem o nome, para que
+# nenhuma chave seja comum (só a ponte numérica pode juntar).
+CINQUENTA_80 = ("🔥 Cupom Amazon APP\n\n🎟 50% OFF acima de R$80\n\n✅ Resgate aqui:\n"
+                "https://amzn.to/4sdA6sw")
+CINQUENTA_80_LIMITE_50 = ("Cupom Amazon APP\n\n50% OFF em R$ 80, limite de R$ 50 OFF\n\n"
+                          "-Resgate aqui: https://amzn.to/4vYE0Ie")
+CINQUENTA_LIMITE_50 = "🔥 Cupom Amazon APP\n\n🎟 50% OFF, limite R$ 50\n\nhttps://amzn.to/4sdA6sw"
+CINQUENTA_100 = "Cupom Amazon APP\n\n50% OFF acima de R$ 100\n\n-Resgate aqui: https://amzn.to/4vYE0Ie"
+# uma linha da lista do Promotom 114898 e a mesma categoria escrita maior
+CONSTRUCAO_114898 = "Cupons Amazon\n\nSó no app: 50% off em Construção\nhttps://link.amazon/B04QzVCcv"
+REFORMA_CONSTRUCAO_LIMITE = ("🔥 Cupons Amazon\n\n🔹 50% OFF, limite R$ 100 em Reforma e Construção"
+                             "\nhttps://amzn.to/4egpNQn")
+CINQUENTA_SECO = "🔥 Cupom Amazon APP\n\n🎟 50% OFF\n\n✅ Resgate aqui:\nhttps://amzn.to/4sdA6sw"
+# a vitrine /deals de verdade: cupons DIFERENTES que ela já serviu (07/10 e 08/11)
+DEALS_20_60 = "Cupom Amazon APP\n\nR$ 20 OFF em R$ 60\n\n-Resgate aqui: https://amzn.to/d1"
+DEALS_150_1499 = "Cupom Amazon APP\n\nR$ 150 OFF em R$ 1499\n\n-Resgate aqui: https://amzn.to/d2"
+# Lista NOMEADA com as linhas reais do Promotom 114898: R$ 40/199 DENTRO da
+# janela (o BLACK40 de 16/11) e o R$ 100/999 FORA dela; e os avulsos com o
+# mesmo nome — um que está na lista (depois do limite), outro que não está.
+LISTA_NOMEADA = PROMOTOM_114898.replace(
+    "Cupons Amazon\n\nhttps://link.amazon/B0aoszoyo",
+    "Cupons Amazon Black Friday\n\nGanhe R$ 40 em compras acima de R$ 199\n"
+    "https://link.amazon/B0aoszoyo")
+AVULSO_NA_LISTA = ("🔥 Cupom Amazon Black Friday\n\n🎟 R$ 100 OFF em compras acima de R$ 999"
+                   "\n\nhttps://amzn.to/491s92v")
+AVULSO_FORA_DA_LISTA = AVULSO_NA_LISTA.replace("R$ 100 OFF em compras acima de R$ 999",
+                                               "R$ 50 OFF em compras acima de R$ 300")
 SEM_CODIGO_25_40 = PROMOTOM_114233.replace(": BLACK25OFF", "")
 
 ORDENS = ("dir", "inv", "juntos")
 
 
 class _Captura(logging.Handler):
-    MARCAS = ("[NUMERO_ENCONTRO", "[VALOR_DIFERENTE]", "[VALOR_NOME_DIFERENTE]")
+    MARCAS = ("[NUMERO_ENCONTRO", "[NUMERO_PAGINA_DIFERENTE]", "[VALOR_DIFERENTE]",
+              "[VALOR_NOME_DIFERENTE]", "[VALOR_NAO_CONFIRMADO]")
 
     def __init__(self):
         super().__init__()
@@ -158,15 +227,26 @@ def _msg(chat, texto, plat, url, codigos=None):
     return real(chat, texto, plat, url=url, codigos=codigos)
 
 
-def _cena(msgs, ordem="dir", modo=None, antes=()):
-    """Publica `antes` (na ordem) e depois `msgs` na `ordem` — dir, inv ou
-    juntos. Devolve (nº de posts no canal, {msg_id: post}, linhas)."""
+def _cena(msgs, ordem="dir", modo=None, antes=(), encerrados=()):
+    """Publica `encerrados` (e encerra o ciclo deles: só histórico), `antes`
+    (na ordem) e depois `msgs` na `ordem` — dir, inv ou juntos. Devolve (nº
+    de posts VIVOS das mensagens + antes, {msg_id: post}, linhas)."""
     h = _Captura()
     log_out.addHandler(h)
     out = {}
     seq = list(msgs)[::-1] if ordem == "inv" else list(msgs)
 
     async def corpo(c):
+        velhos = set()
+        for n in encerrados:
+            await E.pub(n)
+            velhos.add(E.principal_de(c, n))
+        if velhos:
+            from database_conexao import _db
+            with _db() as db:               # o ciclo deles acabou
+                db.executemany("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?",
+                               [(1.0, m) for m in velhos])
+        out["_velhos"] = len(velhos)
         for n in antes:
             await E.pub(n)
         if ordem == "juntos":
@@ -176,7 +256,7 @@ def _cena(msgs, ordem="dir", modo=None, antes=()):
                 await E.pub(n)
         for n in list(antes) + list(msgs):
             out[n.msg_id] = E.principal_de(c, n)
-        out["_posts"] = len(D._posts(c))
+        out["_posts"] = len(D._posts(c)) - out.pop("_velhos")
     try:
         if modo:
             with _Modo(modo):
@@ -221,10 +301,14 @@ def test_01_retrato_da_assinatura(r):
     # leitura INCOMPLETA nunca prova conflito pela ausência: a lista publicada
     # (links convertidos, mais longos) deixa "Itens Automotivos" fora da janela
     publicada = PROMOTOM_110729.replace("https://link.amazon/", "https://www.amazon.com.br/promotion/psp/X?tag=fullpromotion-20&ref=")
-    r.check(not IN.beneficios(publicada).completa and _b(PROMOTOM_110729).completa,
-            "01.leitura_incompleta", "")
-    r.check(IN.relacao(_b(publicada), _b(SAMUEL_119230_AUTO)) == IN.INCERTO,
-            "01.incompleta_nao_e_conflito", IN.resumo(_b(publicada)))
+    from pipeline.assunto_oferta import leitura_completa
+    r.check(not leitura_completa(publicada) and leitura_completa(PROMOTOM_110729),
+            "01.janela_incompleta", "")
+    r.check(IN.relacao(_b(publicada), _b(SAMUEL_119230_AUTO)) == IN.COMPATIVEL,
+            "01.texto_inteiro_acha_o_cupom", IN.resumo(_b(publicada)))
+    r.check(IN.relacao(_b(PROMOTOM_114898), _b(FADA_18720_SEM_CODIGO)) == IN.COMPATIVEL
+            and IN.provado_pelos_numeros(_b(PROMOTOM_114898), _b(FADA_18720_SEM_CODIGO)),
+            "01.lista_114898_tem_o_100_999", IN.resumo(_b(PROMOTOM_114898)))
     # o escopo é a categoria DEPOIS do benefício; a chamada e a plataforma não
     r.check(IN.resumo(_b(PROMOTOM_115073)) == "v20/60", "01.chamada_nao_e_escopo",
             IN.resumo(_b(PROMOTOM_115073)))
@@ -345,6 +429,22 @@ def test_07_dado_incompleto_nao_prova_igualdade(r):
         b = _msg(SAMUEL, PRIME_LISTA_B, "amazon", PSP_PRIME)
         n, out, _l = _cena((a, b), ordem)
         r.check(n == 2, f"07.duvida_nao_junta.{ordem}", f"{n} {out}")
+        # a ponte recusa: dúvida de UM cupom só (categorias que se cruzam
+        # sem ser a mesma), mesmo na mesma página específica única
+        a = _msg(FADA, CONSTRUCAO_114898, "amazon", PSP_PRIMEIRA)
+        b = _msg(SAMUEL, REFORMA_CONSTRUCAO_LIMITE, "amazon", PSP_PRIMEIRA)
+        n, out, linhas = _cena((a, b), ordem)
+        r.check(n == 2 and IN.relacao(_b(CONSTRUCAO_114898), _b(REFORMA_CONSTRUCAO_LIMITE)) == IN.INCERTO,
+                f"07.duvida_um_cupom_nao_junta.{ordem}", f"{n} {out} {linhas}")
+        # a ponte recusa: a página serve DOIS posts vivos (cupons diferentes
+        # da mesma campanha) — a mensagem cabe num deles, mas a página não
+        # prova qual
+        p1 = _msg(FADA, CINQUENTA_80, "amazon", PSP_PRIMEIRA)
+        p2 = _msg(FADA, CINQUENTA_LIMITE_50, "amazon", PSP_PRIMEIRA)
+        m = _msg(PROMOTOM, CINQUENTA_100, "amazon", PSP_PRIMEIRA)
+        n, out, linhas = _cena((m,), "dir", antes=(p1, p2) if ordem != "inv" else (p2, p1))
+        r.check(n == 3 and len(set(out.values())) == 3, f"07.pagina_de_dois_vivos.{ordem}",
+                f"{n} {out} {linhas}")
         # a ponte recusa: a mesma fonte (mensagem nova = liberação nova)
         a = _msg(FADA, FADA_18194, "amazon", PSP_PRIME)
         b = _msg(FADA, SAMUEL_124689_SEM_LIMITE, "amazon", PSP_PRIME)
@@ -373,13 +473,21 @@ def test_14_ambiguidade_nao_escolhe(r):
     # Dois cupons de R$ 40 em Moda vivos (pisos diferentes, dois posts); a
     # mensagem que não diz o piso cabe nos dois: nenhum é escolhido.
     for ordem in ("dir", "inv"):
+        # a mensagem leva à RAIZ (nunca contradiz): cabe nos dois → ninguém
         a = _msg(FADA, MODA_40_299, "amazon", PSP_40_299)
         b = _msg(SAMUEL, MODA_40_199, "amazon", PSP_MODA)
-        m = _msg(PROMOTOM, MODA_40, "amazon", PSP_POKEMON)
+        m = _msg(PROMOTOM, MODA_40, "amazon", AMZ_RAIZ)
         n, out, linhas = _cena((m,), "dir", antes=(a, b) if ordem == "dir" else (b, a))
         r.check(n == 3 and len(set(out.values())) == 3, f"14.tres_posts.{ordem}", f"{n} {out}")
         r.check(any("[NUMERO_ENCONTRO_AMBIGUO]" in l for l in linhas), f"14.registra.{ordem}",
                 str(linhas))
+        # a mensagem leva a OUTRA página específica: os dois são recusados
+        a = _msg(FADA, MODA_40_299, "amazon", PSP_40_299)
+        b = _msg(SAMUEL, MODA_40_199, "amazon", PSP_MODA)
+        m = _msg(PROMOTOM, MODA_40, "amazon", PSP_POKEMON)
+        n, out, linhas = _cena((m,), "dir", antes=(a, b) if ordem == "dir" else (b, a))
+        r.check(n == 3 and sum("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas) == 2,
+                f"14.paginas_diferentes_recusam.{ordem}", f"{n} {out} {linhas}")
 
 
 def test_09_lista_pareia_cupom_a_cupom(r):
@@ -484,6 +592,122 @@ def test_13_sombra_e_frente_m(r):
             "13.shopee_fora", "")
     r.check(familia.encontro_numerico(["mercadolivre|cupb|p:20"], SAMUEL_118965, SAMUEL, 1) is None,
             "13.ml_fora", "")
+
+
+def test_15_lista_longa_beneficio_depois_do_limite(r):
+    """O veto do valor completo (chaves da janela de 300 letras) nunca
+    transforma uma leitura INCOMPLETA em conflito confirmado: a lista
+    nomeada tem `v:40-199` na janela e o R$ 100/999 depois dela; o avulso
+    com o mesmo nome (`v:100-999`) é um cupom DA lista. Já o avulso que a
+    lista não tem em lugar nenhum segue vetado."""
+    a0 = _msg(PROMOTOM, LISTA_NOMEADA, "amazon", AMZ_BLACK)
+    b0 = _msg(SAMUEL, AVULSO_NA_LISTA, "amazon", PSP_100_999)
+    ka, kb = set(identidades(a0)), set(identidades(b0))
+    r.check("amazon|cupb|v:40-199" in ka and "amazon|cupb|v:100-999" not in ka
+            and ka & kb, "15.chaves_da_janela", f"{sorted(ka)} {sorted(kb)}")
+    for ordem in ORDENS:
+        a = _msg(PROMOTOM, LISTA_NOMEADA, "amazon", AMZ_BLACK)
+        b = _msg(SAMUEL, AVULSO_NA_LISTA, "amazon", PSP_100_999)
+        n, out, linhas = _cena((a, b), ordem)
+        r.check(n == 1 and out[a.msg_id] == out[b.msg_id], f"15.na_lista_um_post.{ordem}",
+                f"{n} {out} {linhas}")
+        r.check(not any("[VALOR_DIFERENTE]" in l for l in linhas)
+                and any("[VALOR_NAO_CONFIRMADO]" in l for l in linhas),
+                f"15.na_lista_veto_nao_confirmado.{ordem}", str(linhas))
+        # veto legítimo: o R$ 50/300 não está em lugar nenhum da lista
+        a = _msg(PROMOTOM, LISTA_NOMEADA, "amazon", AMZ_BLACK)
+        x = _msg(FADA, AVULSO_FORA_DA_LISTA, "amazon", PSP_PRIME)
+        n, out, linhas = _cena((a, x), ordem)
+        r.check(n == 2 and out[a.msg_id] != out[x.msg_id], f"15.fora_da_lista_dois_posts.{ordem}",
+                f"{n} {out}")
+        r.check(any("[VALOR_DIFERENTE]" in l for l in linhas), f"15.fora_da_lista_veto.{ordem}",
+                str(linhas))
+
+
+def test_16_paginas_canonicas_na_ponte(r):
+    """A página canônica entra na decisão da ponte: a mesma página (mesmo
+    por links curtos diferentes) não diverge; páginas ESPECÍFICAS diferentes
+    não juntam nem com a condição numérica igual; vitrine e raiz nunca
+    provam sozinhas e nunca contradizem."""
+    r.check(familia.pagina_canonica("amazon|link|" + PSP_PRIMEIRA_REF)
+            == familia.pagina_canonica("amazon|link|" + PSP_PRIMEIRA)
+            == "amazon.com.br/promotion/psp/A1PRIMEIRACOMPRA", "16.canonica", "")
+    r.check(familia.pagina_canonica("amazon|link|" + AMZ_CACA)
+            != familia.pagina_canonica("amazon|link|https://www.amazon.com.br/b?node=214025934011"),
+            "16.node_e_pagina", "")
+    for ordem in ORDENS:
+        # a) 50% acima de R$80 × o mesmo com limite R$50, MESMA página: junta pelo número
+        a = _msg(FADA, CINQUENTA_80, "amazon", PSP_PRIMEIRA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA)
+        r.check(not set(identidades(a)) & set(identidades(b)), f"16.sem_chave_comum.{ordem}",
+                f"{identidades(a)} {identidades(b)}")
+        n, out, linhas = _cena((a, b), ordem)
+        r.check(n == 1 and out[a.msg_id] == out[b.msg_id]
+                and any("[NUMERO_ENCONTRO]" in l and "prova=numeros" in l for l in linhas),
+                f"16.mesma_pagina_junta_prova_numeros.{ordem}", f"{n} {out} {linhas}")
+        # b) dois links curtos que resolvem para a mesma página: não divergem
+        a = _msg(FADA, CINQUENTA_80, "amazon", PSP_PRIMEIRA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA_REF)
+        n, out, linhas = _cena((a, b), ordem)
+        r.check(n == 1 and not any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas),
+                f"16.mesma_pagina_outro_link.{ordem}", f"{n} {out} {linhas}")
+        # c) páginas ESPECÍFICAS diferentes: não junta, nem com o piso igual
+        a = _msg(FADA, CINQUENTA_80, "amazon", PSP_PRIMEIRA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_OUTRA)
+        n, out, linhas = _cena((a, b), ordem)
+        r.check(n == 2 and any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas)
+                and not any("[NUMERO_ENCONTRO]" in l for l in linhas),
+                f"16.paginas_especificas_diferentes.{ordem}", f"{n} {out} {linhas}")
+        # d) vitrine (/deals já serviu cupons diferentes): não prova sozinha
+        hist = (_msg(FUMOTOM, DEALS_20_60, "amazon", AMZ_DEALS),
+                _msg(FUMOTOM, DEALS_150_1499, "amazon", AMZ_DEALS))
+        a = _msg(FADA, CINQUENTA_SECO, "amazon", AMZ_DEALS)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", AMZ_DEALS)
+        n, out, linhas = _cena((a, b), ordem, encerrados=hist)
+        r.check(n == 2 and not any("[NUMERO_ENCONTRO]" in l for l in linhas),
+                f"16.vitrine_nao_prova.{ordem}", f"{n} {out} {linhas}")
+        # controle de d): a mesma dupla numa página ESPECÍFICA única junta
+        a = _msg(FADA, CINQUENTA_SECO, "amazon", PSP_PRIMEIRA)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA)
+        n, out, linhas = _cena((a, b), ordem, encerrados=hist)
+        r.check(n == 1 and any("prova=pagina" in l for l in linhas),
+                f"16.especifica_unica_prova.{ordem}", f"{n} {out} {linhas}")
+        # e) raiz: não prova sozinha
+        a = _msg(FADA, CINQUENTA_SECO, "amazon", AMZ_RAIZ)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", AMZ_RAIZ)
+        n, out, linhas = _cena((a, b), ordem)
+        r.check(n == 2 and not any("[NUMERO_ENCONTRO]" in l for l in linhas),
+                f"16.raiz_nao_prova.{ordem}", f"{n} {out} {linhas}")
+        # f) vitrine de um lado, específica do outro: não contradiz — o número prova
+        a = _msg(FADA, CINQUENTA_80, "amazon", AMZ_DEALS)
+        b = _msg(PROMOTOM, CINQUENTA_80_LIMITE_50, "amazon", PSP_PRIMEIRA)
+        n, out, linhas = _cena((a, b), ordem, encerrados=hist)
+        r.check(n == 1 and any("prova=numeros" in l for l in linhas),
+                f"16.vitrine_nao_contradiz.{ordem}", f"{n} {out} {linhas}")
+
+
+def test_17_prova_numeros_lista_real(r):
+    """A ponte pelo caminho de publicação, com prova=numeros, em textos
+    reais: a lista "Cupons Amazon" do Promotom 114898 (20 cupons; o 1º link
+    é /blackfriday/2) e o R$ 100/999 da Fada 18720 (sem o código), na PSP
+    que a própria lista traz para esse cupom. Nenhuma chave em comum; a
+    lista não tem página de campanha (são 20)."""
+    for ordem in ORDENS:
+        a = _msg(PROMOTOM, PROMOTOM_114898, "amazon", AMZ_BLACK)
+        b = _msg(FADA, FADA_18720_SEM_CODIGO, "amazon", PSP_100_999)
+        r.check(not set(identidades(a)) & set(identidades(b)), f"17.sem_chave_comum.{ordem}",
+                f"{identidades(a)} {identidades(b)}")
+        n, out, linhas = _cena((a, b), ordem)
+        r.check(n == 1 and out[a.msg_id] == out[b.msg_id], f"17.um_post.{ordem}", f"{n} {out}")
+        r.check(any("[NUMERO_ENCONTRO]" in l and "prova=numeros" in l for l in linhas)
+                and not any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas),
+                f"17.prova_numeros.{ordem}", str(linhas))
+        # o avulso que a lista NÃO tem (R$ 50/300), mesma PSP: não junta
+        x = _msg(FADA, FADA_18720_SEM_CODIGO.replace("R$100 OFF acima de R$999",
+                                                     "R$50 OFF acima de R$300"), "amazon", PSP_100_999)
+        a = _msg(PROMOTOM, PROMOTOM_114898, "amazon", AMZ_BLACK)
+        n, out, linhas = _cena((a, x), ordem)
+        r.check(n == 2, f"17.fora_da_lista_nao_junta.{ordem}", f"{n} {out}")
 
 
 if __name__ == "__main__":

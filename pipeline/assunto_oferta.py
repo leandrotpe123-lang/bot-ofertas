@@ -910,14 +910,16 @@ def _palavras_de_escopo(trecho: str, fora: frozenset) -> frozenset:
 
 
 def leitura_completa(texto: str) -> bool:
-    """[Identidade numérica] A leitura de beneficios_declarados (as primeiras
-    _ESCOPO_BENEFICIO letras) cobriu TODOS os benefícios do texto? False
-    quando o resto do texto — a partir da primeira linha não lida — ainda
-    declara benefício. Caso real: a lista da Mega Oferta Prime (Promotom
-    110729) PUBLICADA, com os links convertidos (mais longos), deixa "30% OFF
-    em Itens Automotivos" fora da janela; contra o item avulso de outra
-    fonte, o cupom não lido parecia não existir. Linhas de produto com preço
-    ("= R$ 7") não são benefício e não contam."""
+    """[Identidade numérica] A janela do cabeçalho (as primeiras
+    _ESCOPO_BENEFICIO letras, de onde saem as chaves de valor) cobriu TODOS
+    os benefícios do texto? False quando o resto do texto — a partir da
+    primeira linha não lida — ainda declara benefício. Casos reais: a lista
+    "Cupons Amazon" do Promotom 114898 (19/11) tem o "Ganhe R$ 100 em
+    compras acima de R$ 999" depois da janela; a Mega Oferta Prime (Promotom
+    110729) PUBLICADA, com os links convertidos, deixa "30% OFF em Itens
+    Automotivos" fora dela. Chave que não nasceu da lista inteira não prova
+    que um cupom NÃO está na lista. Linhas de produto com preço ("= R$ 7")
+    não são benefício e não contam."""
     texto = texto or ""
     if len(texto) <= _ESCOPO_BENEFICIO:
         return True
@@ -930,13 +932,21 @@ def leitura_completa(texto: str) -> bool:
     return not _ler_beneficios(_sem_acento(resto.lower()))
 
 
-def escopos_declarados(texto: str, plataformas: frozenset = frozenset()) -> tuple:
+def escopos_declarados(texto: str, plataformas: frozenset = frozenset(),
+                       texto_inteiro: bool = False) -> tuple:
     """((BeneficioDeclarado, escopo), …) na ordem de beneficios_declarados;
     `escopo` é o frozenset de radicais da categoria declarada na linha do
     benefício, vazio quando AUSENTE. `plataformas`: nomes de plataforma a
-    tirar ("amazon", "mercado"…). Pura. Ver o bloco acima."""
-    t = _sem_linha_cortada(
-        _sem_acento((texto or "")[:_ESCOPO_BENEFICIO].lower()), texto)
+    tirar ("amazon", "mercado"…). Pura. Ver o bloco acima.
+
+    `texto_inteiro`: lê o texto TODO, não só a janela do cabeçalho
+    (_ESCOPO_BENEFICIO) — a comparação de identidade numérica precisa de
+    todos os cupons de uma lista longa; as chaves continuam da janela."""
+    if texto_inteiro:
+        t = _sem_acento((texto or "").lower())
+    else:
+        t = _sem_linha_cortada(
+            _sem_acento((texto or "")[:_ESCOPO_BENEFICIO].lower()), texto)
     bs = _ler_beneficios(t)
     fora = (_NOME_CUPOM | _NOME_MOLDURA | _NOME_CONECTIVO | _ESCOPO_GENERICO
             | frozenset(plataformas))

@@ -31,16 +31,20 @@ from __future__ import annotations
 
 import re
 import time
+from itertools import combinations
+from urllib.parse import parse_qsl, urlencode, urlparse
 from dataclasses import dataclass, field
 from typing import Optional
 
 import config
 from database import (db_absorver_ofertas, db_exibida, db_get_post,
                       db_ofertas_de_post, db_origens_do_post,
-                      db_overlap_posts, db_posts_vivos_com_prefixo)
+                      db_overlap_posts, db_posts_com_identidade,
+                      db_posts_vivos_com_prefixo)
 from logger import log_out
 from plataformas import registry
 from pipeline import cupom_lancamento, identidade_numerica
+from pipeline.assunto_oferta import leitura_completa
 from pipeline.normalizacao_identidade import eh_pagina_raiz
 from pipeline.resolucao_identidade import (chave_cupom_geral,
                                            eh_chave_assinatura,
@@ -434,12 +438,29 @@ def _filtrar_valor(candidatos: list, ofertas, titulo: str = "") -> list:
             continue
         dele = valores_completos(chaves)
         if meus and dele and not (dele & meus):
-            log_out.info(
-                f"🧬 [VALOR_DIFERENTE] post:{mid} recusado — valor completo "
-                f"{sorted(k.split('|', 2)[2] for k in dele)} × candidato "
-                f"{sorted(k.split('|', 2)[2] for k in meus)}: cupons "
-                f"diferentes, mesmo com outra chave em comum")
-            continue
+            vals = (f"{sorted(k.split('|', 2)[2] for k in dele)} × candidato "
+                    f"{sorted(k.split('|', 2)[2] for k in meus)}")
+            texto_post = (db_get_post(mid) or {}).get("texto") or ""
+            # [Identidade numérica] As chaves de valor nascem da JANELA do
+            # cabeçalho (300 letras). Com as duas janelas completas, valores
+            # disjuntos são conflito, como sempre. Com uma lista longa, o
+            # cupom pode estar depois da janela (Promotom 114898, 19/11: o
+            # R$ 100/999 fora dela): aí só o TEXTO INTEIRO confirma o
+            # conflito — sem confirmação, não veta.
+            if not (leitura_completa(titulo or "") and leitura_completa(texto_post)) \
+                    and identidade_numerica.relacao(
+                        identidade_numerica.beneficios(titulo or "", plat),
+                        identidade_numerica.beneficios(texto_post, plat)
+                    ) != identidade_numerica.CONFLITO:
+                log_out.info(
+                    f"🧬 [VALOR_NAO_CONFIRMADO] post:{mid} — valor completo "
+                    f"{vals}: leitura do cabeçalho incompleta e o texto "
+                    f"inteiro não confirma o conflito — não veta")
+            else:
+                log_out.info(
+                    f"🧬 [VALOR_DIFERENTE] post:{mid} recusado — valor completo "
+                    f"{vals}: cupons diferentes, mesmo com outra chave em comum")
+                continue
         if (ofs & chaves) <= meus:
             # só o valor em comum: os nomes não podem brigar
             if meu_perfil is None:
@@ -485,14 +506,35 @@ def numeros_em_conflito(texto_a: str, texto_b: str, plat: str) -> bool:
 #   · benefícios COMPATÍVEIS (identidade_numerica.relacao) — nenhum campo
 #     declarado em conflito, nenhuma dúvida de leitura ou de pareamento;
 #   · nomes que não brigam (nome dos dois lados e diferente → não);
+#   · páginas que não se contradizem: os dois lados com página de campanha
+#     ESPECÍFICA e as duas DIFERENTES → não junta, nem com a condição
+#     numérica igual ([NUMERO_PAGINA_DIFERENTE]);
 #   · e UMA prova além do número:
 #       numeros  uma condição declarada dos dois lados e igual (piso, teto,
 #                compra máxima ou a mesma categoria);
-#       pagina   a MESMA página de campanha exibida (fato `link|`), que não
-#                é a raiz e que NENHUM outro post vivo exibe — página que
-#                serve mais de um cupom vivo é vitrine, nunca prova.
+#       pagina   a MESMA página de campanha ESPECÍFICA exibida (fato
+#                `link|`) que NENHUM outro post vivo exibe.
 # Mais de um post → nenhum (na dúvida, não funde). O tempo só descobre: os
 # candidatos são os posts vivos (vida da oferta), nunca prova nem prazo.
+#
+# PÁGINA (classe_da_pagina), sempre a CANÔNICA — o destino resolvido do
+# link, sem `www.`, sem barra final e sem parâmetro de rastreio/afiliado:
+# dois links curtos que levam à mesma página nunca são "páginas
+# diferentes". Três classes:
+#   raiz        a página inicial do domínio (eh_pagina_raiz): vitrine de
+#               tudo — nunca prova, nunca contradiz;
+#   vitrine     página que o próprio canal já viu servir cupons em
+#               CONFLITO (vivos ou encerrados, enquanto o banco os retém) —
+#               nunca prova, nunca contradiz. Medido nas 5 fontes (01/10–
+#               21/11): `amazon.com.br/b?node=214025934011` serviu R$ 150/
+#               1499, 25%/40, R$ 70/349, 35%/50 e 20%/80/50;
+#               `/events/ofertasmensais`, três cupons de primeira compra;
+#               `/deals`, quase todos. A vitrine se reconhece pelo que ela
+#               serviu, não pela URL — nenhuma lista fixa a manter;
+#   especifica  o resto: uma PSP, a landing de uma campanha.
+# Só a mensagem (ou o post) de UM cupom tem página de campanha: numa lista,
+# o 1º link é a página de um dos cupons, não da lista ("Cupons Amazon" do
+# Promotom 114898 abre em /blackfriday/2 e traz 20 PSPs).
 #
 # Mercado Livre e Shopee têm a Frente M (cupom_lancamento), a autoridade do
 # tempo entre lançamento e liberação (rajada, zona cinzenta): ali esta regra
@@ -503,13 +545,57 @@ def numeros_em_conflito(texto_a: str, texto_b: str, plat: str) -> bool:
 # ─────────────────────────────────────────────────────────────────
 PROVA_NUMEROS = "numeros"
 PROVA_PAGINA = "pagina"
+ESPECIFICA, VITRINE, RAIZ = "especifica", "vitrine", "raiz"
+_HISTORICO_DA_PAGINA = 12           # posts mais recentes lidos por página
+# Parâmetros que não mudam a página: rastreio, afiliado, idioma.
+_PARAMS_FORA_DA_PAGINA = frozenset({
+    "tag", "ref", "ref_", "ascsubtag", "linkcode", "linkid", "smid", "psc",
+    "th", "_encoding", "language", "forceinapp", "fbclid", "gclid",
+})
+
+
+def pagina_canonica(fato_ou_url: str) -> str:
+    """A página que um fato `<plat>|link|<url>` (ou uma URL) exibe, na forma
+    de COMPARAÇÃO: host sem `www.`, caminho sem barra final, só os
+    parâmetros que mudam a página (ex.: `node`), em ordem."""
+    url = (fato_ou_url.split("|", 2)[2] if eh_chave_link(fato_ou_url)
+           else (fato_ou_url or ""))
+    try:
+        p = urlparse(url)
+        host = (p.hostname or "").lower()
+        host = host[4:] if host.startswith("www.") else host
+        q = sorted((k, v) for k, v in parse_qsl(p.query)
+                   if k.lower() not in _PARAMS_FORA_DA_PAGINA
+                   and not k.lower().startswith(("utm_", "matt_")))
+        return host + p.path.rstrip("/") + (f"?{urlencode(q)}" if q else "")
+    except Exception:
+        return url.strip().lower()
+
+
+def classe_da_pagina(fato: str, plat: str) -> str:
+    """raiz | vitrine | especifica — ver o bloco acima. Lê o histórico da
+    página no banco (só leitura, no máximo _HISTORICO_DA_PAGINA posts)."""
+    url = fato.split("|", 2)[2] if eh_chave_link(fato) else fato
+    if eh_pagina_raiz(url):
+        return RAIZ
+    leituras = []
+    for mid in db_posts_com_identidade(fato, _HISTORICO_DA_PAGINA):
+        bs = identidade_numerica.beneficios(
+            (db_get_post(mid) or {}).get("texto") or "", plat)
+        if bs:
+            leituras.append(bs)
+    if any(identidade_numerica.relacao(x, y) == identidade_numerica.CONFLITO
+           for x, y in combinations(leituras, 2)):
+        return VITRINE
+    return ESPECIFICA
 
 
 def encontro_numerico(ofertas, texto: str, chat, msg_id, link: str = "",
                       destinos: tuple = (), container: str = ""):
     """(post, prova) — o único post vivo do mesmo cupom sem código provado
-    pelos números ou pela página única — ou None. Só para mensagem NOVA sem
-    família (quem chama garante). Nunca levanta: erro = post novo."""
+    pelos números ou pela página única, sem páginas específicas que se
+    contradigam — ou None. Só para mensagem NOVA sem família (quem chama
+    garante). Nunca levanta: erro = post novo."""
     if destinos or container:
         return None
     plat = cupom_lancamento.candidato(ofertas)
@@ -523,9 +609,16 @@ def encontro_numerico(ofertas, texto: str, chat, msg_id, link: str = "",
         if not meus:
             return None
         chat = str(chat)
-        pagina = next(iter(_paginas_exibidas({link} if link else (), plat)), "")
-        if pagina and len(db_overlap_posts([pagina])) != 1:
-            pagina = ""                   # vitrine: serve mais de um post
+        classes = {}
+
+        def classe(fato):
+            if fato not in classes:
+                classes[fato] = classe_da_pagina(fato, plat)
+            return classes[fato]
+
+        # a página da MENSAGEM só é página de campanha com UM cupom
+        minha = next(iter(_paginas_exibidas({link} if link else (), plat)), "")
+        minha_esp = None                  # calculada no 1º candidato
         meu_nome = None
         aceitos = []
         for mid in ids:
@@ -547,9 +640,23 @@ def encontro_numerico(ofertas, texto: str, chat, msg_id, link: str = "",
             nome = cupom_lancamento.perfil(est.get("texto") or "", plat).nome
             if meu_nome and nome and meu_nome != nome:
                 continue                  # nomes que brigam
+            if minha_esp is None:
+                minha_esp = (pagina_canonica(minha) if minha and len(meus) == 1
+                             and classe(minha) == ESPECIFICA else "")
+            paginas_dele = _paginas_exibidas(exibe, plat)
+            esp_dele = ({pagina_canonica(p) for p in paginas_dele
+                         if classe(p) == ESPECIFICA} if len(deles) == 1 else set())
+            if minha_esp and esp_dele and minha_esp not in esp_dele:
+                log_out.info(
+                    f"🧬 [NUMERO_PAGINA_DIFERENTE] msg=({chat},{msg_id}) "
+                    f"post:{mid} — páginas de campanha diferentes ({minha_esp}"
+                    f" × {sorted(esp_dele)}): não junta pelo número")
+                continue
             if identidade_numerica.provado_pelos_numeros(meus, deles):
                 aceitos.append((mid, PROVA_NUMEROS))
-            elif pagina and pagina in exibe:
+            elif (minha_esp and len(deles) == 1
+                  and minha_esp in {pagina_canonica(p) for p in paginas_dele}
+                  and len(db_overlap_posts([minha])) == 1):
                 aceitos.append((mid, PROVA_PAGINA))
     except Exception as e:
         log_out.error(f"❌ [NUMERO_ENCONTRO] {type(e).__name__}")

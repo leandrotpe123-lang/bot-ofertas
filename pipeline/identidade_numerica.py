@@ -46,8 +46,7 @@ from functools import lru_cache
 from typing import Iterable, Tuple
 
 from pipeline import cupom_lancamento
-from pipeline.assunto_oferta import (AMBIGUA, DECLARADA, escopos_declarados,
-                                     leitura_completa)
+from pipeline.assunto_oferta import AMBIGUA, DECLARADA, escopos_declarados
 
 CONFLITO, INCERTO, COMPATIVEL, SEM_DADOS = "conflito", "incerto", "compativel", "sem_dados"
 _PAPEIS = ("piso", "teto", "compra_max")
@@ -68,14 +67,6 @@ class Cupom:
         return (self.b.tipo, self.b.valor)
 
 
-class Leitura(tuple):
-    """Os cupons lidos de um texto e se a leitura foi COMPLETA (nenhum
-    benefício declarado além da janela do leitor E4). Leitura incompleta
-    nunca prova conflito pela AUSÊNCIA de um cupom: ele pode estar no que
-    não foi lido (ver relacao)."""
-    completa = True
-
-
 @lru_cache(maxsize=1024)
 def beneficios(texto: str, plat: str = "") -> tuple:
     """Os cupons que dizem algo do texto. Como cupom_lancamento._essenciais:
@@ -84,8 +75,16 @@ def beneficios(texto: str, plat: str = "") -> tuple:
     acima de R$80, limite R$50" é um cupom); o mesmo cupom escrito duas
     vezes conta uma vez. Diferente de lá, o escopo distingue: "30% OFF em
     Beleza" e "30% OFF em Itens Automotivos" são dois. Memoizado (o texto
-    de um post vivo não muda entre uma mensagem e outra)."""
-    pares = [Cupom(b, e) for b, e in escopos_declarados(texto or "", _PLATAFORMAS)]
+    de um post vivo não muda entre uma mensagem e outra).
+
+    Lê o TEXTO INTEIRO, não só a janela do cabeçalho de onde saem as chaves:
+    a ausência de um cupom só prova alguma coisa quando o texto todo foi
+    lido. Caso real: a lista "Cupons Amazon" do Promotom 114898 (19/11) traz
+    o "Ganhe R$ 100 em compras acima de R$ 999" depois das 300 primeiras
+    letras — pela janela, o avulso R$ 100/999 de outra fonte parecia outro
+    cupom."""
+    pares = [Cupom(b, e) for b, e in
+             escopos_declarados(texto or "", _PLATAFORMAS, texto_inteiro=True)]
 
     def mencao(c):
         return cupom_lancamento._so_mencao(c.b) and not c.escopo
@@ -97,9 +96,7 @@ def beneficios(texto: str, plat: str = "") -> tuple:
             continue
         if c not in fora:
             fora.append(c)
-    out = Leitura(fora)
-    out.completa = leitura_completa(texto or "")
-    return out
+    return tuple(fora)
 
 
 def nucleos(cs: Iterable) -> frozenset:
@@ -182,20 +179,16 @@ def relacao(xs, ys) -> str:
       sem_dados  um dos lados não declarou benefício legível;
       conflito   nenhum núcleo em comum, ou um núcleo em comum com condição
                  ou escopo declarado diferente dos dois lados (um par igual
-                 não esconde o conflito de outro cupom da lista) — com as
-                 duas leituras completas; senão, incerto;
+                 não esconde o conflito de outro cupom da lista);
       incerto    condição ambígua/resíduo, pareamento ambíguo, ou cupons a
                  mais dos DOIS lados (composições diferentes);
       compativel nada os separa — o que NÃO prova que são o mesmo cupom."""
-    completas = getattr(xs, "completa", True) and getattr(ys, "completa", True)
     xs, ys = tuple(xs or ()), tuple(ys or ())
     if not xs or not ys:
         return SEM_DADOS
     nx, ny, rels = _grupos(xs, ys)
     if not rels or any(r == _DIFERENTE for r, _gx, _gy in rels.values()):
-        # Conflito só com as DUAS leituras completas: o par que faltou pode
-        # estar no trecho que o leitor não alcançou — aí é dúvida.
-        return CONFLITO if completas else INCERTO
+        return CONFLITO
     if (nx - ny) and (ny - nx):
         return INCERTO
     if any(r == _INCERTA for r, _gx, _gy in rels.values()):

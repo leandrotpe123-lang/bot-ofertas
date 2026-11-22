@@ -144,6 +144,30 @@ def db_posts_vivos_com_prefixo(prefixo: str) -> list[int]:
         return []
 
 
+def db_posts_com_identidade(identity: str, limite: int = 12) -> list[int]:
+    """Os posts — VIVOS OU ENCERRADOS, enquanto o banco os retém — que
+    possuem ou exibem `identity`, do mais recente ao mais antigo (pela
+    janela), no máximo `limite`. Leitura pura. Uso: a identidade numérica
+    (familia) pergunta se uma página de campanha já serviu cupons
+    diferentes — a vitrine se reconhece pelo histórico, não pela URL."""
+    if not identity or limite <= 0:
+        return []
+    try:
+        with _db() as db:
+            rows = db.execute(
+                "SELECT x.msg_id_dest, MAX(pe.janela_fim) AS jf"
+                "  FROM (SELECT msg_id_dest FROM oferta_index WHERE identity = ?"
+                "        UNION"
+                "        SELECT msg_id_dest FROM post_exibida WHERE identity = ?) x"
+                "  JOIN post_estado pe ON pe.msg_id_dest = x.msg_id_dest"
+                " GROUP BY x.msg_id_dest ORDER BY jf DESC LIMIT ?",
+                (identity, identity, int(limite))).fetchall()
+        return [r[0] for r in rows]
+    except Exception as e:
+        log_db.error(f"❌ db_posts_com_identidade: {e}")
+        return []
+
+
 def db_ofertas_de_post(msg_id_dest: int) -> list[str]:
     """Todas as ofertas que compõem um post (caminho inverso, via
     idx_oi_dest). Usado para calcular ofertas novas na evolução e
