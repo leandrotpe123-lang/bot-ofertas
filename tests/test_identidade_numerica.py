@@ -43,6 +43,9 @@ trocado — marcado "variante" no nome.
       (fontes diferentes, um cupom completo, identidade estrita, nomes);
       compatível, igual sem condição, mesma fonte, lista, apagado e fundido
       → DESCONHECIDA, e a página não prova
+  20  regressão: a página só se liga ao texto pelo que o post EXIBE — a
+      posse (oferta_index) guarda a página antiga quando o mesmo post muda
+      de cupom e de página, e isso nunca vira evidência
 
 Cada cenário de publicação roda nas duas ordens e com as mensagens
 simultâneas.
@@ -252,7 +255,8 @@ def _msg(chat, texto, plat, url, codigos=None):
     return real(chat, texto, plat, url=url, codigos=codigos)
 
 
-def _cena(msgs, ordem="dir", modo=None, antes=(), encerrados=(), invalidar=None):
+def _cena(msgs, ordem="dir", modo=None, antes=(), encerrados=(), invalidar=None,
+          preparo=None):
     """Publica `encerrados` (e encerra o ciclo deles: só histórico), `antes`
     (na ordem) e depois `msgs` na `ordem` — dir, inv ou juntos. Devolve (nº
     de posts VIVOS das mensagens + antes, {msg_id: post}, linhas)."""
@@ -264,6 +268,8 @@ def _cena(msgs, ordem="dir", modo=None, antes=(), encerrados=(), invalidar=None)
     async def corpo(c):
         velhos = set()
         from database_conexao import _db
+        if preparo is not None:             # estado montado à mão (só histórico)
+            velhos |= await preparo(c)
         for i, n in enumerate(encerrados):  # cada um, uma ocasião PASSADA
             await E.pub(n)
             mid = E.principal_de(c, n)      # (fora do _db: o mutex não é reentrante)
@@ -995,6 +1001,91 @@ def test_19_compatibilidade_nao_prova_pagina(r):
         r.check(n == 1 and not any("[NUMERO_PAGINA_DIFERENTE]" in l for l in linhas)
                 and any("prova=numeros" in l for l in linhas),
                 f"19.desconhecida_x_especifica_nao_divergem.{ordem}", f"{n} {out} {linhas}")
+
+
+def _encerra(mid):
+    from database_conexao import _db
+    with _db() as db:
+        db.execute("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?", (1.0, mid))
+
+
+def _post_x_trocado(c, out):
+    """O post X nasce com o cupom A na página A, aprende a página A como
+    âncora de POSSE, e a MESMA mensagem é editada para o cupom B na página
+    B; depois o ciclo de X acaba. Devolve {X} (histórico)."""
+    async def corpo():
+        from database import db_exibida, db_get_post, db_ofertas_de_post
+        fato_a = familia.chave_link("amazon", PSP_NOVA)
+        fato_b = familia.chave_link("amazon", PSP_OUTRA)
+        x1 = real(FUMOTOM, CINQUENTA_80_LIMITE_50, "amazon", url=PSP_NOVA, msg_id=872001)
+        await E.pub(x1)
+        X = E.principal_de(c, x1)
+        out["_x"] = X
+        out["pipeline_nao_poe_pagina_na_posse"] = fato_a not in db_ofertas_de_post(X)
+        familia.absorver(X, [fato_a])         # a âncora da página A na posse
+        x2 = real(FUMOTOM, VINTE_100, "amazon", url=PSP_OUTRA, msg_id=872001)
+        await E.pub(x2, is_edit=True)         # o MESMO post: cupom B, página B
+        exibe = db_exibida(X)
+        out["mesmo_post"] = E.principal_de(c, x2) == X
+        out["posse_guarda_a_pagina_A"] = fato_a in db_ofertas_de_post(X)
+        out["exibe_B_e_nao_A"] = fato_b in exibe and fato_a not in exibe
+        out["texto_agora_e_B"] = "R$ 20 OFF em R$ 100" in ((db_get_post(X) or {}).get("texto") or "")
+        _encerra(X)
+        return {X}
+    return corpo()
+
+
+def test_20_pagina_so_pelo_que_o_post_exibe(r):
+    """Regressão: a classificação liga a página ao texto pelo que o post
+    EXIBE (post_exibida), nunca pela posse (oferta_index), que guarda
+    âncoras antigas quando o conteúdo muda. O post X exibiu o cupom A na
+    página A e passou a exibir o cupom B na página B; a âncora da página A
+    segue na posse de X. Um post de outra fonte com o cupom B na página A
+    NÃO tem par: X nunca exibiu B em A."""
+    fato_a = familia.chave_link("amazon", PSP_NOVA)
+    out = {}
+
+    async def corpo(c):
+        await _post_x_trocado(c, out)
+        y = real(SAMUEL, VINTE_100, "amazon", url=PSP_NOVA)       # outra fonte, B em A
+        await E.pub(y)
+        Y = E.principal_de(c, y)
+        _encerra(Y)
+        out["y_e_outro_post"] = Y is not None and Y != out["_x"]
+        out["classe_A"] = familia.classe_da_pagina(fato_a, "amazon")
+        z = real(PROMOTOM, VINTE_100, "amazon", url=PSP_NOVA)     # outra fonte EXIBE B em A
+        await E.pub(z)
+        _encerra(E.principal_de(c, z))
+        out["classe_A_com_dois_que_exibem"] = familia.classe_da_pagina(fato_a, "amazon")
+    E.cenario(corpo)
+    for k in ("pipeline_nao_poe_pagina_na_posse", "mesmo_post", "posse_guarda_a_pagina_A",
+              "exibe_B_e_nao_A", "texto_agora_e_B", "y_e_outro_post"):
+        r.check(out.get(k) is True, f"20.preparo.{k}", str(out))
+    r.check(out["classe_A"] == familia.DESCONHECIDA, "20.classe_A_sem_evidencia_falsa", out["classe_A"])
+    r.check(out["classe_A_com_dois_que_exibem"] == familia.ESPECIFICA,
+            "20.classe_A_positiva_quando_os_dois_exibem", out["classe_A_com_dois_que_exibem"])
+    # na publicação: a dupla sem prova numérica NÃO junta pela página A; com
+    # um segundo post que realmente exibe B em A, junta (prova=pagina)
+    for ordem in ORDENS:
+        async def prep(c, com_par=False):
+            velhos = await _post_x_trocado(c, {})
+            for fonte in ((SAMUEL, PROMOTOM) if com_par else (SAMUEL,)):
+                n = real(fonte, VINTE_100, "amazon", url=PSP_NOVA)
+                await E.pub(n)
+                mid = E.principal_de(c, n)
+                _encerra(mid)
+                velhos.add(mid)
+            return velhos
+        a = _msg(FADA, VINTE_SECO, "amazon", PSP_NOVA)
+        b = _msg(FUMOTOM, VINTE_100, "amazon", PSP_NOVA)
+        n, out2, linhas = _cena((a, b), ordem, preparo=prep)
+        r.check(n == 2 and not any("[NUMERO_ENCONTRO]" in l for l in linhas),
+                f"20.publica.sem_evidencia_falsa.{ordem}", f"{n} {out2} {linhas}")
+        a = _msg(FADA, VINTE_SECO, "amazon", PSP_NOVA)
+        b = _msg(FUMOTOM, VINTE_100, "amazon", PSP_NOVA)
+        n, out2, linhas = _cena((a, b), ordem, preparo=lambda c: prep(c, com_par=True))
+        r.check(n == 1 and any("prova=pagina" in l for l in linhas),
+                f"20.publica.controle_dois_que_exibem.{ordem}", f"{n} {out2} {linhas}")
 
 
 if __name__ == "__main__":

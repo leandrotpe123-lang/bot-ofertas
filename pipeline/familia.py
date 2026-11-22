@@ -40,7 +40,7 @@ import config
 from database import (db_absorver_ofertas, db_exibida, db_get_post,
                       db_ofertas_de_post, db_origens_do_post,
                       db_overlap_posts, db_posts_vivos_com_prefixo,
-                      db_textos_com_identidade)
+                      db_textos_que_exibem)
 from logger import log_out
 from plataformas import registry
 from pipeline import cupom_lancamento, identidade_numerica
@@ -522,7 +522,10 @@ def numeros_em_conflito(texto_a: str, texto_b: str, plat: str) -> bool:
 # dois links curtos que levam à mesma página nunca são "páginas
 # diferentes". Quatro classes, pelo que o próprio canal já viu a página
 # servir (posts vivos ou encerrados, enquanto o banco os retém; os
-# _HISTORICO_DA_PAGINA mais recentes) — nenhuma lista fixa de URLs:
+# _HISTORICO_DA_PAGINA mais recentes) — nenhuma lista fixa de URLs. "Servir"
+# é EXIBIR: só post_exibida liga a página ao texto no ar; a posse
+# (oferta_index) guarda âncoras antigas e nunca prova que o texto atual
+# foi publicado naquela página:
 #   raiz         a página inicial do domínio (eh_pagina_raiz): vitrine de
 #                tudo;
 #   vitrine      EVIDÊNCIA de que serve cupons diferentes: dois posts dela
@@ -602,14 +605,14 @@ def pagina_canonica(fato_ou_url: str) -> str:
 
 def classe_da_pagina(fato: str, plat: str) -> str:
     """raiz | vitrine | especifica | desconhecida — ver o bloco acima. UMA
-    leitura do banco (db_textos_com_identidade: até _HISTORICO_DA_PAGINA
+    leitura do banco (db_textos_que_exibem: até _HISTORICO_DA_PAGINA
     posts válidos, só leitura); as leituras de benefício são memoizadas.
     Na dúvida, DESCONHECIDA."""
     url = fato.split("|", 2)[2] if eh_chave_link(fato) else fato
     if eh_pagina_raiz(url):
         return RAIZ
     leituras, passadas = [], []
-    for _mid, texto, encerrado, lider in db_textos_com_identidade(fato, _HISTORICO_DA_PAGINA):
+    for _mid, texto, encerrado, lider in db_textos_que_exibem(fato, _HISTORICO_DA_PAGINA):
         bs = identidade_numerica.beneficios(texto, plat)
         if not bs:
             continue

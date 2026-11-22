@@ -144,16 +144,23 @@ def db_posts_vivos_com_prefixo(prefixo: str) -> list[int]:
         return []
 
 
-def db_textos_com_identidade(identity: str, limite: int = 12) -> list[tuple]:
+def db_textos_que_exibem(identity: str, limite: int = 12) -> list[tuple]:
     """[(msg_id_dest, texto, encerrado, lider)] dos posts VÁLIDOS — vivos ou
-    encerrados, enquanto o banco os retém — que possuem ou exibem
-    `identity`, do mais recente ao mais antigo (pela janela), no máximo
-    `limite`. VÁLIDO: não fundido (o conteúdo vive no sobrevivente) e não
-    apagado pelo dono (delete_status). `encerrado`: o ciclo do post acabou
-    — uma ocasião PASSADA. `lider`: o chat da mensagem líder (a fonte da
-    ocasião; "" no legado). UMA consulta (índices idx_oi e idx_px_identity
-    + a chave de post_estado), só leitura. Uso: a identidade numérica
-    (familia.classe_da_pagina) lê o que uma página já serviu."""
+    encerrados, enquanto o banco os retém — que EXIBEM `identity`
+    (post_exibida), do mais recente ao mais antigo (pela janela), no máximo
+    `limite`. UMA consulta (idx_px_identity + a chave de post_estado), só
+    leitura.
+
+    Só a EXIBIÇÃO liga o texto à página. post_exibida é a composição do
+    conteúdo no ar e é trocada junto com post_estado.texto (publicação,
+    evolução, sincronização); oferta_index é a MEMÓRIA de posse e preserva
+    âncoras antigas quando o conteúdo muda — juntar as duas associaria uma
+    página antiga ao texto NOVO do mesmo post (evidência histórica falsa).
+
+    VÁLIDO: não fundido (o conteúdo vive no sobrevivente) e não apagado
+    pelo dono (delete_status). `encerrado`: o ciclo do post acabou — uma
+    ocasião PASSADA. `lider`: o chat da mensagem líder (a fonte da ocasião;
+    "" no legado). Uso: familia.classe_da_pagina."""
     if not identity or limite <= 0:
         return []
     try:
@@ -161,17 +168,15 @@ def db_textos_com_identidade(identity: str, limite: int = 12) -> list[tuple]:
             rows = db.execute(
                 "SELECT pe.msg_id_dest, pe.texto, (pe.janela_fim <= ?),"
                 "       COALESCE(pe.lider, '')"
-                "  FROM post_estado pe"
-                " WHERE pe.msg_id_dest IN ("
-                "   SELECT msg_id_dest FROM oferta_index WHERE identity = ?"
-                "   UNION"
-                "   SELECT msg_id_dest FROM post_exibida WHERE identity = ?)"
+                "  FROM post_exibida px"
+                "  JOIN post_estado pe ON pe.msg_id_dest = px.msg_id_dest"
+                " WHERE px.identity = ?"
                 "   AND pe.fused_into IS NULL AND pe.delete_status IS NULL"
                 " ORDER BY pe.janela_fim DESC, pe.msg_id_dest DESC LIMIT ?",
-                (time.time(), identity, identity, int(limite))).fetchall()
+                (time.time(), identity, int(limite))).fetchall()
         return [(r[0], r[1] or "", bool(r[2]), str(r[3] or "")) for r in rows]
     except Exception as e:
-        log_db.error(f"❌ db_textos_com_identidade: {e}")
+        log_db.error(f"❌ db_textos_que_exibem: {e}")
         return []
 
 
