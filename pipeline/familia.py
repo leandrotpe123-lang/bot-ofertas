@@ -531,17 +531,30 @@ def numeros_em_conflito(texto_a: str, texto_b: str, plat: str) -> bool:
 #                25%/40, R$ 70/349, 35%/50 e 20%/80/50;
 #                `/events/ofertasmensais`, três cupons de primeira compra;
 #                `/deals`, quase todos;
-#   especifica   EVIDÊNCIA de que é a página de UM cupom: ao menos
-#                _EVIDENCIA_DA_PAGINA posts ENCERRADOS dela (ocasiões
-#                passadas, não fundidos), todos COMPATÍVEIS entre si (o
-#                mesmo cupom visto de novo), e nenhum post — vivo ou não —
-#                em conflito. Ex.: a Caça ao Tesouro (`/b?node=223186559011`),
-#                R$ 20/60 em 13, 14, 15 e 21/11. Os posts VIVOS nunca contam
-#                como evidência de "específica": o post que a ponte vai
-#                julgar não pode provar a página que o prova;
-#   desconhecida o resto: página nova, um post encerrado só, leitura em
-#                dúvida. Não ter visto conflito NÃO prova que a página é de
-#                um cupom só (um post de `/deals` parece específico).
+#   especifica   PROVA AFIRMATIVA de que é a página de UM cupom — tudo
+#                junto:
+#                · ocasiões PASSADAS válidas (posts encerrados, não
+#                  fundidos, não apagados pelo dono) de ao menos
+#                  _EVIDENCIA_DA_PAGINA FONTES diferentes (o líder de cada
+#                  post; líder vazio, do legado, não conta): observações
+#                  independentes;
+#                · cada uma, UM cupom completo, e todas o MESMO cupom pela
+#                  régua estrita (identidade_numerica.mesmo_cupom_completo:
+#                  mesmo núcleo, mesmo escopo, cada condição no mesmo estado
+#                  com o mesmo valor, nada ambíguo);
+#                · nomes de campanha que não brigam;
+#                · e nenhum post da página, vivo ou não, em conflito.
+#                Ex.: a Caça ao Tesouro (`/b?node=223186559011`), R$ 20/60
+#                em 13, 14, 15 e 21/11, por três fontes.
+#                NÃO é evidência: benefícios só compatíveis ("40% OFF,
+#                limite R$ 300" × "40% OFF"), leituras iguais sem condição
+#                declarada ("50% OFF" × "50% OFF"), a mesma fonte repetida,
+#                e listas — duas cópias da mesma lista não fazem do 1º link
+#                a página de todos os cupons dela. Posts VIVOS nunca contam
+#                como evidência: o post que a ponte vai julgar não pode
+#                provar a página que o prova;
+#   desconhecida o resto: página nova, histórico insuficiente, ambíguo ou
+#                inválido. Não ter visto conflito NÃO prova nada.
 # Raiz, vitrine e desconhecida nunca provam e nunca contradizem: só a
 # página ESPECÍFICA prova (pagina) e só duas específicas diferentes
 # separam ([NUMERO_PAGINA_DIFERENTE]).
@@ -561,7 +574,7 @@ PROVA_PAGINA = "pagina"
 ESPECIFICA, VITRINE, RAIZ, DESCONHECIDA = (
     "especifica", "vitrine", "raiz", "desconhecida")
 _HISTORICO_DA_PAGINA = 12           # posts mais recentes lidos por página
-_EVIDENCIA_DA_PAGINA = 2            # posts do MESMO cupom para "específica"
+_EVIDENCIA_DA_PAGINA = 2            # FONTES distintas (ocasiões independentes)
 # Parâmetros que não mudam a página: rastreio, afiliado, idioma.
 _PARAMS_FORA_DA_PAGINA = frozenset({
     "tag", "ref", "ref_", "ascsubtag", "linkcode", "linkid", "smid", "psc",
@@ -590,28 +603,32 @@ def pagina_canonica(fato_ou_url: str) -> str:
 def classe_da_pagina(fato: str, plat: str) -> str:
     """raiz | vitrine | especifica | desconhecida — ver o bloco acima. UMA
     leitura do banco (db_textos_com_identidade: até _HISTORICO_DA_PAGINA
-    posts, só leitura); as leituras de benefício são memoizadas."""
+    posts válidos, só leitura); as leituras de benefício são memoizadas.
+    Na dúvida, DESCONHECIDA."""
     url = fato.split("|", 2)[2] if eh_chave_link(fato) else fato
     if eh_pagina_raiz(url):
         return RAIZ
     leituras, passadas = [], []
-    for _mid, texto, encerrado in db_textos_com_identidade(fato, _HISTORICO_DA_PAGINA):
+    for _mid, texto, encerrado, lider in db_textos_com_identidade(fato, _HISTORICO_DA_PAGINA):
         bs = identidade_numerica.beneficios(texto, plat)
-        if bs:
-            leituras.append(bs)
-            if encerrado:
-                passadas.append(bs)
+        if not bs:
+            continue
+        leituras.append(bs)
+        if encerrado:
+            passadas.append((bs, lider, texto))
     if any(identidade_numerica.relacao(x, y) == identidade_numerica.CONFLITO
            for x, y in combinations(leituras, 2)):
         return VITRINE
-    # Leituras IDÊNTICAS são o mesmo conjunto de cupons (a lista copiada
-    # por outra fonte), mesmo quando o pareamento item a item fica ambíguo
-    # dentro dela ("30% de desconto em 1 item(ns)" casa com dois 30%).
-    if (len(passadas) >= _EVIDENCIA_DA_PAGINA
-            and all(x == y or identidade_numerica.relacao(x, y) == identidade_numerica.COMPATIVEL
-                    for x, y in combinations(passadas, 2))):
-        return ESPECIFICA
-    return DESCONHECIDA
+    if len({lider for _bs, lider, _t in passadas if lider}) < _EVIDENCIA_DA_PAGINA:
+        return DESCONHECIDA               # sem ocasiões passadas de fontes
+                                          # diferentes (líder vazio: legado)
+    if not all(identidade_numerica.mesmo_cupom_completo(x, y)
+               for (x, _l1, _t1), (y, _l2, _t2) in combinations(passadas, 2)):
+        return DESCONHECIDA               # compatível não é o mesmo cupom
+    nomes = {cupom_lancamento.perfil(t, plat).nome for _bs, _l, t in passadas} - {""}
+    if len(nomes) > 1:
+        return DESCONHECIDA               # nomes de campanha que brigam
+    return ESPECIFICA
 
 
 def encontro_numerico(ofertas, texto: str, chat, msg_id, link: str = "",

@@ -145,30 +145,31 @@ def db_posts_vivos_com_prefixo(prefixo: str) -> list[int]:
 
 
 def db_textos_com_identidade(identity: str, limite: int = 12) -> list[tuple]:
-    """[(msg_id_dest, texto, encerrado)] dos posts — VIVOS OU ENCERRADOS,
-    enquanto o banco os retém — que possuem ou exibem `identity`, do mais
-    recente ao mais antigo (pela janela), no máximo `limite`. `encerrado`:
-    o ciclo do post acabou (janela fechada) e ele não foi fundido — uma
-    ocasião PASSADA e independente. UMA consulta (índices idx_oi e
-    idx_px_identity + a chave de post_estado), só leitura. Uso: a
-    identidade numérica (familia.classe_da_pagina) lê o que uma página já
-    serviu — a vitrine e a página específica se reconhecem pelo histórico,
-    não pela URL."""
+    """[(msg_id_dest, texto, encerrado, lider)] dos posts VÁLIDOS — vivos ou
+    encerrados, enquanto o banco os retém — que possuem ou exibem
+    `identity`, do mais recente ao mais antigo (pela janela), no máximo
+    `limite`. VÁLIDO: não fundido (o conteúdo vive no sobrevivente) e não
+    apagado pelo dono (delete_status). `encerrado`: o ciclo do post acabou
+    — uma ocasião PASSADA. `lider`: o chat da mensagem líder (a fonte da
+    ocasião; "" no legado). UMA consulta (índices idx_oi e idx_px_identity
+    + a chave de post_estado), só leitura. Uso: a identidade numérica
+    (familia.classe_da_pagina) lê o que uma página já serviu."""
     if not identity or limite <= 0:
         return []
     try:
         with _db() as db:
             rows = db.execute(
-                "SELECT pe.msg_id_dest, pe.texto,"
-                "       (pe.janela_fim <= ? AND pe.fused_into IS NULL)"
+                "SELECT pe.msg_id_dest, pe.texto, (pe.janela_fim <= ?),"
+                "       COALESCE(pe.lider, '')"
                 "  FROM post_estado pe"
                 " WHERE pe.msg_id_dest IN ("
                 "   SELECT msg_id_dest FROM oferta_index WHERE identity = ?"
                 "   UNION"
                 "   SELECT msg_id_dest FROM post_exibida WHERE identity = ?)"
+                "   AND pe.fused_into IS NULL AND pe.delete_status IS NULL"
                 " ORDER BY pe.janela_fim DESC, pe.msg_id_dest DESC LIMIT ?",
                 (time.time(), identity, identity, int(limite))).fetchall()
-        return [(r[0], r[1] or "", bool(r[2])) for r in rows]
+        return [(r[0], r[1] or "", bool(r[2]), str(r[3] or "")) for r in rows]
     except Exception as e:
         log_db.error(f"❌ db_textos_com_identidade: {e}")
         return []
