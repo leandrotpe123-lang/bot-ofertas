@@ -859,3 +859,95 @@ def beneficios_declarados(texto: str) -> tuple:
     AMBIGUA), mais o `residuo` não interpretado. Pura. Ver o bloco acima."""
     t = _sem_acento((texto or "")[:_ESCOPO_BENEFICIO].lower())
     return _ler_beneficios(_sem_linha_cortada(t, texto))
+
+
+# ══════════ [Identidade numérica] ESCOPO DECLARADO DE CADA BENEFÍCIO ══════════
+# O número sozinho não separa categorias: "Cupons Amazon ⏎ 30% OFF em Beleza
+# ⏎ 30% OFF em Itens Automotivos" (Promotom 110729, Samuel 119230, Fada
+# 17561 — 05/10, a mesma lista da Mega Oferta Prime) são DOIS cupons de 30%.
+# Sem nome declarado (o título não cita a plataforma), os dois liam o mesmo
+# benefício — piso, teto e compra máxima ausentes — e a régua os dava iguais.
+#
+# O ESCOPO é a categoria que a própria linha do benefício declara DEPOIS
+# dele, pela preposição: "30% OFF em Beleza", "R$ 30 OFF em R$ 150 em Moda",
+# "50% OFF no mais barato levando 2". Só o trecho do benefício até o
+# próximo benefício da mesma linha; sem link, sem parêntese, sem as
+# condições já lidas (piso, teto, compra máxima), sem valores. Sobra o
+# conjunto de palavras (radical: plural e gênero não separam). Conjunto
+# vazio = AUSENTE — nunca "sem categoria": a fonte só não escreveu.
+#
+# Fora, de propósito: o título ("Shopee Figurinhas, ganhe cupons de até
+# R$ 100 OFF" — o nome é da régua de nome) e a chamada antes do benefício
+# ("Liberou mais cupons! R$ 20 em R$ 60"). Palavras genéricas de escopo
+# (produtos, itens, selecionados, compras, lojas…) não declaram categoria.
+_RE_ESCOPO_PREP = re.compile(r"\b(?:em|no|na|nos|nas)\s+(.*)$")
+_RE_ESCOPO_LIXO = re.compile(
+    r"https?://\S+|\([^)]*\)|r\$\s*\d[\d.,]*|\d+\s*%|\d+")
+_ESCOPO_GENERICO = frozenset({
+    "off", "desconto", "descontos", "cashback", "volta", "reais", "real",
+    "valor", "valores", "minimo", "limite", "limitado", "limitada", "acima",
+    "produto", "produtos", "item", "itens", "selecionado", "selecionada",
+    "selecionados", "selecionadas", "compra", "compras", "pedido", "pedidos",
+    "loja", "lojas", "site", "todo", "toda", "todos", "todas", "tudo",
+    "varios", "diversos", "categoria", "categorias", "pagina", "carrinho",
+    "frete", "gratis", "primeira", "usar", "use", "aplicar", "resgatar",
+})
+
+
+def _radical_escopo(w: str) -> str:
+    w = re.sub(r"s$", "", w)
+    return re.sub(r"[ao]$", "", w)
+
+
+def _palavras_de_escopo(trecho: str, fora: frozenset) -> frozenset:
+    t = _RE_ESCOPO_LIXO.sub(" ", _sem_condicoes(trecho))
+    m = _RE_ESCOPO_PREP.search(t)
+    if not m:
+        return frozenset()
+    return frozenset(
+        _radical_escopo(w) for w in re.findall(r"[a-z]+", m.group(1))
+        if len(w) >= _NOME_MIN_LETRAS and w not in fora)
+
+
+def leitura_completa(texto: str) -> bool:
+    """[Identidade numérica] A leitura de beneficios_declarados (as primeiras
+    _ESCOPO_BENEFICIO letras) cobriu TODOS os benefícios do texto? False
+    quando o resto do texto — a partir da primeira linha não lida — ainda
+    declara benefício. Caso real: a lista da Mega Oferta Prime (Promotom
+    110729) PUBLICADA, com os links convertidos (mais longos), deixa "30% OFF
+    em Itens Automotivos" fora da janela; contra o item avulso de outra
+    fonte, o cupom não lido parecia não existir. Linhas de produto com preço
+    ("= R$ 7") não são benefício e não contam."""
+    texto = texto or ""
+    if len(texto) <= _ESCOPO_BENEFICIO:
+        return True
+    t = _sem_linha_cortada(
+        _sem_acento(texto[:_ESCOPO_BENEFICIO].lower()), texto)
+    if "\n" in t:
+        resto = "\n".join(texto.split("\n")[t.count("\n") + 1:])
+    else:
+        resto = texto[_ESCOPO_BENEFICIO:]
+    return not _ler_beneficios(_sem_acento(resto.lower()))
+
+
+def escopos_declarados(texto: str, plataformas: frozenset = frozenset()) -> tuple:
+    """((BeneficioDeclarado, escopo), …) na ordem de beneficios_declarados;
+    `escopo` é o frozenset de radicais da categoria declarada na linha do
+    benefício, vazio quando AUSENTE. `plataformas`: nomes de plataforma a
+    tirar ("amazon", "mercado"…). Pura. Ver o bloco acima."""
+    t = _sem_linha_cortada(
+        _sem_acento((texto or "")[:_ESCOPO_BENEFICIO].lower()), texto)
+    bs = _ler_beneficios(t)
+    fora = (_NOME_CUPOM | _NOME_MOLDURA | _NOME_CONECTIVO | _ESCOPO_GENERICO
+            | frozenset(plataformas))
+    posicoes = sorted({b.posicao for b in bs})
+    out = []
+    for b in bs:
+        ini = b.posicao
+        fim_linha = t.find("\n", ini)
+        fim = len(t) if fim_linha < 0 else fim_linha
+        prox = [p for p in posicoes if ini < p < fim]
+        if prox:
+            fim = prox[0]
+        out.append((b, _palavras_de_escopo(t[ini:fim], fora)))
+    return tuple(out)
