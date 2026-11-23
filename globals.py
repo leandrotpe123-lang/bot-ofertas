@@ -107,6 +107,33 @@ def midia_aceita_drop(post_id: int) -> None:
     _MIDIA_ACEITA.pop(post_id, None)
 
 
+# ── [Mesma fonte] impressão do texto de cada mensagem de origem ───
+# (chat, msg_id) → decisao.impressao do texto. A regra "mesma fonte
+# repostou" (publicacao) compara a mensagem nova com as ANTERIORES da
+# mesma fonte no post: só a fonte contra ela mesma diz "nada mudou".
+# Só memória do processo: sem a impressão de uma delas (reinício), a
+# regra não dispara — vale o comportamento anterior.
+_TEXTO_ORIGEM: "OrderedDict[tuple, str]" = OrderedDict()
+_TEXTO_ORIGEM_LIMIT = 20000
+
+
+def texto_origem_get(chat, msg_id) -> str:
+    """Impressão do texto daquela mensagem, ou "" quando não se sabe."""
+    return _TEXTO_ORIGEM.get((str(chat), int(msg_id)), "")
+
+
+def texto_origem_set(chat, msg_id, impressao: str) -> None:
+    """Registra (ou atualiza, na edição) a impressão da mensagem. Texto
+    vazio não é fato: nunca entra."""
+    if not impressao or msg_id is None:
+        return
+    chave = (str(chat), int(msg_id))
+    _TEXTO_ORIGEM[chave] = impressao
+    _TEXTO_ORIGEM.move_to_end(chave)
+    if len(_TEXTO_ORIGEM) > _TEXTO_ORIGEM_LIMIT:
+        _TEXTO_ORIGEM.popitem(last=False)
+
+
 # ── HTTP Session singleton ────────────────────────────────────────
 _http_session: Optional[aiohttp.ClientSession] = None
 
@@ -161,6 +188,7 @@ def _init_globals():
     _IDS_PROC.clear()
     _atomic_mem.clear()
     _MIDIA_ACEITA.clear()   # [E4.0] mesmo tratamento: clear, não reassign
+    _TEXTO_ORIGEM.clear()   # [Mesma fonte] idem
 
     # Contador int: reassign
     _w_ativos = 0
