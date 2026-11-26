@@ -30,8 +30,9 @@ from typing import Optional
 import globals as g
 import medicao_desempenho
 
-from database import db_exibida, db_get_post
+from database import db_exibida, db_get_post, db_origens_do_post
 from logger import log_out
+from pipeline.decisao import impressao
 from pipeline.decisao import (EVOLUIR, IGNORAR, RENASCER, SINCRONIZAR,
                               decidir)
 from pipeline import convergencia
@@ -53,6 +54,28 @@ from pipeline.publicacao_aplicadores import (
 )
 from pipeline.publicacao_estado import destino_vivo_de_origem
 from pipeline.publicacao_log import _log_decisao
+
+
+def _mesma_fonte_repostou(norm, msg_id_rel: int, ofertas) -> bool:
+    """[Mesma fonte] O candidato é PRODUTO, a mesma fonte já está ligada
+    ao post, e o texto desta mensagem difere (decisao.impressao) do de
+    TODAS as mensagens dessa fonte ligadas ao post. A própria mensagem,
+    se já ligada (a recuperada, a reentregue), está entre elas e é igual
+    a si mesma: nunca é reenvio. Sem a impressão de alguma (reinício do
+    processo): False — o comportamento anterior. Só leitura; quem decide
+    é decisao.decidir."""
+    if not any(eh_chave_produto(k) for k in (ofertas or ())):
+        return False
+    chat = str(getattr(norm, "chat", "") or "")
+    msg_id = getattr(norm, "msg_id", None)
+    if not chat or msg_id is None:
+        return False
+    ligadas = {(str(o), int(m)) for o, m in db_origens_do_post(msg_id_rel)}
+    anteriores = [g.texto_origem_get(chat, m) for o, m in ligadas if o == chat]
+    nova = impressao(getattr(norm, "texto_limpo", "") or "")
+    if not anteriores or not nova or not all(anteriores):
+        return False
+    return all(a != nova for a in anteriores)
 
 
 async def enviar(montada: MensagemMontada,
@@ -77,6 +100,12 @@ async def enviar(montada: MensagemMontada,
     """
     ofertas: list = enr.ofertas
     score:   int  = enr.score
+    if norm is not None:
+        # [Mesma fonte] o que esta mensagem DIZ, para a próxima da mesma
+        # fonte saber se "nada mudou" (_mesma_fonte_repostou). Na edição,
+        # atualiza. Só memória.
+        g.texto_origem_set(norm.chat, norm.msg_id,
+                           impressao(getattr(norm, "texto_limpo", "") or ""))
     # Destinos declarados do candidato — prontos do enriquecimento,
     # consumidos pela família e pela decisão. Vazio = comportamento
     # de antes.
@@ -416,13 +445,20 @@ async def _enviar_inner(montada: MensagemMontada,
                         composicao = familia.relacao_composicao(
                             list(ofertas) + list(composta.retidas),
                             exibida_rel)
+                # [Mesma fonte] FATO de origem, lido sob o lock e
+                # CONGELADO como os outros: a mesma fonte já está ligada
+                # ao post por OUTRA mensagem. A regra é da decisão.
+                mesma_fonte = (not is_edit
+                               and _mesma_fonte_repostou(norm, msg_id_rel,
+                                                         ofertas))
                 d = decidir(norm, montada, score, estado, agora, is_edit,
                             midia_key_aceita=chave_aceita,
                             midia_candidata=norm.tem_midia,
                             destino_candidato=destino_candidato,
                             destino_post=destino_post,
                             composicao=composicao,
-                            retencao=composta is not None)
+                            retencao=composta is not None,
+                            mesma_fonte=mesma_fonte)
 
                 # ══ [E5.0] PORTÃO A — MATERIALIZAÇÃO SOB DEMANDA ══
                 # Só quando a política AUTORIZOU tocar a imagem
@@ -449,7 +485,8 @@ async def _enviar_inner(montada: MensagemMontada,
                                     destino_candidato=destino_candidato,
                                     destino_post=destino_post,
                                     composicao=composicao,
-                                    retencao=composta is not None)
+                                    retencao=composta is not None,
+                                    mesma_fonte=mesma_fonte)
 
                 # [ML lista] Só a EVOLUÇÃO leva o texto composto. Na
                 # SINCRONIZAÇÃO o líder espelha a PRÓPRIA mensagem e o
@@ -546,7 +583,7 @@ async def _enviar_inner(montada: MensagemMontada,
                         ofertas_renasce = familia.unir(msg_id_rel, ofertas)
                         log_out.info(
                             f"🐣 TL | id={montada.msg_id} chat={norm.chat} | "
-                            f"RENASCIMENTO | supersede={msg_id_rel}")
+                            f"{d.motivo} | supersede={msg_id_rel}")
                         # ══ [E5.0] PORTÃO B — RENASCER ══
                         # RENASCER é PUBLICAÇÃO NOVA e NÃO passa por
                         # _com_midia: chega aqui com trocar_midia=False.
