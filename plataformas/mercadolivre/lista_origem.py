@@ -50,6 +50,7 @@ ao do item MLB4394747756 da lista.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import re
@@ -182,6 +183,44 @@ def item_do_texto(texto: str, itens: Tuple[ItemLista, ...]) -> Optional[ItemList
     return next(iter(achados.values())) if len(achados) == 1 else None
 
 
+_RE_URL = re.compile(r"https?://\S+|\b(?:www\.)?\w[\w.-]*\.(?:la|com|br)/\S*", re.I)
+_RE_PRECO = re.compile(r"R\$\s*(\d{1,3}(?:\.\d{3})*|\d+)(?:,(\d{2}))?", re.I)
+
+
+def precos(texto: str) -> set:
+    """Valores em reais escritos no texto (R$ 56,90 → '56,90'), sem repetir."""
+    return {f"{m.group(1).replace('.', '')},{m.group(2) or '00'}"
+            for m in _RE_PRECO.finditer(texto or "")}
+
+
+def oferta_individual(texto: str) -> Optional[str]:
+    """Marca de uma oferta INDIVIDUAL cujo produto não foi reconhecido na
+    lista, ou None quando a mensagem é GENÉRICA.
+
+    Por que existe: o mesmo link de lista serve mensagens de produtos
+    diferentes. Quando o título não casa com nenhum item (abreviado,
+    reescrito), a identidade não pode cair na lista sozinha — duas ofertas
+    diferentes virariam uma. A mensagem de UMA oferta anuncia UM preço;
+    a de lista não anuncia nenhum, ou anuncia vários.
+
+      exatamente um preço → oferta individual: a marca é o texto da
+        mensagem SEM links, SEM números e sem acento/pontuação/caixa
+        (mudar o preço não muda a oferta; outro produto muda); cópia do
+        mesmo texto em outro grupo dá a mesma marca;
+      nenhum ou vários preços → None (genérica: a identidade é a lista).
+
+    Na dúvida, o erro escolhido é o de NÃO fundir: duas ofertas
+    diferentes nunca recebem a mesma marca; dois textos da mesma oferta
+    escritos de jeitos diferentes podem receber marcas diferentes."""
+    if len(precos(texto)) != 1:
+        return None
+    base = normalizar(_RE_URL.sub(" ", texto or ""))
+    base = " ".join(p for p in base.split() if not p.isdigit() and not any(c.isdigit() for c in p))
+    if len(base.replace(" ", "")) < _MIN_LETRAS:
+        return None
+    return hashlib.sha1(base.encode("utf-8")).hexdigest()[:12]
+
+
 # ══════════════════════════════════════════════════════════════════
 # REDE (anônima)
 # ══════════════════════════════════════════════════════════════════
@@ -199,8 +238,11 @@ async def _pedir(sessao_http: aiohttp.ClientSession, url: str,
             return resp.status, str(resp.url), corpo[:descoberta._TETO_BYTES + 1]
 
 
-def endereco(perfil: str, lista_id: str) -> str:
-    return f"{_BASE}/social/{perfil}/lists/{lista_id}"
+def endereco(perfil: str, lista_id: str, oferta: str = "") -> str:
+    """Endereço da lista. `oferta` (a marca de `oferta_individual`) vai
+    na query: é o que separa, na identidade, duas ofertas da mesma lista."""
+    base = f"{_BASE}/social/{perfil}/lists/{lista_id}"
+    return f"{base}?oferta={oferta}" if oferta else base
 
 
 async def ler_pagina(url: str, sessao_http: aiohttp.ClientSession):

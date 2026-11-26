@@ -357,6 +357,9 @@ _RE_LISTA_AFILIADO = re.compile(
 )
 
 
+_RE_OFERTA = re.compile(r"^[0-9a-f]{12}$")
+
+
 def lista_de(url: str):
     """(perfil, uuid) de `/social/<perfil>/lists/<uuid>`, ou None.
 
@@ -422,10 +425,20 @@ def extrai_identidade(url: str) -> IdentidadeProduto:
         # A lista não vira produto. O destino declarado é o uuid: o
         # mesmo link curto, ou outro que aponte para a mesma lista, é o
         # mesmo destino. Uuid fora da forma exata → sem declaração.
+        # `oferta=<12 hex>` (lista própria: oferta individual de produto
+        # não reconhecido) separa ofertas diferentes da MESMA lista.
         par = lista_de(url)
+        if not par:
+            return IdentidadeProduto(tipo_link=TipoLink.CAMPANHA, id_produto=AUSENTE)
+        chave = f"{IDENTIFICADOR}:lista_afiliado:{par[1]}"
+        try:
+            oferta = (parse_qs(urlparse(url).query).get("oferta") or [""])[0]
+        except Exception:
+            oferta = ""
+        if _RE_OFERTA.match(oferta or ""):
+            chave += f":oferta:{oferta}"
         return IdentidadeProduto(
-            tipo_link=TipoLink.CAMPANHA, id_produto=AUSENTE,
-            id_campanha=f"{IDENTIFICADOR}:lista_afiliado:{par[1]}" if par else None,
+            tipo_link=TipoLink.CAMPANHA, id_produto=AUSENTE, id_campanha=chave,
         )
 
     if cenario == CENARIO_VITRINE:
