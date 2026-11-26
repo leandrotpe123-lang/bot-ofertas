@@ -1,0 +1,653 @@
+"""
+MERCADO LIVRE — lista de afiliado de terceiro vira lista PRÓPRIA.
+
+CASO REAL (Promotom, 23/11/2026): a mensagem da forminha de pudim foi
+editada para o link da lista do dia `meli.la/2g5px1Z` →
+`/social/promotom/lists/d7ceb0c5-…` ("23112026": S25 Ultra + forminha).
+O createLink recusa lista de terceiro (error_code 111) e o bot
+descartava a mensagem (~2 por dia desde 23/11).
+
+O fluxo do site foi capturado pelo Léo em 26/11 (criar lista com o 1º
+item, link pelo Compartilhar) e lido no código público da janela
+"Adicionar à lista" (incluir item = `wishlist/elements/add`). As
+respostas falsas abaixo têm a FORMA das capturadas.
+
+  01  chave desligada: lista segue AUSENTE, nenhuma chamada à conta
+  02  caso real: cria com o 1º item, inclui o resto, link, prova;
+      publicada = NOSSO meli.la; identidade = o produto do texto (forminha)
+  03  mesma lista, mensagem do S25: mesma lista nossa, nenhuma chamada
+      de escrita; identidade = S25 (duas ofertas continuam duas)
+  04  texto sem título de item → identidade = a lista (uuid declarado)
+  05  texto com dois títulos → identidade = a lista
+  06  lista de origem cresce → só os itens novos entram; link igual
+  07  um item falha → os outros entram; o que falhou volta na próxima
+  08  credencial recusada (401) → AUSENTE, nada gravado, sessão do
+      createLink NÃO marcada como expirada
+  09  403 → token da página da conta → segue; corpo/headers sem segredo
+  10  prova: link de outro perfil / página que não confirma → AUSENTE
+  11  banco indisponível → AUSENTE sem criar lista
+  12  lista que já é nossa → AUSENTE sem chamadas
+  13  paginação: página + JSON (2 e 3); teto de itens
+  14  página seguinte falha → AUSENTE (nunca espelha lista pela metade)
+  15  duas mensagens simultâneas da mesma lista → UMA lista criada
+  16  item_do_texto (puro): acento/caixa/pontuação, título curto,
+      mesmo produto duas vezes, dois produtos
+  17  núcleo: o texto chega a quem declara `afilia_com_texto`; quem não
+      declara segue pela `afilia(url, sessao)`
+  17b núcleo: normalizar() passa o texto limpo a resolver_e_afiliar, que o
+      repassa explícito até a plataforma
+  18  links: lista_de e identidade (lista declara uuid; vitrine não)
+  19  nunca override, nunca favoritar, nunca apagar
+  20  nome recusado (4xx) → uma tentativa com sufixo da origem
+  21  4xx de item não abre o disjuntor (conta e credencial estão bem)
+  22  prova: página ainda vazia na 1ª leitura, com o item na 2ª → publica
+  23  o item anunciado não entrou na nossa lista → não publica (o cliente
+      não o acharia); quando entra, publica
+
+    python tests/test_ml_lista_propria.py
+"""
+import asyncio
+import json
+import os
+import re
+import sys
+from urllib.parse import parse_qs, urlparse
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import _harness_e5 as harness                                   # noqa: E402
+
+harness.preparar()
+
+import globals as g                                             # noqa: E402
+import plataformas                                              # noqa: E402
+from database import _init_db                                   # noqa: E402
+from database_conexao import _db                                # noqa: E402
+import database_lista_ml                                        # noqa: E402
+from pipeline import normalizacao_links as nl                   # noqa: E402
+from plataformas.contrato import AUSENTE, Afiliacao, Plataforma, TipoLink  # noqa: E402
+from plataformas.mercadolivre import afiliacao as ml            # noqa: E402
+from plataformas.mercadolivre import afiliado as ml_afiliado    # noqa: E402
+from plataformas.mercadolivre import cliente as ml_cliente      # noqa: E402
+from plataformas.mercadolivre import cliente_listas as cl       # noqa: E402
+from plataformas.mercadolivre import links as ml_links          # noqa: E402
+from plataformas.mercadolivre import lista_origem as lo         # noqa: E402
+from plataformas.mercadolivre import lista_propria as lp        # noqa: E402
+from plataformas.mercadolivre import sessao as ml_sessao        # noqa: E402
+
+plataformas.inicializar()
+_init_db()
+
+TAG = "nossatag"
+ORIGEM = "d7ceb0c5-6b0b-4e03-94a4-b613ebe2d292"
+NOSSA = "0f0f0f0f-1a2b-4c3d-8e9f-a0b1c2d3e4f5"
+NOSSO_LINK = "https://meli.la/NOSSA1"
+URL_LISTA = f"https://www.mercadolivre.com.br/social/promotom/lists/{ORIGEM}?matt_tool=54541970&forceInApp=true"
+
+# Os dois itens REAIS da lista 23112026 (estado da página, 26/11).
+S25 = {"metadata": {"id": "MLB5281521849", "product_id": "MLB45524778",
+                    "url": "www.mercadolivre.com.br/celular-samsung-galaxy-s25-ultra-5g-256gb-12gb-cam-quad/p/MLB45524778"},
+       "components": [{"type": "title", "title": {"text": "Celular Samsung Galaxy S25 Ultra 5g, 256gb, 12gb, Câm. Quád."}}]}
+PUDIM = {"metadata": {"id": "MLB4394747756", "product_id": "MLB29795850",
+                      "url": "www.mercadolivre.com.br/4-formas-pequena-bolo-pudim-n-16-furo-no-meio-modelo-padaria/p/MLB29795850"},
+         "components": [{"type": "title", "title": {"text": "4 Formas Pequena Bolo Pudim N 16 Furo No Meio Modelo Padaria"}}]}
+
+TEXTO_PUDIM = ("🔥 4 Formas Pequena Bolo Pudim N 16 Furo No Meio Modelo Padaria\n"
+               "💰 R$ 56,90\n🛒 https://meli.la/2g5px1Z")
+TEXTO_S25 = ("📱 Celular Samsung Galaxy S25 Ultra 5g, 256gb, 12gb, Câm. Quád.\n"
+             "💰 R$ 4.798 no Pix\nhttps://meli.la/2g5px1Z")
+
+
+def _card(n):
+    return {"metadata": {"id": f"MLB9{n:09d}", "product_id": f"MLB8{n:07d}",
+                         "url": f"www.mercadolivre.com.br/produto-{n}/p/MLB8{n:07d}"},
+            "components": [{"type": "title", "title": {"text": f"Produto De Teste Numero {n} Completo"}}]}
+
+
+def _html(props):
+    estado = {"appProps": {"pageProps": props}}
+    return ("<html><head><script>window.__PRELOADED_STATE__ = "
+            f"{json.dumps(estado, ensure_ascii=False)};</script></head><body></body></html>")
+
+
+class _Mundo:
+    """Mercado Livre falso: páginas públicas + API da conta."""
+
+    def __init__(self, cards=(S25, PUDIM)):
+        self.cards = list(cards)
+        self.nossos = []                 # item_ids na nossa lista
+        self.anonimos = []               # urls pedidas sem credencial
+        self.conta = []                  # (metodo, caminho, cabecalhos, corpo)
+        self.falha_item = set()
+        self.status = {}                 # (metodo, sufixo) -> status forçado
+        self.perfil_link = TAG
+        self.pagina_quebra = None
+        self.criadas = 0
+
+    # ── anônimo ──────────────────────────────────────────────────
+    async def pedir(self, sessao, url, json_=False):
+        self.anonimos.append(url)
+        await asyncio.sleep(0)
+        if url == NOSSO_LINK:
+            final = (f"https://www.mercadolivre.com.br/social/{self.perfil_link}/lists/{NOSSA}"
+                     "?matt_tool=11111111&forceInApp=true")
+            props = {"listId": NOSSA, "profilePath": TAG, "totalItems": len(self.nossos),
+                     "userId": "1", "listOwnerId": "1", "shareLink": NOSSO_LINK,
+                     "polycards": []}
+            return 200, final, _html(props)
+        if url.startswith("https://www.mercadolivre.com.br/social/api/lists/get-paginated-content"):
+            q = parse_qs(urlparse(url).query)
+            pagina = int(q["page"][0])
+            if self.pagina_quebra == pagina:
+                return 500, url, "erro"
+            ok = q.get("profilePath") == ["promotom"] and q.get("userId") == ["1433577301"]
+            if not ok:
+                return 400, url, '{"message":"Bad request","code":400}'
+            ini = (pagina - 1) * 16
+            dados = {"id": ORIGEM, "name": "23112026", "owner": "1433577301",
+                     "type": "AFFILIATE", "element_type": "ITEM",
+                     "item": {"polycards": self.cards[ini:ini + 16]},
+                     "pagination": {"page": pagina, "limit": 16, "total_results": len(self.cards)}}
+            return 200, url, json.dumps(dados)
+        if url.startswith(f"https://www.mercadolivre.com.br/social/promotom/lists/{ORIGEM}"):
+            props = {"listId": ORIGEM, "listName": "23112026", "totalItems": len(self.cards),
+                     "limit": 16, "page": "1", "shareLink": "https:\\u002F\\u002Fmeli.la\\u002F2g5px1Z",
+                     "profilePath": "promotom", "userId": "1433577301", "listOwnerId": "1433577301",
+                     "isOwner": False, "polycards": self.cards[:16]}
+            return 200, url, _html(props)
+        return 404, url, ""
+
+    # ── conta ────────────────────────────────────────────────────
+    async def enviar(self, sessao, metodo, url, cabecalhos, corpo):
+        caminho = url.split("/gz/navigation/api/")[-1] if "/gz/navigation/api/" in url else url
+        self.conta.append((metodo, caminho, dict(cabecalhos), corpo))
+        await asyncio.sleep(0)
+        for (m, suf), st in self.status.items():
+            if m == metodo and caminho.startswith(suf):
+                if isinstance(st, list):
+                    if st:
+                        return st.pop(0), ""
+                else:
+                    return st, ""
+        if url.endswith("/bookmarks/wishlist/hub"):
+            return 200, '<html><head><meta name="csrf-token" content="tok-pagina"></head></html>'
+        if metodo == "POST" and caminho.startswith("wishlist/list/create"):
+            self.criadas += 1
+            self.nossos.append(corpo["element"]["entity_id"])
+            return 200, json.dumps({"component": {"id": "bookmark_snackbar"},
+                                    "list": {"id": NOSSA, "name": corpo["name"], "type": "AFFILIATE",
+                                             "privacy": "PRIVATE", "elements": {"total": 0}}})
+        if metodo == "POST" and caminho == "wishlist/elements/add":
+            if corpo["entity_id"] in self.falha_item:
+                return 500, ""
+            self.nossos.append(corpo["entity_id"])
+            return 200, "{}"
+        if metodo == "GET" and caminho == f"wishlist/affiliate/share/{NOSSA}":
+            return 200, json.dumps({"component": {"id": "bookmark_snackbar"},
+                                    "metadata": {"affiliate": {"matt_tool": 11111111,
+                                                               "url_attribution_list_detail": NOSSO_LINK}}})
+        return 404, ""
+
+    def escritas(self):
+        return [(m, c) for m, c, _, _ in self.conta if m != "GET"]
+
+
+class _Ambiente:
+    def __init__(self, mundo, ligado=True):
+        self.mundo, self.ligado = mundo, ligado
+        self.expirou = []
+
+    def __enter__(self):
+        async def obter_sessao(cred, ger):
+            return object()
+
+        async def marcar(motivo):
+            self.expirou.append(motivo)
+        self.trocas = [
+            (lo, "_pedir", self.mundo.pedir), (cl, "_enviar", self.mundo.enviar),
+            (ml_cliente, "_obter_sessao", obter_sessao),
+            (ml_afiliado, "TAG", TAG), (ml_afiliado, "configurado", lambda: True),
+            (ml_sessao, "disponivel", lambda: True), (ml_sessao, "expirada", lambda: False),
+            (ml_sessao, "carregar", lambda: ml_sessao.Credencial(cookie="ck=SEGREDO1", csrf="tok-env")),
+            (ml_sessao, "geracao", lambda: 7), (ml_sessao, "marcar_expirada", marcar),
+            (lp, "_PROVA_ESPERA_S", 0),
+        ]
+        self.antes = [(m, n, getattr(m, n)) for m, n, _ in self.trocas]
+        for m, n, v in self.trocas:
+            setattr(m, n, v)
+        self.env_antes = os.environ.get("ML_LISTA_PROPRIA")
+        if self.ligado:
+            os.environ["ML_LISTA_PROPRIA"] = "1"
+        else:
+            os.environ.pop("ML_LISTA_PROPRIA", None)
+        return self
+
+    def __exit__(self, *exc):
+        for m, n, v in reversed(self.antes):
+            setattr(m, n, v)
+        if self.env_antes is None:
+            os.environ.pop("ML_LISTA_PROPRIA", None)
+        else:
+            os.environ["ML_LISTA_PROPRIA"] = self.env_antes
+        return False
+
+
+def _limpar():
+    with _db() as db:
+        db.execute("DELETE FROM ml_lista_propria")
+    cl._resetar_para_teste()
+    lp._LOCKS.clear()
+    g._init_globals()
+
+
+def _afilia(texto, url=URL_LISTA):
+    return asyncio.run(ml.afilia(url, None, texto))
+
+
+def _ident(res):
+    return ml_links.extrai_identidade(res.canonica)
+
+
+# ══════════════════════════════════════════════════════════════════
+def test_01_chave_desligada(r):
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m, ligado=False):
+        res = _afilia(TEXTO_PUDIM)
+    r.check(res is AUSENTE, "01.ausente_como_antes", res)
+    r.check(m.conta == [], "01.nenhuma_chamada_a_conta", m.conta)
+
+
+def test_02_caso_real_forminha(r):
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM)
+    r.check(isinstance(res, Afiliacao) and res.publicada == NOSSO_LINK, "02.publica_nosso_link", res)
+    idt = _ident(res)
+    r.check(idt.tipo_link == TipoLink.PRODUTO and idt.id_produto == "MLB29795850",
+            "02.identidade_forminha", idt)
+    criar = [c for c in m.conta if c[1].startswith("wishlist/list/create")]
+    r.check(len(criar) == 1, "02.cria_uma", m.conta)
+    corpo = criar[0][3]
+    r.check(corpo == {"name": "23112026", "description": "", "type": "affiliate", "icon": "",
+                      "element": {"entity_id": "MLB4394747756", "entity_type": "item",
+                                  "platform": "marketplace", "platform_id": 1}},
+            "02.corpo_criar_forma_capturada", corpo)
+    add = [c for c in m.conta if c[1] == "wishlist/elements/add"]
+    r.check(len(add) == 1 and add[0][3] == {"entity_id": "MLB5281521849", "entity_type": "item",
+                                             "platform": "marketplace", "platform_id": 1,
+                                             "list_ids": [NOSSA]},
+            "02.inclui_o_resto_so_acrescentando", add)
+    cab = criar[0][2]
+    r.check(cab.get("x-csrf-token") == "tok-env" and cab.get("X-XSRF-TOKEN") == "tok-env"
+            and cab.get("X-Requested-With") == "XMLHttpRequest" and cab.get("Cookie") == "ck=SEGREDO1"
+            and cab.get("Origin") == "https://myaccount.mercadolivre.com.br",
+            "02.cabecalhos_do_site", sorted(cab))
+    ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+    r.check(ok and reg == {"lista": NOSSA, "link": NOSSO_LINK,
+                           "itens": ["MLB4394747756", "MLB5281521849"]}, "02.registro", reg)
+    r.check(m.nossos == ["MLB4394747756", "MLB5281521849"], "02.cria_com_o_anunciado_depois_o_resto",
+            m.nossos)
+    r.check(NOSSO_LINK in m.anonimos, "02.prova_anonima_feita", m.anonimos)
+
+
+def test_03_mesma_lista_outro_produto(r):
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m):
+        _afilia(TEXTO_PUDIM)
+        antes = len(m.escritas())
+        res = _afilia(TEXTO_S25)
+    r.check(isinstance(res, Afiliacao) and res.publicada == NOSSO_LINK, "03.mesmo_link", res)
+    r.check(len(m.escritas()) == antes, "03.sem_escrita_nova", m.escritas())
+    r.check(m.criadas == 1, "03.uma_lista_so", m.criadas)
+    idt = _ident(res)
+    r.check(idt.tipo_link == TipoLink.PRODUTO and idt.id_produto == "MLB45524778",
+            "03.identidade_s25_ofertas_distintas", idt)
+    r.check(sum(1 for c in m.conta if c[1].startswith("wishlist/affiliate/share")) == 1,
+            "03.link_do_registro_sem_pedir_de_novo", m.conta)
+
+
+def test_04_texto_sem_titulo(r):
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m):
+        res = _afilia("🔥 LISTA DE OFERTAS DO DIA, corre!\nhttps://meli.la/2g5px1Z")
+    idt = _ident(res)
+    r.check(isinstance(res, Afiliacao) and idt.tipo_link == TipoLink.CAMPANHA
+            and idt.id_campanha == f"mercadolivre:lista_afiliado:{ORIGEM}"
+            and res.canonica == f"https://www.mercadolivre.com.br/social/promotom/lists/{ORIGEM}",
+            "04.identidade_da_lista", (res, idt))
+
+
+def test_05_dois_titulos(r):
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM + "\n" + TEXTO_S25)
+    idt = _ident(res)
+    r.check(isinstance(res, Afiliacao) and idt.tipo_link == TipoLink.CAMPANHA,
+            "05.ambiguo_vira_lista", idt)
+
+
+def test_06_origem_cresce(r):
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m):
+        _afilia(TEXTO_PUDIM)
+        m.cards += [_card(1), _card(2)]
+        res = _afilia(TEXTO_PUDIM)
+    add = [c[3]["entity_id"] for c in m.conta if c[1] == "wishlist/elements/add"]
+    r.check(add == ["MLB5281521849", "MLB9000000001", "MLB9000000002"], "06.so_os_novos", add)
+    r.check(res.publicada == NOSSO_LINK and m.criadas == 1, "06.link_igual_sem_lista_nova", res)
+    ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+    r.check(len(reg["itens"]) == 4, "06.registro_4", reg)
+
+
+def test_07_item_falha(r):
+    _limpar()
+    m = _Mundo(cards=(S25, PUDIM, _card(1)))
+    m.falha_item = {"MLB4394747756"}
+    with _Ambiente(m):
+        res1 = _afilia(TEXTO_S25)
+        ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+        r.check(isinstance(res1, Afiliacao) and "MLB4394747756" not in reg["itens"]
+                and "MLB9000000001" in reg["itens"], "07.outros_entram", reg)
+        m.falha_item = set()
+        _afilia(TEXTO_S25)
+    ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+    r.check("MLB4394747756" in reg["itens"], "07.volta_na_proxima", reg)
+
+
+def test_08_credencial_recusada(r):
+    _limpar()
+    m = _Mundo()
+    m.status[("POST", "wishlist/list/create")] = 401
+    with _Ambiente(m) as amb:
+        res = _afilia(TEXTO_PUDIM)
+    ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+    r.check(res is AUSENTE and ok and reg is None, "08.ausente_nada_gravado", (res, reg))
+    r.check(amb.expirou == [], "08.sessao_do_createlink_intacta", amb.expirou)
+    r.check(len([c for c in m.conta if c[1].startswith("wishlist/list/create")]) == 1,
+            "08.sem_retry_com_credencial_morta", m.conta)
+
+
+def test_09_403_token_da_pagina(r):
+    _limpar()
+    m = _Mundo()
+    m.status[("POST", "wishlist/list/create")] = [403]
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM)
+    criar = [c for c in m.conta if c[1].startswith("wishlist/list/create")]
+    r.check(isinstance(res, Afiliacao), "09.converte", res)
+    r.check([c[2]["x-csrf-token"] for c in criar] == ["tok-env", "tok-pagina"],
+            "09.segunda_tentativa_com_token_da_pagina", [c[2].get("x-csrf-token") for c in criar])
+    r.check("SEGREDO1" not in json.dumps([c[3] for c in m.conta]), "09.cookie_fora_do_corpo")
+
+
+def test_10_prova(r):
+    _limpar()
+    m = _Mundo()
+    m.perfil_link = "promotom"            # o link levaria a OUTRO perfil
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM)
+    r.check(res is AUSENTE, "10.link_de_terceiro_nunca_sai", res)
+    _limpar()
+    m = _Mundo()
+
+    async def pagina_errada(sessao, url, json_=False):
+        st, final, corpo = await _Mundo.pedir(m, sessao, url, json_)
+        if url == NOSSO_LINK:
+            corpo = corpo.replace(f'"listId": "{NOSSA}"', '"listId": "outra"')
+        return st, final, corpo
+    with _Ambiente(m):
+        lo._pedir = pagina_errada
+        res = _afilia(TEXTO_PUDIM)
+    r.check(res is AUSENTE, "10.pagina_nao_confirma", res)
+
+
+def test_11_banco_indisponivel(r):
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m):
+        antes = database_lista_ml.db_lista_obter
+        lp.banco.db_lista_obter = lambda origem: (False, None)
+        try:
+            res = _afilia(TEXTO_PUDIM)
+        finally:
+            lp.banco.db_lista_obter = antes
+    r.check(res is AUSENTE and m.criadas == 0, "11.nao_cria_sem_saber", (res, m.criadas))
+
+
+def test_12_lista_ja_nossa(r):
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM, url=f"https://www.mercadolivre.com.br/social/{TAG}/lists/{NOSSA}")
+    r.check(res is AUSENTE and m.conta == [] and m.anonimos == [], "12.sem_chamadas", m.conta)
+
+
+def test_13_paginacao_e_teto(r):
+    _limpar()
+    m = _Mundo(cards=[_card(i) for i in range(1, 41)])
+    with _Ambiente(m):
+        lida = asyncio.run(lo.ler("promotom", ORIGEM, None))
+    r.check(lida is not None and len(lida.itens) == 40 and lida.total == 40
+            and lida.dono_id == "1433577301" and lida.link == "https://meli.la/2g5px1Z",
+            "13.quarenta_itens", lida and len(lida.itens))
+    paginas = [u for u in m.anonimos if "get-paginated-content" in u]
+    r.check(len(paginas) == 2 and "page=2" in paginas[0] and "page=3" in paginas[1],
+            "13.json_paginas_2_e_3", paginas)
+    antes = lo._TETO_ITENS
+    lo._TETO_ITENS = 20
+    try:
+        with _Ambiente(m):
+            lida = asyncio.run(lo.ler("promotom", ORIGEM, None))
+    finally:
+        lo._TETO_ITENS = antes
+    r.check(lida is not None and len(lida.itens) == 20, "13.teto", lida and len(lida.itens))
+
+
+def test_14_pagina_falha(r):
+    _limpar()
+    m = _Mundo(cards=[_card(i) for i in range(1, 41)])
+    m.pagina_quebra = 3
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM)
+    r.check(res is AUSENTE and m.criadas == 0, "14.nunca_pela_metade", (res, m.criadas))
+    # A mesma página caindo por REDE (não por HTTP): também AUSENTE.
+    _limpar()
+    m = _Mundo(cards=[_card(i) for i in range(1, 41)])
+
+    async def rede_cai(sessao, url, json_=False):
+        if "page=3" in url:
+            raise asyncio.TimeoutError()
+        return await _Mundo.pedir(m, sessao, url, json_)
+    with _Ambiente(m):
+        lo._pedir = rede_cai
+        res = _afilia(TEXTO_PUDIM)
+    r.check(res is AUSENTE and m.criadas == 0, "14.rede_cai_na_pagina_3", (res, m.criadas))
+
+
+def test_15_concorrencia(r):
+    _limpar()
+    m = _Mundo()
+
+    async def duas():
+        return await asyncio.gather(ml.afilia(URL_LISTA, None, TEXTO_PUDIM),
+                                    ml.afilia(URL_LISTA, None, TEXTO_S25))
+    with _Ambiente(m):
+        a, b = asyncio.run(duas())
+    r.check(m.criadas == 1, "15.uma_lista_criada", m.criadas)
+    r.check(a.publicada == b.publicada == NOSSO_LINK, "15.mesmo_link", (a, b))
+    r.check({_ident(a).id_produto, _ident(b).id_produto} == {"MLB29795850", "MLB45524778"},
+            "15.cada_um_seu_produto", (a, b))
+
+
+def test_16_item_do_texto(r):
+    itens = lo.itens_de([S25, PUDIM])
+    r.check(len(itens) == 2, "16.dois_itens", itens)
+    r.check(lo.item_do_texto("4 FORMAS PEQUENA bolo pudim nº 16, furo no meio — modelo padaria!!",
+                             itens) is None, "16.n_grudado_nao_e_o_titulo")
+    r.check(lo.item_do_texto("4 formas pequena bolo pudim n 16 furo no meio modelo padária",
+                             itens).item_id == "MLB4394747756", "16.acento_e_caixa")
+    curto = lo.itens_de([{"metadata": {"id": "MLB1234567", "url": "www.mercadolivre.com.br/x/p/MLB1234567"},
+                          "components": [{"type": "title", "title": {"text": "Kit 3"}}]}])
+    r.check(lo.item_do_texto("Kit 3 promoção", curto) is None, "16.titulo_curto_nao_prova")
+    dois_do_mesmo = lo.itens_de([PUDIM, {"metadata": {"id": "MLB4394747757",
+                                                       "url": PUDIM["metadata"]["url"]},
+                                          "components": PUDIM["components"]}])
+    r.check(lo.item_do_texto(TEXTO_PUDIM, dois_do_mesmo) is not None, "16.mesmo_produto_conta_um")
+    r.check(lo.item_do_texto(TEXTO_PUDIM + TEXTO_S25, itens) is None, "16.dois_produtos_nenhum")
+    r.check(lo.itens_de([{"metadata": {"id": "XYZ", "url": "www.mercadolivre.com.br/p/MLB1"}}]) == (),
+            "16.item_sem_id_fica_fora")
+
+
+def test_17_nucleo_repassa_texto(r):
+    recebidos = []
+
+    async def com_texto(url, sessao, texto):
+        recebidos.append(("com_texto", texto))
+        return "https://exemplo.com/afiliado"
+
+    async def sem_texto(url, sessao):
+        recebidos.append(("afilia", None))
+        return "https://exemplo.com/afiliado"
+    base = dict(identificador="falsa", versao_contrato=1, reconhece=lambda u: True,
+                extrai_identidade=lambda u: None)
+    p1 = Plataforma(afilia=sem_texto, afilia_com_texto=com_texto, **base)
+    p2 = Plataforma(afilia=sem_texto, **base)
+    antes = nl.registry.resolver
+    try:
+        for p in (p1, p2):
+            nl.registry.resolver = lambda u, p=p: p
+            asyncio.run(nl._normalizar_um("https://exemplo.com/x?id=1", None, 0, "texto da msg"))
+    finally:
+        nl.registry.resolver = antes
+    r.check(recebidos == [("com_texto", "texto da msg"), ("afilia", None)],
+            "17.texto_so_para_quem_declara", recebidos)
+
+
+def test_17b_texto_da_normalizacao_ate_a_plataforma(r):
+    from pipeline import normalizacao
+    from pipeline.ingestao import MensagemBruta, links_de
+    vistos = []
+
+    async def resolver(converter, msg_id=0, texto=""):
+        vistos.append(texto)
+        mapa = {u: "https://www.mercadolivre.com.br/p/MLB29795850" for u in converter}
+        return mapa, dict(mapa), ["mercadolivre"] * len(mapa)
+    real = normalizacao.resolver_e_afiliar
+    normalizacao.resolver_e_afiliar = resolver
+    try:
+        b = MensagemBruta(msg_id=990001, chat="-1001768101197", texto=TEXTO_PUDIM,
+                          links=links_de(TEXTO_PUDIM), tem_midia=False, media_obj=None)
+        asyncio.run(normalizacao.normalizar(b))
+    finally:
+        normalizacao.resolver_e_afiliar = real
+    r.check(len(vistos) == 1 and "4 Formas Pequena Bolo Pudim N 16" in vistos[0],
+            "17b.normalizar_passa_o_texto_limpo", vistos)
+
+    recebidos = []
+
+    async def com_texto(url, sessao, texto):
+        recebidos.append(texto)
+        return "https://exemplo.com/afiliado"
+    p = Plataforma(identificador="falsa", versao_contrato=1, reconhece=lambda u: True,
+                   extrai_identidade=lambda u: None, afilia=com_texto, afilia_com_texto=com_texto)
+
+    async def sessao_falsa():
+        return None
+    antes = (nl.registry.resolver, nl._get_session)
+    nl.registry.resolver, nl._get_session = (lambda u: p), sessao_falsa
+    try:
+        asyncio.run(nl.resolver_e_afiliar(["https://exemplo.com/a?id=9"], 5, "texto da mensagem X"))
+    finally:
+        nl.registry.resolver, nl._get_session = antes
+    r.check(recebidos == ["texto da mensagem X"], "17b.resolver_repassa", recebidos)
+
+
+def test_18_links(r):
+    r.check(ml_links.lista_de(URL_LISTA) == ("promotom", ORIGEM), "18.lista_de", ml_links.lista_de(URL_LISTA))
+    r.check(ml_links.lista_de("https://www.mercadolivre.com.br/social/promotom/lists") is None,
+            "18.lists_sem_uuid")
+    r.check(ml_links.lista_de("https://www.mercadolivre.com.br/social/promotom?ref=x") is None,
+            "18.vitrine_nao_e_lista")
+    idv = ml_links.extrai_identidade("https://www.mercadolivre.com.br/social/promotom?ref=x")
+    r.check(idv.tipo_link == TipoLink.CAMPANHA and idv.id_campanha is None, "18.vitrine_intocada", idv)
+    idl = ml_links.extrai_identidade(URL_LISTA.upper().replace("HTTPS://WWW.MERCADOLIVRE.COM.BR",
+                                                                "https://www.mercadolivre.com.br"))
+    r.check(idl.id_campanha == f"mercadolivre:lista_afiliado:{ORIGEM}", "18.uuid_em_minusculas", idl)
+
+
+def test_19_nunca_override_favoritar_apagar(r):
+    _limpar()
+    m = _Mundo(cards=(S25, PUDIM, _card(1), _card(2)))
+    with _Ambiente(m):
+        _afilia(TEXTO_PUDIM)
+        _afilia(TEXTO_S25)
+    caminhos = " ".join(c[1] for c in m.conta)
+    r.check(not re.search(r"override|bookmarks|delete|privacy", caminhos), "19.so_criar_incluir_link",
+            caminhos)
+    r.check({c[0] for c in m.conta} <= {"POST", "GET"}, "19.sem_put_delete", {c[0] for c in m.conta})
+
+
+def test_20_nome_recusado(r):
+    _limpar()
+    m = _Mundo()
+    m.status[("POST", "wishlist/list/create")] = [400]
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM)
+    nomes = [c[3]["name"] for c in m.conta if c[1].startswith("wishlist/list/create")]
+    r.check(isinstance(res, Afiliacao) and nomes == ["23112026", f"23112026 {ORIGEM[:4]}"],
+            "20.sufixo_uma_vez", nomes)
+
+
+def test_21_item_4xx_nao_abre_disjuntor(r):
+    _limpar()
+    cards = [S25, PUDIM] + [_card(i) for i in range(1, 7)]
+    m = _Mundo(cards=cards)
+    m.status[("POST", "wishlist/elements/add")] = [400, 400, 400, 400]
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM)
+    r.check(isinstance(res, Afiliacao) and res.publicada == NOSSO_LINK, "21.publica", res)
+    r.check(cl._disjuntor_ate == 0.0 and cl._falhas == 0, "21.disjuntor_fechado",
+            (cl._disjuntor_ate, cl._falhas))
+
+
+def test_22_prova_segunda_leitura(r):
+    _limpar()
+    m = _Mundo()
+    leituras = []
+
+    async def vazia_depois_cheia(sessao, url, json_=False):
+        st, final, corpo = await _Mundo.pedir(m, sessao, url, json_)
+        if url == NOSSO_LINK:
+            leituras.append(url)
+            if len(leituras) == 1:
+                corpo = re.sub(r'"totalItems": \d+', '"totalItems": 0', corpo)
+        return st, final, corpo
+    with _Ambiente(m):
+        lo._pedir = vazia_depois_cheia
+        res = _afilia(TEXTO_PUDIM)
+    r.check(isinstance(res, Afiliacao) and len(leituras) == 2, "22.segunda_leitura_publica",
+            (res, leituras))
+
+
+def test_23_anunciado_fora_da_lista(r):
+    _limpar()
+    m = _Mundo()
+    m.falha_item = {"MLB4394747756"}
+    with _Ambiente(m):
+        a = _afilia(TEXTO_S25)                 # cria com o S25; a forminha falha
+        b = _afilia(TEXTO_PUDIM)               # mensagem da forminha: ela não está lá
+        m.falha_item = set()
+        c = _afilia(TEXTO_PUDIM)               # agora entra
+    r.check(isinstance(a, Afiliacao), "23.s25_publica", a)
+    r.check(b is AUSENTE, "23.forminha_fora_nao_publica", b)
+    r.check(isinstance(c, Afiliacao) and _ident(c).id_produto == "MLB29795850",
+            "23.forminha_dentro_publica", c)
+
+
+if __name__ == "__main__":
+    sys.exit(harness.rodar(globals(), "ML — lista de afiliado vira lista própria"))

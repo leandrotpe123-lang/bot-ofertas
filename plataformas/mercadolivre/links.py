@@ -345,6 +345,35 @@ def _identidade_da_listagem(url: str) -> str:
     return f"{IDENTIFICADOR}:lista:{container}"
 
 
+# ── Identidade de DESTINO de uma lista de afiliado ───────────────
+# `/social/<perfil>/lists/<uuid>`: o uuid É a lista — o mesmo em
+# qualquer link curto que aponte para ela, em qualquer grupo. Mesma
+# regra da listagem: cadeia OPACA, declarada só quando a forma é
+# exata; fora dela, nada (None) — jamais invenção.
+_RE_LISTA_AFILIADO = re.compile(
+    r"^/social/([A-Za-z0-9_.-]+)/lists/"
+    r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?$",
+    re.I,
+)
+
+
+def lista_de(url: str):
+    """(perfil, uuid) de `/social/<perfil>/lists/<uuid>`, ou None.
+
+    Pura. O uuid volta em minúsculas (é a identidade); o perfil volta
+    como veio (é parte do endereço público). Qualquer outra forma —
+    `/lists` sem uuid, uuid malformado, caminho a mais — é None."""
+    try:
+        if cenario_de(url) != CENARIO_LISTA_AFILIADO:
+            return None
+        achado = _RE_LISTA_AFILIADO.match(urlparse(url).path or "")
+    except Exception:
+        return None
+    if not achado:
+        return None
+    return achado.group(1), achado.group(2).lower()
+
+
 def extrai_identidade(url: str) -> IdentidadeProduto:
     """
     Extrai a identidade estruturada de uma URL do Mercado Livre.
@@ -389,7 +418,17 @@ def extrai_identidade(url: str) -> IdentidadeProduto:
             id_campanha=_identidade_da_listagem(url) or None,
         )
 
-    if cenario in (CENARIO_VITRINE, CENARIO_LISTA_AFILIADO):
+    if cenario == CENARIO_LISTA_AFILIADO:
+        # A lista não vira produto. O destino declarado é o uuid: o
+        # mesmo link curto, ou outro que aponte para a mesma lista, é o
+        # mesmo destino. Uuid fora da forma exata → sem declaração.
+        par = lista_de(url)
+        return IdentidadeProduto(
+            tipo_link=TipoLink.CAMPANHA, id_produto=AUSENTE,
+            id_campanha=f"{IDENTIFICADOR}:lista_afiliado:{par[1]}" if par else None,
+        )
+
+    if cenario == CENARIO_VITRINE:
         return IdentidadeProduto(
             tipo_link=TipoLink.CAMPANHA, id_produto=AUSENTE,
         )

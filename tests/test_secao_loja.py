@@ -84,7 +84,7 @@ def links_da_ingestao(texto):
 def normalizar_com(texto, codigos, convertem):
     """normalizar() com a afiliação simulada: só as URLs em `convertem`
     convertem (valor = URL publicada)."""
-    async def falso(converter, msg_id=0):
+    async def falso(converter, msg_id=0, texto=""):
         mapa = {u: convertem[u] for u in converter if u in convertem}
         return mapa, dict(mapa), ["amazon"] * len(mapa)
     real = normalizacao.resolver_e_afiliar

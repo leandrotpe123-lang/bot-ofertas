@@ -146,7 +146,7 @@ def _mensagem(mid, texto, media):
     return m
 
 
-async def _falso_resolver(converter, msg_id=0):
+async def _falso_resolver(converter, msg_id=0, texto=""):
     mapa = {u: "https://afiliado.teste/" + str(abs(hash(u)) % 10 ** 8) for u in converter}
     return mapa, dict(mapa), ["mercadolivre"] * len(mapa)
 

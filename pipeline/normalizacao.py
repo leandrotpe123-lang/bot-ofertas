@@ -212,8 +212,10 @@ async def normalizar(
     if not converter and not preservar_lst:
         return None
       
+    # O texto limpo acompanha a afiliação: só a plataforma que declarou
+    # `afilia_com_texto` o recebe (destino que serve várias ofertas).
     mapa, canonicas, plats = await resolver_e_afiliar(
-        converter, bruta.msg_id)
+        converter, bruta.msg_id, texto_limpo)
     motivos_zero = medicao_desempenho.tirar_motivos()
 
     if converter and not mapa and not preservar_lst:
