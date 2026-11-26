@@ -14,9 +14,12 @@ RESERVA ANTES DA CRIAÇÃO (duas fases)
      Sem reserva, ninguém cria.
   2. Criada a lista, `db_lista_gravar` põe o id dela na linha.
   Linha com `lista=''` = criação em andamento OU interrompida (a lista
-  pode existir no Mercado Livre sem o id aqui). Quem a encontra NÃO cria
-  outra; só a retoma (`db_lista_retomar`) depois de vencida, ou a libera
-  (`db_lista_liberar`) quando o servidor RECUSOU a criação.
+  pode existir no Mercado Livre sem o id aqui). Ninguém cria outra por
+  causa dela — nem com o passar do tempo. Ela só sai por:
+    · `db_lista_liberar` — o servidor RECUSOU a criação DESTA reserva
+      (nada foi criado), ou o dono mandou liberar (ML_LISTA_LIBERAR);
+    · `db_lista_adotar` — o dono indicou a lista que existe
+      (ML_LISTA_ADOTAR) e o servidor confirmou que ela é nossa.
 
 Escritor único: plataformas.mercadolivre.lista_propria, sob o lock da
 lista de origem. Não participa de identidade, família, decisão nem
@@ -71,16 +74,16 @@ def db_lista_reservar(origem: str) -> bool:
         return False
 
 
-def db_lista_retomar(origem: str, ts_visto: float) -> bool:
-    """Toma uma reserva VENCIDA (a mesma que foi lida, `ts_visto`).
-    Condicional: só um pedido ganha, e só se ninguém mexeu nela."""
+def db_lista_adotar(origem: str, lista: str) -> bool:
+    """Põe uma lista JÁ EXISTENTE na reserva sem lista (reconciliação por
+    intervenção do dono, depois de o servidor confirmar que a lista é
+    nossa). Condicional: só preenche reserva vazia. True = adotada."""
     agora = time.time()
     try:
         with _db() as db:
             cur = db.execute(
-                "UPDATE ml_lista_propria SET ts=?, ts_sync=?"
-                " WHERE origem=? AND lista='' AND ts=?",
-                (agora, agora, str(origem), float(ts_visto)))
+                "UPDATE ml_lista_propria SET lista=?, ts_sync=? WHERE origem=? AND lista=''",
+                (str(lista), agora, str(origem)))
             return cur.rowcount == 1
     except Exception:
         return False

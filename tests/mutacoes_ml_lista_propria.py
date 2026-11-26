@@ -1,0 +1,142 @@
+"""
+Mutações da lista própria do Mercado Livre — relatório reproduzível.
+
+Cada mutação SABOTA uma garantia do código (lista_propria, lista_origem,
+cliente_listas, links, núcleo) e roda tests/test_ml_lista_propria.py.
+A mutação tem de MORRER (o teste falha). Uma mutação VIVA é uma garantia
+que nenhum teste protege.
+
+Roda numa CÓPIA temporária do repositório: a árvore de trabalho nunca é
+alterada, mesmo se o processo for interrompido. Sem cache de bytecode
+(uma mutação do mesmo tamanho, gravada no mesmo segundo, faria o Python
+reaproveitar o .pyc da versão errada).
+
+Não faz parte de scripts/testes.sh (leva minutos). Uso:
+
+    python tests/mutacoes_ml_lista_propria.py
+
+Saída 0 = todas mortas; 1 = alguma viva ou âncora que não existe mais.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LP = "plataformas/mercadolivre/lista_propria.py"
+LO = "plataformas/mercadolivre/lista_origem.py"
+CL = "plataformas/mercadolivre/cliente_listas.py"
+AF = "plataformas/mercadolivre/afiliacao.py"
+LK = "plataformas/mercadolivre/links.py"
+NL = "pipeline/normalizacao_links.py"
+NZ = "pipeline/normalizacao.py"
+DB = "database_lista_ml.py"
+
+# (arquivo, trecho original, sabotagem, garantia que cai)
+MUTACOES = [
+    # identidade
+    (LP, "    if anunciado:\n        canonica, ident = links.sanitizar(anunciado.url)",
+         "    if False:\n        canonica, ident = links.sanitizar(anunciado.url)",
+     "identidade nunca é o produto"),
+    (LO, '        if f" {titulo} " in alvo:', "        if titulo.split()[0] in alvo:",
+     "casamento de título frouxo"),
+    (LP, '        marca = lista_origem.oferta_individual(texto) or ""', '        marca = ""',
+     "oferta não reconhecida vira a lista"),
+    (LO, "    base = \" \".join(p for p in base.split() if not p.isdigit() and not any(c.isdigit() for c in p))",
+         "    base = base", "marca da oferta muda com o preço"),
+    (LO, "    if len(precos(texto)) != 1:", "    if not precos(texto):",
+     "mensagem com vários preços vira oferta"),
+    (LK, '            chave += f":oferta:{oferta}"', "            pass",
+     "identidade ignora a marca da oferta"),
+    (NL, 'afiliada = await com_texto(url, sessao, texto or "")',
+         'afiliada = await com_texto(url, sessao, "")', "núcleo não repassa o texto"),
+    (NZ, "        converter, bruta.msg_id, texto_limpo)", "        converter, bruta.msg_id)",
+     "normalizar não passa o texto"),
+    # conta e segurança
+    (CL, '"wishlist/elements/add", credencial', '"wishlist/elements/override", credencial',
+     "usa override (tiraria o item de outras listas)"),
+    (LP, "    if par is None or not tag or par[0].lower() != tag or par[1] != lista_id:",
+         "    if par is None:", "prova aceita link de outro perfil"),
+    (LP, "    if not tag or perfil.lower() == tag.lower():", "    if not tag:",
+     "espelha a própria lista"),
+    (AF, "            and lista_propria.ativo()):", "            ):", "ignora a chave"),
+    (LP, '    if modo() == "validar":', "    if False:", "validar publica"),
+    (CL, "            if not tentou_pagina:", "            if False:", "sem token da página no 403"),
+    (CL, "            raise ErroListas(f\"HTTP {status}\", status)\n        if not 200",
+         "            _falhou('x'); raise ErroListas(f\"HTTP {status}\", status)\n        if not 200",
+     "4xx abre o disjuntor"),
+    # leitura
+    (LO, "            log_nrm.warning(f\"🛒 ML lista: página {pagina} falhou ({type(exc).__name__})\")\n            return None",
+         "            continue", "página seguinte que cai é ignorada"),
+    # reserva e persistência
+    (LP, "    async with _lock(origem):", "    if True:", "sem lock"),
+    (LP, "    if not banco.db_lista_reservar(origem):", "    if False:", "cria sem reserva"),
+    (LP, "        medicao_desempenho.motivo(\"lista_banco\")\n        log_nrm.error(\"🛒 ML lista própria: banco indisponível → não cria\")\n        return None",
+         "        reg = None", "cria sem saber do banco"),
+    (LP, '    if not await _gravar(origem, nossa, "", [primeiro.item_id]):', "    if False:",
+     "publica com o id não gravado"),
+    (LP, "        _PENDENTES[origem] = nossa\n", "", "esquece o id criado"),
+    (LP, "        if _definitiva(exc):", "        if True:", "criação ambígua libera a reserva"),
+    (LP, "    return 400 <= status < 500\n", "    return False\n", "recusa definitiva mantém a reserva"),
+    (LP, "    if origem in _liberar_pedido() and origem not in _LIBERADAS:", "    if True:",
+     "reserva ambígua liberada sozinha"),
+    (LP, "    if origem in _liberar_pedido() and origem not in _LIBERADAS:",
+         "    if origem in _liberar_pedido():", "ML_LISTA_LIBERAR vale mais de uma vez"),
+    (LP, "            link = await cliente_listas.link(adotar, credencial, geracao)",
+         '            link = ""', "adota sem o servidor confirmar"),
+    (DB, "\"UPDATE ml_lista_propria SET lista=?, ts_sync=? WHERE origem=? AND lista=''\"",
+         "\"UPDATE ml_lista_propria SET lista=?, ts_sync=? WHERE origem=?\"",
+     "adoção sobrescreve lista existente"),
+    # cópia completa
+    (LP, "            faltam = [i for i in lida.itens if i.item_id not in presentes]",
+         "            faltam = list(lida.itens)", "inclui de novo o que já está"),
+    (LP, "                    vistos = {i.item_id for i in depois.itens}", "                    pass",
+     "não confere depois de incluir"),
+    (LP, "    primeiro = anunciado or lida.itens[0]", "    primeiro = lida.itens[0]",
+     "cria sem o item anunciado"),
+    (LP, "        if anunciado and anunciado.item_id not in presentes:", "        if False:",
+     "publica sem o item anunciado"),
+    (LP, "        if inc.pendentes:", "        if False:", "publica cópia incompleta"),
+    (LP, "            if 400 <= exc.status < 500:\n                recusados.add(item.item_id)",
+         "            if False:\n                recusados.add(item.item_id)",
+     "item recusado pelo ML trava a lista"),
+    (LP, "    confirmados = [i for i in esperados if vistos is not None and i in vistos]",
+         "    confirmados = list(esperados)", "validação completa sem ver os itens"),
+    (LP, "_PROVA_TENTATIVAS = 2", "_PROVA_TENTATIVAS = 1", "prova sem segunda leitura"),
+]
+
+
+def _copiar(destino: str) -> None:
+    shutil.copytree(RAIZ, destino, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
+
+
+def main() -> int:
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    vivas = 0
+    with tempfile.TemporaryDirectory(prefix="mutacoes_lista_") as tmp:
+        _copiar(tmp)
+        for arquivo, original, sabotagem, garantia in MUTACOES:
+            caminho = os.path.join(tmp, arquivo)
+            fonte = open(caminho, encoding="utf-8").read()
+            if fonte.count(original) != 1:
+                print(f"ÂNCORA?  {garantia} — o trecho não existe (ou repete) em {arquivo}")
+                vivas += 1
+                continue
+            open(caminho, "w", encoding="utf-8").write(fonte.replace(original, sabotagem))
+            try:
+                p = subprocess.run([sys.executable, "tests/test_ml_lista_propria.py"],
+                                   cwd=tmp, capture_output=True, text=True, timeout=600, env=env)
+                linha = next((l.strip() for l in p.stdout.splitlines() if "TESTES:" in l), "")
+                morta = p.returncode != 0
+                vivas += 0 if morta else 1
+                print(f"{'MORTA' if morta else 'VIVA!'}  {garantia:45s} {linha}")
+            finally:
+                open(caminho, "w", encoding="utf-8").write(fonte)
+    print(f"\nMUTAÇÕES: {len(MUTACOES) - vivas}/{len(MUTACOES)} mortas")
+    return 0 if vivas == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
