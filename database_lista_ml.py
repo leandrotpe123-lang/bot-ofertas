@@ -31,6 +31,12 @@ PÚBLICA (coluna `publica`)
   mesma lista. `db_lista_gravar` o preserva enquanto a lista for a
   mesma. Linha antiga (anterior à coluna), reserva e adoção: 0.
 
+LISTA QUE SUMIU (apagada no app)
+  `db_lista_esquecer` apaga o registro que aponta para ESSA lista — só
+  depois de o servidor dizer, duas vezes, que ela não existe (404 nos
+  detalhes). A origem volta a ser livre: a próxima criação passa pela
+  reserva normal.
+
 Escritor único: plataformas.mercadolivre.lista_propria, sob o lock da
 lista de origem. Não participa de identidade, família, decisão nem
 publicação. As funções nunca levantam.
@@ -107,6 +113,20 @@ def db_lista_liberar(origem: str) -> bool:
             db.execute("DELETE FROM ml_lista_propria WHERE origem=? AND lista=''",
                        (str(origem),))
         return True
+    except Exception:
+        return False
+
+
+def db_lista_esquecer(origem: str, lista: str) -> bool:
+    """Apaga o registro desta origem que aponta para ESTA lista — a lista
+    não existe mais no Mercado Livre (404 confirmado). Outra lista no
+    registro não é tocada. True = apagado."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "DELETE FROM ml_lista_propria WHERE origem=? AND lista=? AND lista<>''",
+                (str(origem), str(lista)))
+            return cur.rowcount == 1
     except Exception:
         return False
 

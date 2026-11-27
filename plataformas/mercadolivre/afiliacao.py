@@ -360,6 +360,16 @@ async def identifica(url: str, sessao_http: aiohttp.ClientSession) -> Identidade
         return IdentidadeProduto(tipo_link=TipoLink.INVALIDO, id_produto=AUSENTE)
 
 
+async def _produto_da_lista(url: str, sessao_http: aiohttp.ClientSession) -> object:
+    """O ÚNICO produto de uma lista de terceiro, convertido como qualquer
+    link de produto (lista de 1 produto não pode ser pública no Mercado
+    Livre — lista_propria). Só endereço que NÃO é lista: nunca volta ao
+    ramo da lista."""
+    if links.lista_de(url) is not None:
+        return AUSENTE
+    return await afilia(url, sessao_http)
+
+
 async def afilia(url: str, sessao_http: aiohttp.ClientSession,
                  texto: str = "") -> object:
     """
@@ -409,7 +419,9 @@ async def afilia(url: str, sessao_http: aiohttp.ClientSession,
     # e cada passagem acrescenta os itens novos à nossa.
     if (links.cenario_de(alvo) == links.CENARIO_LISTA_AFILIADO
             and lista_propria.ativo()):
-        return await lista_propria.converter(alvo, texto, sessao_http)
+        return await lista_propria.converter(
+            alvo, texto, sessao_http,
+            produto=lambda endereco: _produto_da_lista(endereco, sessao_http))
 
     # ── `/sec/` de terceiro: substituição pelo nosso ──────────────
     # O `/sec/` alheio não converte — medido contra o gerador
