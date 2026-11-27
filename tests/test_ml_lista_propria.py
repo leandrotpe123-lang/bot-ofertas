@@ -197,6 +197,14 @@ respostas falsas abaixo têm a FORMA das capturadas.
       publica (a recusa não escolhe o produto sozinha)
   95  a tabela: só 400/409/410/422 são recusa definitiva; 408/425/429
       contam para o disjuntor; 404 e 400 não contam
+  --- item pendente na passagem (revisão do 60053b4)
+  96  A na criação, B 429, C 200 — nas duas ordens (C antes de B; B antes
+      de C, e aí C nem é tentado: a inclusão para no 1º transitório). 1ª
+      passagem: B uma tentativa só, nada público, nada publicado, nada de
+      produto único; o aceito fica gravado. 2ª passagem: B de novo, os 3
+      na lista, publica
+  97  aceito ANTES de torná-la pública e ainda não visível na leitura
+      pública: relê (espera), nunca reenvia
 
     python tests/test_ml_lista_propria.py
 """
@@ -314,6 +322,7 @@ class _Mundo:
         self.detalhes_excecao = None     # exceção de rede nos detalhes (timeout…)
         self.detalhes_corpo = None       # 2xx com corpo que não é JSON
         self.origem_apagada = False      # a lista de ORIGEM (do outro afiliado) sumiu
+        self.status_item = {}            # item_id → [status por tentativa de inclusão]
         self.ao_ler_nossa = None         # (mundo, n) → muda o mundo antes da n-ésima leitura
 
     def _cards_nossos(self):
@@ -409,6 +418,9 @@ class _Mundo:
                                     "list": {"id": NOSSA, "name": corpo["name"], "type": "AFFILIATE",
                                              "privacy": "PRIVATE", "elements": {"total": 0}}})
         if metodo == "POST" and caminho == "wishlist/elements/add":
+            fila = self.status_item.get(corpo["entity_id"])
+            if fila:
+                return fila.pop(0), '{"message":"forçado"}'
             if corpo["entity_id"] in self.falha_item:
                 return 500, ""
             if corpo["entity_id"] in self.recusa_item:
@@ -1340,7 +1352,9 @@ def test_37_dez_produtos_um_falha(r):
     with _Ambiente(m) as amb:
         os.environ["ML_LISTA_PROPRIA"] = "validar"
         _afilia(TEXTO_PUDIM)
-        inc = amb.registro.tem("[VALIDAÇÃO] INCOMPLETA 9/10")
+        # com item pendente a passagem para ANTES da leitura pública: não há
+        # "n/10 confirmados" — só INCOMPLETA e o pendente nomeado
+        inc = amb.registro.tem("[VALIDAÇÃO] INCOMPLETA")
         os.environ["ML_LISTA_PROPRIA"] = "1"
         a = _afilia(TEXTO_PUDIM)
         m.falha_item = set()
@@ -2545,6 +2559,60 @@ def test_95_tabela_4xx(r):
             except cl.ErroListas as exc:
                 assert exc.status == st
         r.check((cl._falhas == 1) is conta, f"95.disjuntor_{st}_{conta}", cl._falhas)
+
+
+
+def _tentativas(m, item_id, desde=0):
+    return [c for c in m.conta[desde:]
+            if c[1] == "wishlist/elements/add" and c[3]["entity_id"] == item_id]
+
+
+def test_96_pendente_nao_reenvia_nem_publica(r):
+    A, B, C = PUDIM, S25, _card(1)              # A = anunciado (cria a lista)
+    for nome, ordem in (("c_antes_de_b", [A, C, B]), ("b_antes_de_c", [A, B, C])):
+        _limpar()
+        m = _Mundo(cards=list(ordem))
+        m.status_item = {"MLB5281521849": [429]}            # B: 429 na 1ª tentativa
+        with _Ambiente(m) as amb:
+            a = _afilia(TEXTO_PUDIM)
+            fim1 = len(m.conta)
+            ok_db, reg1 = database_lista_ml.db_lista_obter(ORIGEM)
+            b = _afilia(TEXTO_PUDIM)
+        c1 = _tentativas(m, "MLB9000000001")
+        c_na_1a = [x for x in c1 if m.conta.index(x) < fim1]
+        aviso = amb.registro.tem("→ não torna pública nem publica nesta passagem")
+        r.check(a is AUSENTE and len([x for x in m.conta[:fim1] if x[1] == "wishlist/elements/add"
+                                      and x[3]["entity_id"] == "MLB5281521849"]) == 1
+                and not [x for x in m.conta[:fim1] if x[0] == "PUT"]
+                and not [x for x in m.conta[:fim1] if x[1].startswith("wishlist/affiliate/share")]
+                and m.produtos == [] and not amb.registro.tem("só MLB")
+                and len(aviso) == 1 and "MLB5281521849" in aviso[0],
+                f"96.{nome}_1a_passagem", (a, [x[1] for x in m.conta[:fim1]], aviso))
+        if nome == "c_antes_de_b":
+            r.check(len(c_na_1a) == 1 and "MLB9000000001" in reg1["itens"],
+                    f"96.{nome}_c_aceito_e_gravado", (c_na_1a, reg1))
+        else:
+            r.check(c_na_1a == [], f"96.{nome}_c_nem_tentado_depois_do_429", c_na_1a)
+        r.check(isinstance(b, Afiliacao) and b.publicada == NOSSO_LINK
+                and len(_tentativas(m, "MLB5281521849")) == 2 and len(c1) == 1
+                and sorted(m.nossos) == ["MLB4394747756", "MLB5281521849", "MLB9000000001"]
+                and len(_puts(m)) == 1 and m.criadas == 1,
+                f"96.{nome}_2a_passagem_publica_os_3", (b, m.nossos, len(_tentativas(m, "MLB5281521849"))))
+
+
+def test_97_aceito_nao_visto_e_relido(r):
+    _limpar()
+    m = _Mundo()                                # S25 + forminha; cria com a forminha
+
+    def ao_ler(mundo, n):
+        # a 1ª leitura pública depois de torná-la pública ainda não mostra o S25
+        mundo.ocultos = {"MLB5281521849"} if n == 1 else set()
+    m.ao_ler_nossa = ao_ler
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM)
+    r.check(isinstance(res, Afiliacao) and len(_tentativas(m, "MLB5281521849")) == 1
+            and m.leituras_nossa >= 2, "97.rele_sem_reenviar",
+            (res, len(_tentativas(m, "MLB5281521849")), m.leituras_nossa))
 
 
 if __name__ == "__main__":

@@ -207,8 +207,9 @@ class Inclusao:
 
 async def _incluir_todos(faltam, lista_id: str, credencial, geracao: int) -> Inclusao:
     """Inclui os itens UM POR VEZ (sem rajada na conta) e diz o destino
-    de cada um. Credencial recusada ou disjuntor param tudo: o que não
-    foi tentado fica pendente."""
+    de cada um. Credencial recusada, disjuntor e erro TRANSITÓRIO
+    (408/425/429: o ML pediu para esperar) param tudo: o item e o que não
+    foi tentado ficam pendentes para a próxima passagem."""
     aceitos, recusados, pendentes = set(), set(), set()
     parou = False
     for item in faltam:
@@ -228,6 +229,8 @@ async def _incluir_todos(faltam, lista_id: str, credencial, geracao: int) -> Inc
                 recusados.add(item.item_id)
             else:
                 pendentes.add(item.item_id)
+                if exc.status in cliente_listas.TRANSITORIOS:
+                    parou = True                # o ML pediu para esperar: nada mais agora
             log_nrm.info(f"🛒 ML lista própria: item {item.item_id} não entrou ({exc})")
     return Inclusao(frozenset(aceitos), frozenset(recusados), frozenset(pendentes))
 
@@ -701,6 +704,9 @@ async def _converter(alvo: str, texto: str, sessao_http, produto=None) -> object
             if reg is None:
                 return AUSENTE
             lista = reg["lista"]
+            # O que esta passagem já tentou incluir (antes de torná-la
+            # pública): nada daqui é reenviado na mesma passagem.
+            pre = Inclusao(frozenset(), frozenset(), frozenset())
 
             # PÚBLICA antes do Compartilhar (o site faz o mesmo com lista
             # privada). Uma vez: o fato fica no registro.
@@ -731,6 +737,21 @@ async def _converter(alvo: str, texto: str, sessao_http, produto=None) -> object
                         if not await _gravar(origem, lista, reg["link"], reg["itens"]):
                             log_nrm.warning("🛒 ML lista própria: itens aceitos não gravados — "
                                             "a próxima passagem os reenvia (o ML não repete)")
+                    # Item pendente (429, 5xx…): a lista ainda não está
+                    # completa — não se torna pública nem se publica AGORA,
+                    # e o item não é reenviado nesta passagem. A próxima
+                    # passagem tenta de novo (o aceito já está gravado).
+                    if pre.pendentes:
+                        pend = sorted(pre.pendentes)
+                        if validar:
+                            log_nrm.info(f"🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | "
+                                         f"pendentes={pend} | lista não tornada pública nem "
+                                         f"publicada nesta passagem")
+                        log_nrm.warning(f"🛒 ML lista própria: {len(pend)} item(ns) pendente(s) "
+                                        f"{pend} → não torna pública nem publica nesta passagem; "
+                                        f"a próxima tenta de novo")
+                        medicao_desempenho.motivo("lista_incompleta")
+                        return AUSENTE
                     # O ML recusou todos menos UM: a lista efetiva tem 1
                     # produto e não pode ser pública — vale o link desse
                     # produto, se é ele o anunciado.
@@ -765,16 +786,24 @@ async def _converter(alvo: str, texto: str, sessao_http, produto=None) -> object
             # Itens: a VERDADE é a nossa lista pública. Sem lê-la não se
             # inclui nada (não se sabe o que falta) nem se publica.
             vistos = await _ler_vistos(tag, lista, sessao_http)
-            inc = Inclusao(frozenset(), frozenset(), frozenset())
+            inc = pre
             if vistos is not None:
-                faltam = [i for i in lida.itens if i.item_id not in vistos]
-                inc = await _incluir_todos(faltam, lista, credencial, geracao)
+                # Nada que esta passagem já tentou é reenviado: o aceito
+                # antes de torná-la pública só é esperado (relido); o
+                # recusado de vez continua recusado.
+                tentados = pre.aceitos | pre.recusados | pre.pendentes
+                faltam = [i for i in lida.itens
+                          if i.item_id not in vistos and i.item_id not in tentados]
+                agora = await _incluir_todos(faltam, lista, credencial, geracao)
+                inc = Inclusao(pre.aceitos | agora.aceitos, pre.recusados | agora.recusados,
+                               pre.pendentes | agora.pendentes)
                 if faltam:
-                    log_nrm.info(f"🛒 ML lista própria: +{len(inc.aceitos)}/{len(faltam)} itens")
-                if inc.aceitos:
+                    log_nrm.info(f"🛒 ML lista própria: +{len(agora.aceitos)}/{len(faltam)} itens")
+                aguardar = frozenset(i for i in inc.aceitos if i not in vistos)
+                if aguardar:
                     # Aceito pela API ainda não é confirmado: relê até
                     # aparecerem (ou esgotar as tentativas).
-                    vistos = await _ler_vistos(tag, lista, sessao_http, esperar=inc.aceitos)
+                    vistos = await _ler_vistos(tag, lista, sessao_http, esperar=aguardar)
                 if vistos is not None and set(vistos) != set(reg["itens"]):
                     if not await _gravar(origem, lista, link, vistos):
                         log_nrm.warning("🛒 ML lista própria: itens não gravados (a lista "
