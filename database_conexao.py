@@ -320,6 +320,10 @@ def _init_db():
         # [Live/24262] a MENSAGEM de origem cujo texto está no ar: só ela
         # sincroniza o post. NULL = legado (regra antiga, por chat).
         ("post_estado",   "lider_msg",        "INTEGER"),
+        # [Lista ML pública] a NOSSA lista já foi tornada pública (PUT
+        # change-privacy aceito). 0 = ainda privada para o bot — inclusive
+        # as linhas anteriores a esta coluna.
+        ("ml_lista_propria", "publica",       "INTEGER NOT NULL DEFAULT 0"),
     ]:
         try:
             _db_conn.execute(f"ALTER TABLE {tabela} ADD COLUMN {col} {tipo}")

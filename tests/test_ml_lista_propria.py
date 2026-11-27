@@ -38,7 +38,9 @@ respostas falsas abaixo têm a FORMA das capturadas.
   17b núcleo: normalizar() passa o texto limpo a resolver_e_afiliar, que o
       repassa explícito até a plataforma
   18  links: lista_de e identidade (lista declara uuid; vitrine não)
-  19  nunca override, nunca favoritar, nunca apagar
+  19  lista fechada de chamadas à conta (criar, tornar a NOSSA pública,
+      incluir, compartilhar): nunca override, favoritar, apagar, nem
+      privacidade de outra lista ou para "private"
   20  nome recusado (4xx) → uma tentativa com sufixo da origem
   21  4xx de item não abre o disjuntor (conta e credencial estão bem)
   22  prova: página ainda vazia na 1ª leitura, com o item na 2ª → publica
@@ -116,6 +118,22 @@ respostas falsas abaixo têm a FORMA das capturadas.
   60  vale a ÚLTIMA leitura: na releitura, uma leitura inteira (sem o
       recém-aceito) seguida de leituras não inteiras — ou que não abrem —
       é lista ilegível, não "não visto"
+  --- a NOSSA lista tem de ser PÚBLICA (produção, 27/11/2026)
+  61  reprodução: o ML cria a lista PRIVADA; a página pública fica com o que
+      o Compartilhar congelou e a cópia nunca confirma (INCOMPLETA 1/2).
+      Agora: cria → torna pública (PUT do site, corpo exato, só a NOSSA) →
+      compartilha → COMPLETA 2/2 e publica; o fato fica no registro
+  62  as listas daquela noite: registro com lista e link, privada, a conta
+      com os 2 itens e a página congelada com 1 → torna pública uma vez,
+      sem novo Compartilhar nem nova inclusão, e publica
+  63  o ML responde {"error": true}: não ficou pública → não compartilha,
+      não publica, validar INCOMPLETA; a próxima passagem tenta de novo
+  64  PUT recusado (4xx) não conta para o disjuntor; 5xx conta
+  65  uma vez só: passagens seguintes não repetem o PUT; se o dono a torna
+      privada depois, o bot não desfaz e não publica
+  66  banco: gravar preserva o fato (mesma lista); marcar exige a mesma
+      lista; adoção entra sem o fato; a coluna existe; o cliente recusa
+      id que não é de lista sem chamar nada
 
     python tests/test_ml_lista_propria.py
 """
@@ -160,6 +178,7 @@ TAG = "nossatag"
 ORIGEM = "d7ceb0c5-6b0b-4e03-94a4-b613ebe2d292"
 NOSSA = "0f0f0f0f-1a2b-4c3d-8e9f-a0b1c2d3e4f5"
 NOSSO_LINK = "https://meli.la/NOSSA1"
+INDICE_PERFIL = f"https://www.mercadolivre.com.br/social/{TAG}/lists"
 URL_LISTA = f"https://www.mercadolivre.com.br/social/promotom/lists/{ORIGEM}?matt_tool=54541970&forceInApp=true"
 
 # Os dois itens REAIS da lista 23112026 (estado da página, 26/11).
@@ -207,20 +226,38 @@ class _Mundo:
         self.nossa_extras = []           # cartões a mais na nossa lista pública (ilegível, repetido)
         self.nossa_declara_a_mais = 0    # a nossa lista declara N a mais (ou a menos) do que mostra
         self.leituras_nossa = 0          # quantas vezes a página da nossa lista foi lida
+        # Privacidade, como em produção (27/11/2026): o create devolve
+        # "privacy": "PRIVATE"; a página de uma lista PRIVADA mostra, por um
+        # tempo, só o que o Compartilhar congelou (os itens incluídos depois
+        # não aparecem) e, sem Compartilhar, cai no índice do perfil. Só o
+        # PUT change-privacy com o corpo do site a torna pública e viva.
+        self.nossa_publica = False
+        self.instantaneo = None          # itens congelados pelo Compartilhar da lista privada
+        self.privacidade = []            # (lista, corpo) de cada PUT change-privacy
+        self.privacidade_erro = False    # 200 com {"error": true}: o ML não a tornou pública
         self.ao_ler_nossa = None         # (mundo, n) → muda o mundo antes da n-ésima leitura
 
     def _cards_nossos(self):
         por_id = {c["metadata"]["id"]: c for c in self.cards}
+        if not self.nossa_publica:
+            return [por_id[i] for i in (self.instantaneo or []) if i in por_id]
         return [por_id[i] for i in self.nossos if i in por_id and i not in self.ocultos]
+
+    def _nossa_invisivel(self):
+        """Privada e sem Compartilhar: a página cai no índice do perfil."""
+        return not self.nossa_publica and self.instantaneo is None
 
     # ── anônimo ──────────────────────────────────────────────────
     async def pedir(self, sessao, url, json_=False):
         self.anonimos.append(url)
         await asyncio.sleep(0)
+        if url == NOSSO_LINK and self._nossa_invisivel():
+            return 200, INDICE_PERFIL, "<html></html>"
         if url == NOSSO_LINK:
             final = (f"https://www.mercadolivre.com.br/social/{self.perfil_link}/lists/{NOSSA}"
                      "?matt_tool=11111111&forceInApp=true")
-            props = {"listId": NOSSA, "profilePath": TAG, "totalItems": len(self.nossos),
+            props = {"listId": NOSSA, "profilePath": TAG,
+                     "totalItems": len(self.nossos if self.nossa_publica else self.instantaneo),
                      "userId": "1", "listOwnerId": "1", "shareLink": NOSSO_LINK,
                      "polycards": []}
             return 200, final, _html(props)
@@ -230,6 +267,8 @@ class _Mundo:
                 self.ao_ler_nossa(self, self.leituras_nossa)
             if self.nossa_privada:
                 return 404, url, ""
+            if self._nossa_invisivel():
+                return 200, INDICE_PERFIL, "<html></html>"
             cartoes = self._cards_nossos() + list(self.nossa_extras)
             props = {"listId": NOSSA, "listName": "23112026",
                      "totalItems": len(cartoes) + self.nossa_declara_a_mais,
@@ -292,7 +331,18 @@ class _Mundo:
                 return 400, '{"message":"item not available"}'
             self.nossos.append(corpo["entity_id"])
             return 200, "{}"
+        if metodo == "PUT" and caminho.startswith("wishlist/affiliate/change-privacy/"):
+            self.privacidade.append((caminho.rsplit("/", 1)[-1], corpo))
+            if (caminho != f"wishlist/affiliate/change-privacy/{NOSSA}"
+                    or corpo != {"type": "affiliate", "site_id": "MLB", "privacy": "public"}):
+                return 400, '{"message":"bad request"}'
+            if self.privacidade_erro:
+                return 200, json.dumps({"error": True, "component": {"id": "error_snackbar"}})
+            self.nossa_publica = True
+            return 200, json.dumps({"component": {"id": "bookmark_snackbar"}})
         if metodo == "GET" and caminho == f"wishlist/affiliate/share/{NOSSA}":
+            if not self.nossa_publica:
+                self.instantaneo = list(self.nossos)
             return 200, json.dumps({"component": {"id": "bookmark_snackbar"},
                                     "metadata": {"affiliate": {"matt_tool": 11111111,
                                                                "url_attribution_list_detail": NOSSO_LINK}}})
@@ -763,9 +813,22 @@ def test_19_nunca_override_favoritar_apagar(r):
         _afilia(TEXTO_PUDIM)
         _afilia(TEXTO_S25)
     caminhos = " ".join(c[1] for c in m.conta)
-    r.check(not re.search(r"override|bookmarks|delete|privacy", caminhos), "19.so_criar_incluir_link",
+    # Lista FECHADA de chamadas à conta: criar, tornar a NOSSA lista
+    # pública, incluir, compartilhar. Nada mais.
+    permitidas = {("POST", "wishlist/list/create"),
+                  ("PUT", f"wishlist/affiliate/change-privacy/{NOSSA}"),
+                  ("POST", "wishlist/elements/add"),
+                  ("GET", f"wishlist/affiliate/share/{NOSSA}")}
+    chamadas = {(c[0], c[1]) for c in m.conta}
+    r.check(chamadas <= permitidas, "19.lista_fechada_de_chamadas", sorted(chamadas))
+    r.check(not re.search(r"override|bookmarks|delete", caminhos), "19.nunca_override_favoritar_apagar",
             caminhos)
-    r.check({c[0] for c in m.conta} <= {"POST", "GET"}, "19.sem_put_delete", {c[0] for c in m.conta})
+    r.check({c[0] for c in m.conta} <= {"POST", "GET", "PUT"}, "19.sem_delete", {c[0] for c in m.conta})
+    # O único PUT: a NOSSA lista, para PÚBLICA (nunca "private", nunca outra lista).
+    puts = [(c[1], c[3]) for c in m.conta if c[0] == "PUT"]
+    r.check(puts == [(f"wishlist/affiliate/change-privacy/{NOSSA}",
+                      {"type": "affiliate", "site_id": "MLB", "privacy": "public"})],
+            "19.unico_put_torna_a_nossa_publica", puts)
 
 
 def test_20_nome_recusado(r):
@@ -1610,6 +1673,171 @@ def test_60_vale_a_ultima_leitura(r):
               and len(rel) == 1 and "0/3" in rel[0] and "lista pública ilegível" in rel[0]
               and not amb.registro.tem("[VALIDAÇÃO] COMPLETA"))
         r.check(ok, f"60.ultima_leitura_{nome}", (a, b, aviso, rel, m.leituras_nossa))
+
+
+
+def _puts(m):
+    return [c for c in m.conta if c[0] == "PUT"]
+
+
+def _ordem(m, *prefixos):
+    """Índice da 1ª chamada de cada prefixo (None se não houve)."""
+    saida = []
+    for p in prefixos:
+        idx = [i for i, c in enumerate(m.conta) if c[1].startswith(p)]
+        saida.append(idx[0] if idx else None)
+    return saida
+
+
+def test_61_lista_criada_privada(r):
+    _limpar()
+    m = _Mundo()                                   # S25 + forminha, como o teste do dono
+    with _Ambiente(m) as amb:
+        os.environ["ML_LISTA_PROPRIA"] = "validar"
+        _afilia(TEXTO_PUDIM)
+    r.check(bool(amb.registro.tem("[VALIDAÇÃO] COMPLETA 2/2"))
+            and not amb.registro.tem("INCOMPLETA"), "61.validar_completa", amb.registro.linhas[-4:])
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m) as amb:
+        res = _afilia(TEXTO_PUDIM)
+    criar, publica, share = _ordem(m, "wishlist/list/create", "wishlist/affiliate/change-privacy",
+                                   "wishlist/affiliate/share")
+    r.check(isinstance(res, Afiliacao) and res.publicada == NOSSO_LINK, "61.publica", res)
+    r.check(None not in (criar, publica, share) and criar < publica < share,
+            "61.ordem_do_site_cria_publica_compartilha", (criar, publica, share))
+    r.check(m.privacidade == [(NOSSA, {"type": "affiliate", "site_id": "MLB", "privacy": "public"})],
+            "61.um_put_corpo_exato_so_a_nossa", m.privacidade)
+    r.check(m.instantaneo is None and m.nossa_publica, "61.compartilhada_ja_publica",
+            (m.instantaneo, m.nossa_publica))
+    ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+    r.check(ok and reg["publica"] is True, "61.fato_registrado", reg)
+
+
+def test_62_listas_daquela_noite(r):
+    """Registro de 27/11: lista e link gravados, privada, a conta com os 2
+    itens (a inclusão funcionou) e a página congelada com 1."""
+    _limpar()
+    m = _Mundo()
+    m.nossos = ["MLB4394747756", "MLB5281521849"]
+    m.instantaneo = ["MLB4394747756"]
+    m.criadas = 1
+    database_lista_ml.db_lista_reservar(ORIGEM)
+    database_lista_ml.db_lista_gravar(ORIGEM, NOSSA, NOSSO_LINK, ["MLB4394747756"])
+    for modo in ("validar", "1"):
+        with _Ambiente(m) as amb:
+            os.environ["ML_LISTA_PROPRIA"] = modo
+            res = _afilia(TEXTO_PUDIM)
+        if modo == "validar":
+            r.check(bool(amb.registro.tem("[VALIDAÇÃO] COMPLETA 2/2")), "62.validar_completa",
+                    amb.registro.linhas[-4:])
+    caminhos = [c[1] for c in m.conta]
+    r.check(isinstance(res, Afiliacao) and res.publicada == NOSSO_LINK, "62.publica", res)
+    r.check(len(_puts(m)) == 1 and not any(c.startswith("wishlist/affiliate/share") for c in caminhos)
+            and not any(c == "wishlist/elements/add" for c in caminhos) and m.criadas == 1,
+            "62.so_torna_publica", caminhos)
+
+
+def test_63_nao_ficou_publica(r):
+    for modo in ("1", "validar"):
+        _limpar()
+        m = _Mundo()
+        m.privacidade_erro = True
+        with _Ambiente(m) as amb:
+            os.environ["ML_LISTA_PROPRIA"] = modo
+            res = _afilia(TEXTO_PUDIM)
+        caminhos = [c[1] for c in m.conta]
+        ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+        aviso = amb.registro.tem("a nossa lista NÃO ficou pública")
+        bom = (res is AUSENTE and len(aviso) == 1
+               and not any(c.startswith("wishlist/affiliate/share") for c in caminhos)
+               and not any(c == "wishlist/elements/add" for c in caminhos)
+               and ok and reg["publica"] is False and reg["lista"] == NOSSA)
+        if modo == "validar":
+            bom = bom and bool(amb.registro.tem("[VALIDAÇÃO] INCOMPLETA | a nossa lista não ficou "
+                                                "pública")) \
+                and not amb.registro.tem("[VALIDAÇÃO] COMPLETA")
+        r.check(bom, f"63.nao_compartilha_nem_publica_{modo}", (res, caminhos, aviso, reg))
+    # a próxima passagem tenta de novo e, aceita, publica
+    m.privacidade_erro = False
+    with _Ambiente(m):
+        os.environ["ML_LISTA_PROPRIA"] = "1"
+        res = _afilia(TEXTO_PUDIM)
+    ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+    r.check(isinstance(res, Afiliacao) and len(_puts(m)) == 2 and reg["publica"] is True
+            and m.criadas == 1, "63.tenta_de_novo_e_publica", (res, len(_puts(m)), reg))
+
+
+def test_64_put_recusado_e_disjuntor(r):
+    _limpar()
+    m = _Mundo()
+    m.status[("PUT", "wishlist/affiliate/change-privacy")] = 400
+    with _Ambiente(m) as amb:
+        res = _afilia(TEXTO_PUDIM)
+    r.check(res is AUSENTE and cl._falhas == 0 and bool(amb.registro.tem("NÃO ficou pública")),
+            "64.4xx_nao_conta_para_o_disjuntor", (res, cl._falhas))
+    _limpar()
+    m = _Mundo()
+    m.status[("PUT", "wishlist/affiliate/change-privacy")] = 503
+    with _Ambiente(m) as amb:
+        res = _afilia(TEXTO_PUDIM)
+    r.check(res is AUSENTE and cl._falhas == 1 and bool(amb.registro.tem("NÃO ficou pública")),
+            "64.5xx_conta_para_o_disjuntor", (res, cl._falhas))
+
+
+def test_65_uma_vez_e_respeita_o_dono(r):
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m) as amb:
+        a = _afilia(TEXTO_PUDIM)
+        b = _afilia(TEXTO_S25)
+        puts_antes = len(_puts(m))
+        # o dono torna a lista privada no app (sem Compartilhar de novo)
+        m.nossa_publica, m.instantaneo = False, None
+        c = _afilia(TEXTO_PUDIM)
+    r.check(isinstance(a, Afiliacao) and isinstance(b, Afiliacao) and puts_antes == 1,
+            "65.um_put_so", (a, b, puts_antes))
+    r.check(c is AUSENTE and len(_puts(m)) == 1 and not m.nossa_publica
+            and bool(amb.registro.tem("a NOSSA lista não foi lida inteira")),
+            "65.nao_desfaz_a_escolha_do_dono_nem_publica", (c, len(_puts(m))))
+
+
+def test_66_banco_publica(r):
+    _limpar()
+    db = database_lista_ml
+    db.db_lista_reservar(ORIGEM)
+    db.db_lista_gravar(ORIGEM, NOSSA, "", ["A"])
+    r.check(db.db_lista_obter(ORIGEM)[1]["publica"] is False, "66.nasce_sem_o_fato", None)
+    r.check(db.db_lista_marcar_publica(ORIGEM, "11111111-2222-4333-8444-555555555555") is False
+            and db.db_lista_obter(ORIGEM)[1]["publica"] is False, "66.marcar_exige_a_mesma_lista", None)
+    r.check(db.db_lista_marcar_publica(ORIGEM, NOSSA) is True
+            and db.db_lista_obter(ORIGEM)[1]["publica"] is True, "66.marca", None)
+    db.db_lista_gravar(ORIGEM, NOSSA, NOSSO_LINK, ["A", "B"])
+    reg = db.db_lista_obter(ORIGEM)[1]
+    r.check(reg["publica"] is True and reg["itens"] == ["A", "B"] and reg["link"] == NOSSO_LINK,
+            "66.gravar_preserva_o_fato", reg)
+    db.db_lista_gravar(ORIGEM, "11111111-2222-4333-8444-555555555555", "", ["A"])
+    r.check(db.db_lista_obter(ORIGEM)[1]["publica"] is False, "66.outra_lista_nao_herda", None)
+    _limpar()
+    db.db_lista_reservar(ORIGEM)
+    db.db_lista_adotar(ORIGEM, NOSSA)
+    r.check(db.db_lista_obter(ORIGEM)[1]["publica"] is False, "66.adotada_sem_o_fato", None)
+    with _db() as con:
+        cols = [c[1] for c in con.execute("PRAGMA table_info(ml_lista_propria)").fetchall()]
+    r.check("publica" in cols, "66.coluna_existe", cols)
+
+    # o cliente nunca manda o PUT para o que não é id de lista
+    m = _Mundo()
+    with _Ambiente(m):
+        cred = ml_sessao.Credencial(cookie="ck=SEGREDO1", csrf="tok-env")
+        for ruim in ("", "../../wishlist/elements/override", "abcdef12", None):
+            try:
+                asyncio.run(cl.tornar_publica(ruim, cred, 7))
+                deu = "passou"
+            except cl.ErroListas as exc:
+                deu = str(exc)
+            r.check(deu == "tornar pública: id de lista inválido", f"66.id_invalido_{ruim!r}", deu)
+    r.check(m.conta == [], "66.nenhum_put_com_id_invalido", m.conta)
 
 
 if __name__ == "__main__":
