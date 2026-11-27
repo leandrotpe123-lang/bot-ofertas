@@ -15,7 +15,9 @@ Não faz parte de scripts/testes.sh (leva minutos). Uso:
 
     python tests/mutacoes_ml_lista_propria.py
 
-Saída 0 = todas mortas; 1 = alguma viva ou âncora que não existe mais.
+Saída 0 = base verde e todas mortas; 1 = alguma viva ou âncora que não
+existe mais; 2 = base vermelha (sem mutação os testes já falham — nada
+do relatório valeria).
 """
 import os
 import shutil
@@ -109,6 +111,22 @@ MUTACOES = [
     (LP, "        if anunciado and anunciado.item_id not in vistos:", "        if False:",
      "publica sem o item anunciado visto"),
     (LP, "_CONFIRMA_TENTATIVAS = 3", "_CONFIRMA_TENTATIVAS = 1", "não relê com o atraso do ML"),
+    # teto de leitura (origem inteira ou nada)
+    (LP, "        if not lida.integral:", "        if False:", "copia origem lida pela metade"),
+    (LO, "        alem_do_teto=max(0, total - teto),", "        alem_do_teto=0,",
+     "páginas além do teto não marcam truncada"),
+    (LO, "        cortados=max(0, len(itens) - teto),", "        cortados=0,",
+     "itens cortados pelo teto não marcam truncada"),
+    (LO, "        faltaram=max(0, min(total, teto) - lidos),", "        faltaram=0,",
+     "declarado e não exibido passa"),
+    (LO, "        if not _RE_ITEM.match(item_id) or links.cenario_de(url) != links.CENARIO_PRODUTO:\n            ilegiveis += 1",
+         "        if not _RE_ITEM.match(item_id) or links.cenario_de(url) != links.CENARIO_PRODUTO:\n            pass",
+     "item ilegível some calado"),
+    (LP, "        if nossa is not None and nossa.truncada:", "        if False:",
+     "nossa lista lida pela metade prova"),
+    (LP, '    estado = "COMPLETA" if (not faltam_ver and lida.integral) else "INCOMPLETA"',
+         '    estado = "COMPLETA" if not faltam_ver else "INCOMPLETA"',
+     "relatório diz COMPLETA de origem cortada"),
     (LP, "            if 400 <= exc.status < 500:\n                recusados.add(item.item_id)",
          "            if False:\n                recusados.add(item.item_id)",
      "item recusado pelo ML trava a lista"),
@@ -128,6 +146,15 @@ def main() -> int:
     vivas = 0
     with tempfile.TemporaryDirectory(prefix="mutacoes_lista_") as tmp:
         _copiar(tmp)
+        # BASE: sem mutação, os testes têm de passar. Base vermelha faria
+        # TODA mutação "morrer" — e o relatório mentiria.
+        base = subprocess.run([sys.executable, "tests/test_ml_lista_propria.py"],
+                              cwd=tmp, capture_output=True, text=True, timeout=600, env=env)
+        linha = next((l.strip() for l in base.stdout.splitlines() if "TESTES:" in l), "")
+        if base.returncode != 0:
+            print(f"BASE VERMELHA — mutações não rodam: {linha or base.stderr[-300:]}")
+            return 2
+        print(f"BASE VERDE  {linha}\n")
         for arquivo, original, sabotagem, garantia in MUTACOES:
             caminho = os.path.join(tmp, arquivo)
             fonte = open(caminho, encoding="utf-8").read()

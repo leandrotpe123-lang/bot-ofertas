@@ -13,7 +13,10 @@ próprio Léo faz no site: criar uma lista, incluir os itens, compartilhar.
 ═══════════════════════════════════════════════════════════════════
 FLUXO (sob o lock da lista de origem)
 ═══════════════════════════════════════════════════════════════════
-  1. lê a lista de origem (anônimo, `lista_origem`)
+  1. lê a lista de origem (anônimo, `lista_origem`). Só lista lida
+     INTEIRA segue: maior que o teto (ML_LISTA_MAX_ITENS, 100) ou com item
+     ilegível → nada é criado, incluído ou publicado (validar diz
+     INCOMPLETA com lidos/total/teto)
   2. nossa lista para esta origem (`_lista_da_origem`):
        sem registro   → RESERVA no banco (INSERT atômico na chave — só um
                         pedido, de qualquer processo, ganha) e só então
@@ -413,6 +416,7 @@ async def _lista_da_origem(origem: str, lida, anunciado, credencial, geracao: in
 
 
 _CONFIRMA_TENTATIVAS = 3
+_FATOR_TETO_NOSSA = 3
 _CONFIRMA_ESPERA_S = ajustes.numero("ML_LISTA_CONFIRMA_ESPERA_S", 2)
 
 
@@ -422,7 +426,14 @@ async def _ler_vistos(tag: str, lista: str, sessao_http, esperar=frozenset()) ->
     _CONFIRMA_TENTATIVAS) enquanto algum ainda não aparece."""
     vistos = None
     for tentativa in range(1, _CONFIRMA_TENTATIVAS + 1):
-        nossa = await lista_origem.ler(tag, lista, sessao_http)
+        # A nossa lista só cresce (nunca se tira item): o teto de leitura
+        # dela é maior. Lida pela metade, ela não prova nada → ilegível.
+        nossa = await lista_origem.ler(tag, lista, sessao_http,
+                                       teto=_FATOR_TETO_NOSSA * lista_origem._TETO_ITENS)
+        if nossa is not None and nossa.truncada:
+            log_nrm.warning(f"🛒 ML lista própria: a NOSSA lista passou do limite de leitura "
+                            f"({nossa.motivo()}) → tratada como ilegível")
+            return None
         if nossa is not None:
             vistos = {i.item_id for i in nossa.itens}
             if set(esperar) <= vistos:
@@ -438,10 +449,10 @@ def _relatorio(lida, vistos: Optional[set], inc: Inclusao) -> str:
     esperados = [i.item_id for i in lida.itens]
     confirmados = [i for i in esperados if vistos is not None and i in vistos]
     faltam_ver = [i for i in esperados if i not in confirmados]
-    estado = "COMPLETA" if not faltam_ver else "INCOMPLETA"
+    estado = "COMPLETA" if (not faltam_ver and lida.integral) else "INCOMPLETA"
     partes = [f"{estado} {len(confirmados)}/{len(esperados)} confirmados"]
-    if lida.total > len(esperados):
-        partes.append(f"origem tem {lida.total} (teto {len(esperados)})")
+    if not lida.integral:
+        partes.append(f"origem {lida.motivo()}")
     if inc.recusados:
         partes.append(f"recusados pelo ML={sorted(inc.recusados)}")
     if inc.pendentes:
@@ -482,6 +493,19 @@ async def _converter(alvo: str, texto: str, sessao_http) -> object:
         if lida is None or not lida.itens:
             medicao_desempenho.motivo("lista_ilegivel")
             log_nrm.info("🛒 ML lista própria: lista de origem ilegível ou vazia")
+            return AUSENTE
+
+        # Origem que não foi lida INTEIRA (maior que o teto, ou com item
+        # ilegível) não é copiada: nada é criado, incluído, compartilhado
+        # nem publicado — seria cópia parcial. O teto continua protegendo
+        # a conta e o bot de lista gigante; ele só não vira lista cortada.
+        if not lida.integral:
+            if validar:
+                log_nrm.info(f"🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | origem "
+                             f"{lida.motivo()} | nada criado, incluído ou publicado")
+            log_nrm.warning(f"🛒 ML lista própria: origem não lida inteira ({lida.motivo()}) "
+                            f"→ não copia nem publica")
+            medicao_desempenho.motivo("lista_origem_incompleta")
             return AUSENTE
 
         # O item que a mensagem anuncia TEM de estar na nossa lista: é

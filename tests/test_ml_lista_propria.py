@@ -84,6 +84,13 @@ respostas falsas abaixo têm a FORMA das capturadas.
       incluído; validação COMPLETA n/n
   40  inclusão aceita (2xx) e a leitura pública cai em seguida → não publica
   41  o item aceito só aparece na 2ª releitura (atraso do ML) → publica
+  --- teto de leitura
+  42  origem com 3 produtos e teto 2 → não cria, não inclui, não publica
+  43  o mesmo em validar → INCOMPLETA "2/3 lidos (teto 2)", nada na conta
+  44  origem inteira dentro do teto → fluxo normal
+  45  origem com item ilegível (sem anúncio MLB) → não copia; validar diz
+  46  a NOSSA lista passa do limite de leitura dela → ilegível, não publica
+  47  origem declara mais itens do que exibe (dentro do teto) → não copia
 
     python tests/test_ml_lista_propria.py
 """
@@ -94,6 +101,11 @@ import re
 import sys
 import time
 from urllib.parse import parse_qs, urlparse
+
+# HERMÉTICO: nenhuma configuração da lista própria vinda de fora (os
+# ajustes são lidos no import). Os testes ligam o que precisam.
+for _nome in [n for n in os.environ if n.startswith(("ML_LISTA_", "ML_LISTAS_"))]:
+    os.environ.pop(_nome, None)
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _harness_e5 as harness                                   # noqa: E402
@@ -529,6 +541,38 @@ def test_13_paginacao_e_teto(r):
     paginas = [u for u in m.anonimos if "get-paginated-content" in u]
     r.check(len(paginas) == 2 and "page=2" in paginas[0] and "page=3" in paginas[1],
             "13.json_paginas_2_e_3", paginas)
+    r.check(lida.integral and lida.motivo() == "", "13.inteira_dentro_do_teto", lida.motivo())
+    # 1ª página cabe no teto (16), mas o total declarado (20) passa dele:
+    # as páginas seguintes nem são pedidas — e a leitura é truncada.
+    m20 = _Mundo(cards=[_card(i) for i in range(1, 21)])
+    antes = lo._TETO_ITENS
+    lo._TETO_ITENS = 16
+    try:
+        with _Ambiente(m20):
+            lida16 = asyncio.run(lo.ler("promotom", ORIGEM, None))
+    finally:
+        lo._TETO_ITENS = antes
+    # o ML não informa o total (totalItems ausente) e a página traz mais que o teto
+    m3 = _Mundo(cards=(S25, PUDIM, _card(1)))
+
+    async def sem_total(sessao, url, json_=False):
+        st, final, corpo = await _Mundo.pedir(m3, sessao, url, json_)
+        return st, final, corpo.replace('"totalItems": 3', '"totalItems": null')
+    antes = lo._TETO_ITENS
+    lo._TETO_ITENS = 2
+    try:
+        with _Ambiente(m3):
+            lo._pedir = sem_total
+            lida_st = asyncio.run(lo.ler("promotom", ORIGEM, None))
+    finally:
+        lo._TETO_ITENS = antes
+    r.check(lida_st is not None and lida_st.total == 0 and len(lida_st.itens) == 2
+            and lida_st.truncada and not lida_st.integral,
+            "13.sem_total_cortado_pelo_teto_e_truncada", lida_st and lida_st.motivo())
+    r.check(lida16 is not None and len(lida16.itens) == 16 and lida16.truncada
+            and lida16.motivo() == "16/20 lidos (teto 16)"
+            and not [u for u in m20.anonimos if "get-paginated-content" in u],
+            "13.alem_do_teto_sem_pedir_paginas", lida16 and lida16.motivo())
     antes = lo._TETO_ITENS
     lo._TETO_ITENS = 20
     try:
@@ -536,7 +580,9 @@ def test_13_paginacao_e_teto(r):
             lida = asyncio.run(lo.ler("promotom", ORIGEM, None))
     finally:
         lo._TETO_ITENS = antes
-    r.check(lida is not None and len(lida.itens) == 20, "13.teto", lida and len(lida.itens))
+    r.check(lida is not None and len(lida.itens) == 20 and lida.truncada and not lida.integral
+            and lida.motivo() == "20/40 lidos (teto 20)", "13.teto_marca_truncada",
+            lida and (len(lida.itens), lida.motivo()))
 
 
 def test_14_pagina_falha(r):
@@ -558,6 +604,10 @@ def test_14_pagina_falha(r):
         lo._pedir = rede_cai
         res = _afilia(TEXTO_PUDIM)
     r.check(res is AUSENTE and m.criadas == 0, "14.rede_cai_na_pagina_3", (res, m.criadas))
+    with _Ambiente(m):
+        lo._pedir = rede_cai
+        lida = asyncio.run(lo.ler("promotom", ORIGEM, None))
+    r.check(lida is None, "14.ler_devolve_none_se_pagina_cai", lida)
 
 
 def test_15_concorrencia(r):
@@ -1148,6 +1198,113 @@ def test_41_atraso_da_lista_publica(r):
         lo._pedir = atrasa_uma
         a = _afilia(TEXTO_PUDIM)
     r.check(isinstance(a, Afiliacao) and len(leituras) == 3, "41.relê_e_publica", (a, len(leituras)))
+
+
+def _com_teto(n):
+    antes = lo._TETO_ITENS
+    lo._TETO_ITENS = n
+    return antes
+
+
+def test_42_origem_acima_do_teto(r):
+    _limpar()
+    m = _Mundo(cards=(S25, PUDIM, _card(1)))
+    antes = _com_teto(2)
+    try:
+        with _Ambiente(m) as amb:
+            a = _afilia(TEXTO_PUDIM)
+    finally:
+        lo._TETO_ITENS = antes
+    ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+    r.check(a is AUSENTE and m.conta == [] and reg is None and m.criadas == 0,
+            "42.nao_cria_inclui_nem_publica", (a, m.conta, reg))
+    r.check(amb.registro.tem("origem não lida inteira (2/3 lidos (teto 2))", "warning"),
+            "42.diz_por_que", amb.registro.linhas[-2:])
+
+
+def test_43_origem_acima_do_teto_validar(r):
+    _limpar()
+    m = _Mundo(cards=(S25, PUDIM, _card(1)))
+    antes = _com_teto(2)
+    try:
+        with _Ambiente(m) as amb:
+            os.environ["ML_LISTA_PROPRIA"] = "validar"
+            a = _afilia(TEXTO_PUDIM)
+    finally:
+        lo._TETO_ITENS = antes
+    linha = amb.registro.tem("[VALIDAÇÃO] INCOMPLETA | origem 2/3 lidos (teto 2)")
+    r.check(a is AUSENTE and len(linha) == 1 and "nada criado" in linha[0]
+            and not amb.registro.tem("[VALIDAÇÃO] COMPLETA"), "43.incompleta_2_de_3", linha)
+    r.check(m.conta == [], "43.nenhuma_operacao_na_conta", m.conta)
+    # _relatorio nunca diz COMPLETA de origem que não foi lida inteira
+    cortada = lo.ListaLida(lista_id=ORIGEM, nome="x", perfil="p", dono_id="1", total=3,
+                           itens=lo.itens_de([S25, PUDIM]), link="", alem_do_teto=1, teto=2)
+    rel = lp._relatorio(cortada, {"MLB5281521849", "MLB4394747756"},
+                        lp.Inclusao(frozenset(), frozenset(), frozenset()))
+    r.check(rel.startswith("INCOMPLETA 2/2") and "origem 2/3 lidos (teto 2)" in rel,
+            "43.relatorio_nunca_completa_cortada", rel)
+
+
+def test_44_origem_inteira_no_teto(r):
+    _limpar()
+    m = _Mundo(cards=(S25, PUDIM, _card(1)))
+    antes = _com_teto(3)
+    try:
+        with _Ambiente(m) as amb:
+            a = _afilia(TEXTO_PUDIM)
+            os.environ["ML_LISTA_PROPRIA"] = "validar"
+            _afilia(TEXTO_PUDIM)
+    finally:
+        lo._TETO_ITENS = antes
+    r.check(isinstance(a, Afiliacao) and len(m.nossos) == 3
+            and amb.registro.tem("[VALIDAÇÃO] COMPLETA 3/3"), "44.fluxo_normal", (a, m.nossos))
+
+
+def test_45_origem_com_item_ilegivel(r):
+    _limpar()
+    ruim = {"metadata": {"id": "XYZ", "url": "www.mercadolivre.com.br/x"},
+            "components": [{"type": "title", "title": {"text": "Algo sem anuncio valido aqui"}}]}
+    m = _Mundo(cards=(S25, PUDIM, ruim))
+    with _Ambiente(m) as amb:
+        a = _afilia(TEXTO_PUDIM)
+        os.environ["ML_LISTA_PROPRIA"] = "validar"
+        _afilia(TEXTO_PUDIM)
+    r.check(a is AUSENTE and m.conta == [], "45.nao_copia", (a, m.conta))
+    r.check(amb.registro.tem("[VALIDAÇÃO] INCOMPLETA | origem 1 item(ns) ilegível(is)"),
+            "45.validar_diz_ilegivel", amb.registro.linhas[-2:])
+
+
+def test_47_origem_declara_mais_do_que_exibe(r):
+    _limpar()
+    m = _Mundo()
+
+    async def declara_3(sessao, url, json_=False):
+        st, final, corpo = await _Mundo.pedir(m, sessao, url, json_)
+        if url.startswith(f"https://www.mercadolivre.com.br/social/promotom/lists/{ORIGEM}"):
+            corpo = corpo.replace('"totalItems": 2', '"totalItems": 3')
+        return st, final, corpo
+    with _Ambiente(m) as amb:
+        lo._pedir = declara_3
+        a = _afilia(TEXTO_PUDIM)
+    r.check(a is AUSENTE and m.conta == []
+            and amb.registro.tem("1 declarado(s) e não exibido(s)"), "47.nao_copia", (a, m.conta))
+
+
+def test_46_nossa_lista_alem_do_limite(r):
+    _limpar()
+    m = _Mundo()
+    antes = lp._FATOR_TETO_NOSSA
+    lp._FATOR_TETO_NOSSA = 0.5                 # teto da nossa = 1 com o da origem 2
+    antes_teto = _com_teto(2)
+    try:
+        with _Ambiente(m) as amb:
+            a = _afilia(TEXTO_PUDIM)           # cria com a forminha; inclui o S25
+            b = _afilia(TEXTO_S25)             # agora a nossa tem 2 > 1
+    finally:
+        lp._FATOR_TETO_NOSSA = antes
+        lo._TETO_ITENS = antes_teto
+    r.check(b is AUSENTE and amb.registro.tem("a NOSSA lista passou do limite de leitura"),
+            "46.nossa_truncada_e_ilegivel", (a, b))
 
 
 if __name__ == "__main__":

@@ -97,6 +97,34 @@ class ListaLida:
     total: int            # o que o Mercado Livre declara
     itens: Tuple[ItemLista, ...]
     link: str             # o link curto da própria lista (o dela, não o nosso)
+    alem_do_teto: int = 0  # declarados além do teto: as páginas deles NÃO foram pedidas
+    cortados: int = 0      # lidos, válidos e cortados pelo teto
+    faltaram: int = 0      # declarados (dentro do teto) que o Mercado Livre não exibiu
+    ilegiveis: int = 0     # cartões sem anúncio MLB… ou sem URL de produto
+    teto: int = 0
+
+    @property
+    def truncada(self) -> bool:
+        """A leitura parou ANTES do fim, no teto: não se sabe o que há depois."""
+        return self.alem_do_teto > 0 or self.cortados > 0
+
+    @property
+    def integral(self) -> bool:
+        """TODOS os itens declarados foram lidos e entendidos. Só uma lista
+        integral pode ser copiada: o resto seria cópia parcial calada."""
+        return not self.truncada and self.faltaram == 0 and self.ilegiveis == 0
+
+    def motivo(self) -> str:
+        """Por que não é integral, em uma linha ("" se é)."""
+        partes = []
+        if self.truncada:
+            partes.append(f"{len(self.itens)}/{max(self.total, len(self.itens) + self.cortados)} "
+                          f"lidos (teto {self.teto})")
+        if self.faltaram:
+            partes.append(f"{self.faltaram} declarado(s) e não exibido(s)")
+        if self.ilegiveis:
+            partes.append(f"{self.ilegiveis} item(ns) ilegível(is)")
+        return " · ".join(partes)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -111,25 +139,34 @@ def _titulo(card: dict) -> str:
     return ""
 
 
-def itens_de(cards: Any) -> Tuple[ItemLista, ...]:
-    """Itens válidos de uma lista de polycards, na ordem, sem repetir.
+def _classificar(cards: Any, vistos: set) -> Tuple[Tuple[ItemLista, ...], int, int]:
+    """(itens válidos novos, cartões lidos, cartões ilegíveis).
 
-    Item sem id de anúncio `MLB…` ou sem URL de PRODUTO fica de fora —
-    nunca se adivinha o que é."""
-    vistos, saida = set(), []
+    Item sem id de anúncio `MLB…` ou sem URL de PRODUTO é ILEGÍVEL —
+    nunca se adivinha o que é, e ele é CONTADO (quem copia precisa saber
+    que a cópia não seria inteira). Repetido não é ilegível: é o mesmo."""
+    saida, lidos, ilegiveis = [], 0, 0
     for card in cards if isinstance(cards, list) else ():
+        lidos += 1
         if not isinstance(card, dict):
+            ilegiveis += 1
             continue
         meta = card.get("metadata") or {}
         item_id = str(meta.get("id") or "").strip().upper()
-        if not _RE_ITEM.match(item_id) or item_id in vistos:
-            continue
         url = descoberta._com_esquema(descoberta._desescapar(str(meta.get("url") or "")))
-        if links.cenario_de(url) != links.CENARIO_PRODUTO:
+        if not _RE_ITEM.match(item_id) or links.cenario_de(url) != links.CENARIO_PRODUTO:
+            ilegiveis += 1
+            continue
+        if item_id in vistos:
             continue
         vistos.add(item_id)
         saida.append(ItemLista(item_id=item_id, url=url, titulo=_titulo(card)))
-    return tuple(saida)
+    return tuple(saida), lidos, ilegiveis
+
+
+def itens_de(cards: Any) -> Tuple[ItemLista, ...]:
+    """Itens válidos de uma lista de polycards, na ordem, sem repetir."""
+    return _classificar(cards, set())[0]
 
 
 def estado_da_pagina(documento: str) -> Optional[dict]:
@@ -259,14 +296,16 @@ async def ler_pagina(url: str, sessao_http: aiohttp.ClientSession):
     return final, estado_da_pagina(corpo)
 
 
-async def ler(perfil: str, lista_id: str,
-              sessao_http: aiohttp.ClientSession) -> Optional[ListaLida]:
-    """Todos os itens da lista (até o teto), ou None.
+async def ler(perfil: str, lista_id: str, sessao_http: aiohttp.ClientSession,
+              teto: Optional[int] = None) -> Optional[ListaLida]:
+    """A lista lida até o teto, ou None.
 
     None quando a página não confirma a MESMA lista, quando falta o
-    dono, ou quando qualquer página seguinte falha: lista lida pela
-    metade não é lista lida — o chamador tentaria espelhar o que não
-    viu. Nunca levanta."""
+    dono, ou quando qualquer página seguinte falha. Lista MAIOR que o
+    teto (ou com item ilegível) volta com `integral` falso e o motivo:
+    quem chama decide — e a lista própria não copia lista que não leu
+    inteira. Nunca levanta."""
+    teto = int(teto if teto is not None else _TETO_ITENS)
     lista_id = (lista_id or "").lower()
     if not _RE_UUID.match(lista_id):
         return None
@@ -284,8 +323,10 @@ async def ler(perfil: str, lista_id: str,
     except (TypeError, ValueError):
         total = 0
 
-    itens = list(itens_de(props.get("polycards")))
-    paginas = math.ceil(min(total, _TETO_ITENS) / _POR_PAGINA)
+    vistos: set = set()
+    itens, lidos, ilegiveis = _classificar(props.get("polycards"), vistos)
+    itens = list(itens)
+    paginas = math.ceil(min(total, teto) / _POR_PAGINA)
     for pagina in range(2, paginas + 1):
         consulta = urlencode({"idList": lista_id, "limit": _POR_PAGINA, "page": pagina,
                               "profilePath": perfil_real, "userId": dono})
@@ -298,19 +339,22 @@ async def ler(perfil: str, lista_id: str,
         if not isinstance(dados, dict) or str(dados.get("id") or "").lower() != lista_id:
             log_nrm.warning(f"🛒 ML lista: página {pagina} não confirma a lista")
             return None
-        itens.extend(itens_de((dados.get("item") or {}).get("polycards")))
+        novos, n_lidos, n_ilegiveis = _classificar((dados.get("item") or {}).get("polycards"), vistos)
+        itens.extend(novos)
+        lidos += n_lidos
+        ilegiveis += n_ilegiveis
 
-    unicos, vistos = [], set()
-    for item in itens:
-        if item.item_id not in vistos:
-            vistos.add(item.item_id)
-            unicos.append(item)
     return ListaLida(
         lista_id=lista_id,
         nome=str(props.get("listName") or "").strip(),
         perfil=perfil_real,
         dono_id=dono,
         total=total,
-        itens=tuple(unicos[:_TETO_ITENS]),
+        itens=tuple(itens[:teto]),
         link=descoberta._desescapar(str(props.get("shareLink") or "")),
+        alem_do_teto=max(0, total - teto),
+        cortados=max(0, len(itens) - teto),
+        faltaram=max(0, min(total, teto) - lidos),
+        ilegiveis=ilegiveis,
+        teto=teto,
     )
