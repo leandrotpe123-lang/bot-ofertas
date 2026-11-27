@@ -91,6 +91,21 @@ respostas falsas abaixo têm a FORMA das capturadas.
   45  origem com item ilegível (sem anúncio MLB) → não copia; validar diz
   46  a NOSSA lista passa do limite de leitura dela → ilegível, não publica
   47  origem declara mais itens do que exibe (dentro do teto) → não copia
+  --- contagem da origem (revisão do 2db329d)
+  48  A: 20 produtos sem totalItems → o total vem do JSON (2ª fonte), lê as
+      duas páginas e copia os 20 — nunca "inteira" com só a 1ª página
+  49  A/B: totalItems ausente, inválido, negativo, fracionário ou booleano
+      E o JSON sem total → não integral; nada na conta; validar explica
+  50  C: declara 3, chegam S25+S25+PUDIM (2 distintos) → não copia; validar
+      diz "repetido" e "não exibido"
+  51  C: a página 2 repete um produto da página 1 → não copia
+  52  D: declara 2, chegam 3 → inconsistente, não copia
+  53  E: contagem certa (total = distintos, sem repetido) → integral
+  50b repetido sem faltar ninguém (4 cartões, 3 distintos, declara 3) →
+      o repetido sozinho já bloqueia
+  54  H: só cartões ilegíveis, origem que não abre e origem vazia →
+      validar diz por quê
+  55  a NOSSA lista sem total (página e JSON) → ilegível, não publica
 
     python tests/test_ml_lista_propria.py
 """
@@ -566,7 +581,8 @@ def test_13_paginacao_e_teto(r):
             lida_st = asyncio.run(lo.ler("promotom", ORIGEM, None))
     finally:
         lo._TETO_ITENS = antes
-    r.check(lida_st is not None and lida_st.total == 0 and len(lida_st.itens) == 2
+    # sem totalItems na página, o total vem da 2ª fonte (JSON): 3 — nunca 0
+    r.check(lida_st is not None and lida_st.total == 3 and len(lida_st.itens) == 2
             and lida_st.truncada and not lida_st.integral,
             "13.sem_total_cortado_pelo_teto_e_truncada", lida_st and lida_st.motivo())
     r.check(lida16 is not None and len(lida16.itens) == 16 and lida16.truncada
@@ -1303,8 +1319,172 @@ def test_46_nossa_lista_alem_do_limite(r):
     finally:
         lp._FATOR_TETO_NOSSA = antes
         lo._TETO_ITENS = antes_teto
-    r.check(b is AUSENTE and amb.registro.tem("a NOSSA lista passou do limite de leitura"),
+    r.check(b is AUSENTE and amb.registro.tem("a NOSSA lista não foi lida inteira"),
             "46.nossa_truncada_e_ilegivel", (a, b))
+    adds = [c[3]["entity_id"] for c in m.conta if c[1] == "wishlist/elements/add"]
+    r.check(adds == ["MLB5281521849"], "46.lida_pela_metade_nao_inclui_de_novo", adds)
+
+
+def _origem(m, html=lambda c: c, troca_json=lambda pagina, d: d):
+    """_pedir que altera a PÁGINA da origem (html) e/ou o JSON das páginas
+    dela (troca_json(pagina, dados) → dados). Mesma assinatura do _pedir
+    real (o parâmetro chama-se json_)."""
+    async def p(sessao, url, json_=False):
+        st, final, corpo = await _Mundo.pedir(m, sessao, url, json_)
+        if url.startswith(f"https://www.mercadolivre.com.br/social/promotom/lists/{ORIGEM}"):
+            corpo = html(corpo)
+        elif "get-paginated-content" in url and f"idList={ORIGEM}" in url and st == 200:
+            pagina = int(parse_qs(urlparse(url).query)["page"][0])
+            corpo = json.dumps(troca_json(pagina, json.loads(corpo)))
+        return st, final, corpo
+    return p
+
+
+def _rodar_origem(m, pedir, modo="1"):
+    with _Ambiente(m) as amb:
+        lo._pedir = pedir
+        os.environ["ML_LISTA_PROPRIA"] = modo
+        res = _afilia(TEXTO_PUDIM)
+    return res, amb
+
+
+def test_48_sem_total_usa_o_json(r):
+    _limpar()
+    cards = [S25, PUDIM] + [_card(i) for i in range(1, 19)]          # 20 produtos
+    m = _Mundo(cards=cards)
+    res, amb = _rodar_origem(m, _origem(m, html=lambda c: c.replace('"totalItems": 20',
+                                                                    '"totalItems": null')))
+    paginas = [u for u in m.anonimos if "get-paginated-content" in u and f"idList={ORIGEM}" in u]
+    r.check(any("page=1" in u for u in paginas) and any("page=2" in u for u in paginas),
+            "48.total_do_json_e_pagina_2", paginas)
+    r.check(isinstance(res, Afiliacao) and len(m.nossos) == 20, "48.copia_os_20", (res, len(m.nossos)))
+
+
+def test_49_total_desconhecido(r):
+    sem_total_json = lambda pagina, d: {k: v for k, v in d.items() if k != "pagination"}
+    for bruto in ("null", '"abc"', "-5", "3.5", "true"):
+        for modo in ("1", "validar"):
+            _limpar()
+            cards = [S25, PUDIM] + [_card(i) for i in range(1, 19)]
+            m = _Mundo(cards=cards)
+            pedir = _origem(m, html=lambda c, b=bruto: c.replace('"totalItems": 20', f'"totalItems": {b}'),
+                            troca_json=sem_total_json)
+            res, amb = _rodar_origem(m, pedir, modo)
+            ok = res is AUSENTE and m.conta == [] and amb.registro.tem("total de itens não informado")
+            if modo == "validar":
+                ok = ok and bool(amb.registro.tem("[VALIDAÇÃO] INCOMPLETA | origem total de itens não informado"))
+            r.check(ok, f"49.total_{bruto}_{modo}_nao_copia", (res, m.conta, amb.registro.linhas[-2:]))
+    r.check([lo.total_declarado(v) for v in (3, "3", 0, None, "", "abc", -1, 3.5, True, "-2", " 4 ")]
+            == [3, 3, 0, None, None, None, None, None, None, None, 4], "49.total_declarado_estrito")
+
+
+def test_50_repetido_na_pagina(r):
+    for modo in ("1", "validar"):
+        _limpar()
+        m = _Mundo(cards=(S25, S25, PUDIM))       # declara 3; distintos 2
+        res, amb = _rodar_origem(m, _origem(m), modo)
+        ok = res is AUSENTE and m.conta == []
+        if modo == "validar":
+            linha = amb.registro.tem("[VALIDAÇÃO] INCOMPLETA | origem")
+            ok = ok and len(linha) == 1 and "1 cartão(ões) repetido(s)" in linha[0] \
+                and "1 declarado(s) e não exibido(s)" in linha[0]
+        r.check(ok, f"50.{modo}_nao_copia", (res, m.conta, amb.registro.linhas[-2:]))
+
+
+def test_50b_repetido_sem_faltar_ninguem(r):
+    _limpar()
+    m = _Mundo(cards=(S25, S25, PUDIM, _card(1)))   # 4 cartões, 3 distintos
+    pedir = _origem(m, html=lambda c: c.replace('"totalItems": 4', '"totalItems": 3'))
+    res, amb = _rodar_origem(m, pedir)
+    r.check(res is AUSENTE and m.conta == [] and amb.registro.tem("1 cartão(ões) repetido(s)")
+            and not amb.registro.tem("não exibido"), "50b.so_o_repetido_ja_bloqueia",
+            (res, m.conta, amb.registro.linhas[-2:]))
+
+
+def test_51_repetido_entre_paginas(r):
+    _limpar()
+    cards = [S25, PUDIM] + [_card(i) for i in range(1, 16)]          # 17 produtos
+    m = _Mundo(cards=cards)
+
+    def pagina2_repete(pagina, d):
+        if pagina == 2:
+            d["item"]["polycards"] = [_card(1)]                       # já veio na página 1
+        return d
+    res, amb = _rodar_origem(m, _origem(m, troca_json=pagina2_repete))
+    r.check(res is AUSENTE and m.conta == [] and amb.registro.tem("1 cartão(ões) repetido(s)"),
+            "51.nao_copia", (res, m.conta))
+
+
+def test_52_mais_do_que_o_declarado(r):
+    for modo in ("1", "validar"):
+        _limpar()
+        m = _Mundo(cards=(S25, PUDIM, _card(1)))
+        pedir = _origem(m, html=lambda c: c.replace('"totalItems": 3', '"totalItems": 2'))
+        res, amb = _rodar_origem(m, pedir, modo)
+        ok = res is AUSENTE and m.conta == [] \
+            and amb.registro.tem("inconsistente: 1 produto(s) além dos 2 declarados")
+        if modo == "validar":
+            ok = ok and bool(amb.registro.tem("[VALIDAÇÃO] INCOMPLETA | origem inconsistente"))
+        r.check(ok, f"52.{modo}_nao_copia", (res, m.conta, amb.registro.linhas[-2:]))
+
+
+def test_53_contagem_certa(r):
+    _limpar()
+    m = _Mundo(cards=[S25, PUDIM] + [_card(i) for i in range(1, 19)])
+    with _Ambiente(m):
+        lida = asyncio.run(lo.ler("promotom", ORIGEM, None))
+    r.check(lida.total == 20 and len(lida.itens) == 20 and lida.contagem_confiavel
+            and lida.integral and lida.motivo() == "", "53.integral", lida.motivo())
+
+
+def test_54_diagnostico_sem_item_valido(r):
+    _limpar()
+    ruins = [{"metadata": {"id": f"X{i}", "url": "www.mercadolivre.com.br/x"}} for i in range(2)]
+    m = _Mundo(cards=ruins)
+    res, amb = _rodar_origem(m, _origem(m), "validar")
+    r.check(res is AUSENTE and m.conta == []
+            and amb.registro.tem("[VALIDAÇÃO] INCOMPLETA | origem 2 item(ns) ilegível(is)"),
+            "54.so_ilegiveis_tem_diagnostico", amb.registro.linhas[-2:])
+    _limpar()
+    m = _Mundo()
+
+    async def nao_abre(sessao, url, json_=False):
+        if url.startswith(f"https://www.mercadolivre.com.br/social/promotom/lists/{ORIGEM}"):
+            return 503, url, ""
+        return await _Mundo.pedir(m, sessao, url, json_)
+    res, amb = _rodar_origem(m, nao_abre, "validar")
+    r.check(res is AUSENTE and m.conta == []
+            and amb.registro.tem("[VALIDAÇÃO] INCOMPLETA | origem ilegível"),
+            "54.origem_que_nao_abre_tem_diagnostico", amb.registro.linhas[-2:])
+    _limpar()
+    m = _Mundo(cards=())
+    res, amb = _rodar_origem(m, _origem(m), "validar")
+    r.check(res is AUSENTE and m.conta == []
+            and amb.registro.tem("[VALIDAÇÃO] INCOMPLETA | origem vazia"),
+            "54.origem_vazia_tem_diagnostico", amb.registro.linhas[-2:])
+
+
+def test_55_nossa_lista_sem_total(r):
+    _limpar()
+    m = _Mundo()
+    sem_total_nossa = {"ativo": False}
+
+    async def p(sessao, url, json_=False):
+        st, final, corpo = await _Mundo.pedir(m, sessao, url, json_)
+        if sem_total_nossa["ativo"]:
+            if url.startswith(f"https://www.mercadolivre.com.br/social/{TAG}/lists/{NOSSA}"):
+                corpo = re.sub(r'"totalItems": \d+', '"totalItems": null', corpo)
+            elif "get-paginated-content" in url and f"idList={NOSSA}" in url:
+                corpo = json.dumps({k: v for k, v in json.loads(corpo).items() if k != "pagination"})
+        return st, final, corpo
+    with _Ambiente(m) as amb:
+        lo._pedir = p
+        a = _afilia(TEXTO_PUDIM)               # normal: publica
+        sem_total_nossa["ativo"] = True
+        b = _afilia(TEXTO_PUDIM)
+    r.check(isinstance(a, Afiliacao) and b is AUSENTE
+            and amb.registro.tem("a NOSSA lista não foi lida inteira (total de itens não informado"),
+            "55.nossa_sem_total_e_ilegivel", (a, b, amb.registro.linhas[-2:]))
 
 
 if __name__ == "__main__":

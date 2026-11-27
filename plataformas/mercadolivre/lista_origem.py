@@ -94,12 +94,14 @@ class ListaLida:
     nome: str
     perfil: str
     dono_id: str
-    total: int            # o que o Mercado Livre declara
+    total: Optional[int]  # o que o Mercado Livre declara; None = não declarou
     itens: Tuple[ItemLista, ...]
     link: str             # o link curto da própria lista (o dela, não o nosso)
     alem_do_teto: int = 0  # declarados além do teto: as páginas deles NÃO foram pedidas
-    cortados: int = 0      # lidos, válidos e cortados pelo teto
-    faltaram: int = 0      # declarados (dentro do teto) que o Mercado Livre não exibiu
+    cortados: int = 0      # lidos, distintos e cortados pelo teto
+    faltaram: int = 0      # declarados (dentro do teto) que não chegaram como produto distinto
+    excedentes: int = 0    # chegaram MAIS produtos distintos do que o declarado
+    repetidos: int = 0     # cartões com anúncio já visto (resposta inconsistente)
     ilegiveis: int = 0     # cartões sem anúncio MLB… ou sem URL de produto
     teto: int = 0
 
@@ -109,19 +111,35 @@ class ListaLida:
         return self.alem_do_teto > 0 or self.cortados > 0
 
     @property
+    def contagem_confiavel(self) -> bool:
+        """O total é conhecido e a resposta bate com ele: nem repetido, nem
+        produto a mais. Sem isso não se sabe quantos produtos existem."""
+        return self.total is not None and self.repetidos == 0 and self.excedentes == 0
+
+    @property
     def integral(self) -> bool:
-        """TODOS os itens declarados foram lidos e entendidos. Só uma lista
-        integral pode ser copiada: o resto seria cópia parcial calada."""
-        return not self.truncada and self.faltaram == 0 and self.ilegiveis == 0
+        """TODOS os itens declarados foram lidos, são distintos e foram
+        entendidos. Só uma lista integral pode ser copiada: o resto seria
+        cópia parcial calada."""
+        return (self.contagem_confiavel and not self.truncada
+                and self.faltaram == 0 and self.ilegiveis == 0)
 
     def motivo(self) -> str:
         """Por que não é integral, em uma linha ("" se é)."""
         partes = []
+        if self.total is None:
+            partes.append("total de itens não informado (página e JSON)")
         if self.truncada:
-            partes.append(f"{len(self.itens)}/{max(self.total, len(self.itens) + self.cortados)} "
-                          f"lidos (teto {self.teto})")
+            declarado = (str(max(self.total, len(self.itens) + self.cortados))
+                         if self.total is not None else "?")
+            partes.append(f"{len(self.itens)}/{declarado} lidos (teto {self.teto})")
         if self.faltaram:
             partes.append(f"{self.faltaram} declarado(s) e não exibido(s)")
+        if self.excedentes:
+            partes.append(f"inconsistente: {self.excedentes} produto(s) além dos "
+                          f"{self.total} declarados")
+        if self.repetidos:
+            partes.append(f"{self.repetidos} cartão(ões) repetido(s)")
         if self.ilegiveis:
             partes.append(f"{self.ilegiveis} item(ns) ilegível(is)")
         return " · ".join(partes)
@@ -140,14 +158,15 @@ def _titulo(card: dict) -> str:
 
 
 def _classificar(cards: Any, vistos: set) -> Tuple[Tuple[ItemLista, ...], int, int]:
-    """(itens válidos novos, cartões lidos, cartões ilegíveis).
+    """(itens válidos NOVOS, cartões ilegíveis, cartões repetidos).
 
     Item sem id de anúncio `MLB…` ou sem URL de PRODUTO é ILEGÍVEL —
     nunca se adivinha o que é, e ele é CONTADO (quem copia precisa saber
-    que a cópia não seria inteira). Repetido não é ilegível: é o mesmo."""
-    saida, lidos, ilegiveis = [], 0, 0
+    que a cópia não seria inteira). REPETIDO (anúncio já visto, nesta
+    página ou em outra) é contado à parte: nunca vale como produto
+    distinto — senão a contagem fecharia com um produto faltando."""
+    saida, ilegiveis, repetidos = [], 0, 0
     for card in cards if isinstance(cards, list) else ():
-        lidos += 1
         if not isinstance(card, dict):
             ilegiveis += 1
             continue
@@ -158,10 +177,11 @@ def _classificar(cards: Any, vistos: set) -> Tuple[Tuple[ItemLista, ...], int, i
             ilegiveis += 1
             continue
         if item_id in vistos:
+            repetidos += 1
             continue
         vistos.add(item_id)
         saida.append(ItemLista(item_id=item_id, url=url, titulo=_titulo(card)))
-    return tuple(saida), lidos, ilegiveis
+    return tuple(saida), ilegiveis, repetidos
 
 
 def itens_de(cards: Any) -> Tuple[ItemLista, ...]:
@@ -275,6 +295,36 @@ async def _pedir(sessao_http: aiohttp.ClientSession, url: str,
             return resp.status, str(resp.url), corpo[:descoberta._TETO_BYTES + 1]
 
 
+def total_declarado(valor: Any) -> Optional[int]:
+    """Total de itens como o Mercado Livre escreve: inteiro ≥ 0 (ou texto
+    só de dígitos). Ausente, negativo, fracionário, booleano ou texto →
+    None. Nunca vira zero por conta própria."""
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, int):
+        return valor if valor >= 0 else None
+    if isinstance(valor, str) and valor.strip().isdigit():
+        return int(valor.strip())
+    return None
+
+
+async def _total_pelo_json(lista_id: str, perfil: str, dono: str,
+                           sessao_http: aiohttp.ClientSession) -> Optional[int]:
+    """2ª fonte do total: pagination.total_results do JSON da 1ª página da
+    MESMA lista. None se não confirmar a lista ou não trouxer o total."""
+    consulta = urlencode({"idList": lista_id, "limit": _POR_PAGINA, "page": 1,
+                          "profilePath": perfil, "userId": dono})
+    try:
+        status, _, corpo = await _pedir(sessao_http, f"{_API_PAGINAS}?{consulta}", json_=True)
+        dados = json.loads(corpo) if status == 200 else None
+    except Exception as exc:                            # noqa: BLE001
+        log_nrm.warning(f"🛒 ML lista: total pelo JSON falhou ({type(exc).__name__})")
+        return None
+    if not isinstance(dados, dict) or str(dados.get("id") or "").lower() != lista_id:
+        return None
+    return total_declarado((dados.get("pagination") or {}).get("total_results"))
+
+
 def endereco(perfil: str, lista_id: str, oferta: str = "") -> str:
     """Endereço da lista. `oferta` (a marca de `oferta_individual`) vai
     na query: é o que separa, na identidade, duas ofertas da mesma lista."""
@@ -318,15 +368,18 @@ async def ler(perfil: str, lista_id: str, sessao_http: aiohttp.ClientSession,
     if not dono.isdigit() or not perfil_real:
         log_nrm.info("🛒 ML lista: página sem dono")
         return None
-    try:
-        total = int(props.get("totalItems") or 0)
-    except (TypeError, ValueError):
-        total = 0
+    # O total NUNCA vira zero por ausência: zero leria só a 1ª página e
+    # diria "inteira". Sem ele na página, a 2ª fonte é o JSON da 1ª página
+    # (pagination.total_results); sem nenhum dos dois, a lista não é
+    # integral — não se sabe quantos produtos existem.
+    total = total_declarado(props.get("totalItems"))
+    if total is None:
+        total = await _total_pelo_json(lista_id, perfil_real, dono, sessao_http)
 
     vistos: set = set()
-    itens, lidos, ilegiveis = _classificar(props.get("polycards"), vistos)
+    itens, ilegiveis, repetidos = _classificar(props.get("polycards"), vistos)
     itens = list(itens)
-    paginas = math.ceil(min(total, teto) / _POR_PAGINA)
+    paginas = math.ceil(min(total, teto) / _POR_PAGINA) if total is not None else 1
     for pagina in range(2, paginas + 1):
         consulta = urlencode({"idList": lista_id, "limit": _POR_PAGINA, "page": pagina,
                               "profilePath": perfil_real, "userId": dono})
@@ -339,10 +392,10 @@ async def ler(perfil: str, lista_id: str, sessao_http: aiohttp.ClientSession,
         if not isinstance(dados, dict) or str(dados.get("id") or "").lower() != lista_id:
             log_nrm.warning(f"🛒 ML lista: página {pagina} não confirma a lista")
             return None
-        novos, n_lidos, n_ilegiveis = _classificar((dados.get("item") or {}).get("polycards"), vistos)
+        novos, n_ilegiveis, n_repetidos = _classificar((dados.get("item") or {}).get("polycards"), vistos)
         itens.extend(novos)
-        lidos += n_lidos
         ilegiveis += n_ilegiveis
+        repetidos += n_repetidos
 
     return ListaLida(
         lista_id=lista_id,
@@ -352,9 +405,13 @@ async def ler(perfil: str, lista_id: str, sessao_http: aiohttp.ClientSession,
         total=total,
         itens=tuple(itens[:teto]),
         link=descoberta._desescapar(str(props.get("shareLink") or "")),
-        alem_do_teto=max(0, total - teto),
+        alem_do_teto=max(0, total - teto) if total is not None else 0,
         cortados=max(0, len(itens) - teto),
-        faltaram=max(0, min(total, teto) - lidos),
+        faltaram=(max(0, min(total, teto) - (len(itens) + ilegiveis))
+                  if total is not None else 0),
+        excedentes=(max(0, (len(itens) + ilegiveis) - total)
+                    if total is not None else 0),
+        repetidos=repetidos,
         ilegiveis=ilegiveis,
         teto=teto,
     )

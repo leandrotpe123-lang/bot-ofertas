@@ -14,9 +14,10 @@ próprio Léo faz no site: criar uma lista, incluir os itens, compartilhar.
 FLUXO (sob o lock da lista de origem)
 ═══════════════════════════════════════════════════════════════════
   1. lê a lista de origem (anônimo, `lista_origem`). Só lista lida
-     INTEIRA segue: maior que o teto (ML_LISTA_MAX_ITENS, 100) ou com item
-     ilegível → nada é criado, incluído ou publicado (validar diz
-     INCOMPLETA com lidos/total/teto)
+     INTEIRA segue: total conhecido (página ou JSON), todos os produtos
+     distintos lidos, nenhum repetido, nenhum a mais, nenhum ilegível,
+     nada além do teto (ML_LISTA_MAX_ITENS, 100). Fora disso nada é
+     criado, incluído ou publicado (validar diz INCOMPLETA e o motivo)
   2. nossa lista para esta origem (`_lista_da_origem`):
        sem registro   → RESERVA no banco (INSERT atômico na chave — só um
                         pedido, de qualquer processo, ganha) e só então
@@ -430,8 +431,8 @@ async def _ler_vistos(tag: str, lista: str, sessao_http, esperar=frozenset()) ->
         # dela é maior. Lida pela metade, ela não prova nada → ilegível.
         nossa = await lista_origem.ler(tag, lista, sessao_http,
                                        teto=_FATOR_TETO_NOSSA * lista_origem._TETO_ITENS)
-        if nossa is not None and nossa.truncada:
-            log_nrm.warning(f"🛒 ML lista própria: a NOSSA lista passou do limite de leitura "
+        if nossa is not None and (nossa.truncada or not nossa.contagem_confiavel):
+            log_nrm.warning(f"🛒 ML lista própria: a NOSSA lista não foi lida inteira "
                             f"({nossa.motivo()}) → tratada como ilegível")
             return None
         if nossa is not None:
@@ -490,9 +491,13 @@ async def _converter(alvo: str, texto: str, sessao_http) -> object:
 
     async with _lock(origem):
         lida = await lista_origem.ler(perfil, origem, sessao_http)
-        if lida is None or not lida.itens:
+        if lida is None:
+            if validar:
+                log_nrm.info("🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | origem ilegível "
+                             "(página não confirma a lista, sem dono ou página que falhou) "
+                             "| nada criado, incluído ou publicado")
             medicao_desempenho.motivo("lista_ilegivel")
-            log_nrm.info("🛒 ML lista própria: lista de origem ilegível ou vazia")
+            log_nrm.info("🛒 ML lista própria: lista de origem ilegível")
             return AUSENTE
 
         # Origem que não foi lida INTEIRA (maior que o teto, ou com item
@@ -506,6 +511,13 @@ async def _converter(alvo: str, texto: str, sessao_http) -> object:
             log_nrm.warning(f"🛒 ML lista própria: origem não lida inteira ({lida.motivo()}) "
                             f"→ não copia nem publica")
             medicao_desempenho.motivo("lista_origem_incompleta")
+            return AUSENTE
+        if not lida.itens:
+            if validar:
+                log_nrm.info("🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | origem vazia "
+                             "| nada criado, incluído ou publicado")
+            medicao_desempenho.motivo("lista_ilegivel")
+            log_nrm.info("🛒 ML lista própria: lista de origem vazia")
             return AUSENTE
 
         # O item que a mensagem anuncia TEM de estar na nossa lista: é
