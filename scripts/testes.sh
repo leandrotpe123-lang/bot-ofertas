@@ -39,7 +39,15 @@ for variavel in \
     ML_SESSION_COOKIE ML_CSRF_TOKEN ML_CSRF ML_SEC_PROPRIO ML_TAG \
     ML_AVISO_EXPIRACAO_DIAS ML_DESCOBERTA_TETO_KB ML_DESCOBERTA_TIMEOUT_S \
     ML_LIMITE_FALHAS ML_PAUSA_DISJUNTOR_S ML_SOCIAL_URLS ML_TIMEOUT_S \
-    ML_USER_AGENT SHOPEE_APP_ID SHOPEE_SECRET; do
+    ML_USER_AGENT SHOPEE_APP_ID SHOPEE_SECRET \
+    ML_LISTA_PROPRIA ML_LISTA_LIBERAR ML_LISTA_ADOTAR ML_LISTA_MAX_ITENS \
+    ML_LISTA_TIMEOUT_S ML_LISTA_PROVA_ESPERA_S ML_LISTA_CONFIRMA_ESPERA_S \
+    ML_LISTAS_TIMEOUT_S ML_LISTAS_LIMITE_FALHAS ML_LISTAS_PAUSA_S; do
+    unset "$variavel"
+done
+# Lista própria do Mercado Livre (MR !16): também qualquer ajuste futuro com
+# esses prefixos — a chave e as autorizações do dono nunca entram nos testes.
+for variavel in $(compgen -e | grep -E '^ML_LISTAS?_'); do
     unset "$variavel"
 done
 
