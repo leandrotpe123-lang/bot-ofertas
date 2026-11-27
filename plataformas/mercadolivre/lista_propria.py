@@ -198,9 +198,11 @@ def _nome(lida: lista_origem.ListaLida) -> str:
 @dataclass(frozen=True)
 class Inclusao:
     aceitos: frozenset      # o servidor aceitou (2xx)
-    recusados: frozenset    # o servidor RECUSOU o item (4xx): indisponível etc.
-    pendentes: frozenset    # não entraram por falha passageira ou parada (5xx, rede,
-                            # credencial, disjuntor): voltam na próxima passagem
+    recusados: frozenset    # o servidor RECUSOU o item de vez (400/409/410/422):
+                            # indisponível etc. — cliente_listas.recusa_definitiva
+    pendentes: frozenset    # não entraram por falha passageira, indeterminada ou
+                            # parada (408/425/429, outros 4xx, 5xx, rede, credencial,
+                            # disjuntor): voltam na próxima passagem
 
 
 async def _incluir_todos(faltam, lista_id: str, credencial, geracao: int) -> Inclusao:
@@ -220,7 +222,9 @@ async def _incluir_todos(faltam, lista_id: str, credencial, geracao: int) -> Inc
             pendentes.add(item.item_id)
             parou = True
         except cliente_listas.ErroListas as exc:
-            if 400 <= exc.status < 500:
+            # Só recusa DEFINITIVA tira o item; 429, 408, 404… é pendente:
+            # tratá-los como recusa encolheria a lista à toa (revisão do !20).
+            if cliente_listas.recusa_definitiva(exc.status):
                 recusados.add(item.item_id)
             else:
                 pendentes.add(item.item_id)
@@ -362,24 +366,25 @@ async def _gravar(origem: str, lista: str, link: str, itens) -> bool:
 
 def _definitiva(exc: Exception) -> bool:
     """O servidor RECUSOU a criação pedida AGORA (nada foi criado por ELA)?
-    Disjuntor e credencial recusada nem chegaram a criar; 4xx é recusa.
-    Rede, 5xx e resposta 2xx sem id são AMBÍGUOS: a lista pode existir.
+    Disjuntor e credencial recusada nem chegaram a criar; recusa
+    DEFINITIVA (400/409/410/422) é recusa. Todo o resto — 408/425/429,
+    outros 4xx, rede, 5xx, 2xx sem id — é AMBÍGUO: a reserva fica.
     Vale só para a reserva NOVA desta passagem — nunca diz nada sobre uma
     tentativa anterior."""
     if isinstance(exc, (cliente_listas.DisjuntorListas, cliente_listas.ListasRecusadas)):
         return True
-    status = getattr(exc, "status", 0)
-    return 400 <= status < 500
+    return cliente_listas.recusa_definitiva(getattr(exc, "status", 0))
 
 
 async def _criar(origem: str, lida, primeiro, credencial, geracao: int) -> str:
-    """Pede a lista ao Mercado Livre (nome do dia; recusado → uma vez com
-    sufixo). Levanta ErroListas (e filhas) se não conseguiu."""
+    """Pede a lista ao Mercado Livre (nome do dia; RECUSA DEFINITIVA → uma
+    vez com sufixo; 429/408 e outros nunca tentam outro nome). Levanta
+    ErroListas (e filhas) se não conseguiu."""
     try:
         return await cliente_listas.criar(_nome(lida), primeiro.item_id, credencial, geracao)
     except cliente_listas.ErroListas as exc:
         if isinstance(exc, (cliente_listas.DisjuntorListas, cliente_listas.ListasRecusadas)) \
-                or not 400 <= exc.status < 500:
+                or not cliente_listas.recusa_definitiva(exc.status):
             raise
         nome = f"{_nome(lida)[:_NOME_MAX - 5]} {origem[:4]}"
         log_nrm.info(f"🛒 ML lista própria: criar recusou ({exc}) → tenta '{nome}'")
@@ -729,12 +734,19 @@ async def _converter(alvo: str, texto: str, sessao_http, produto=None) -> object
                     # O ML recusou todos menos UM: a lista efetiva tem 1
                     # produto e não pode ser pública — vale o link desse
                     # produto, se é ele o anunciado.
+                    # Só com recusas DEFINITIVAS e nada pendente: um item
+                    # pendente (429, 5xx…) pode entrar na próxima passagem.
+                    # E só se a mensagem anuncia ESSE produto: a lista
+                    # encolhida por recusas não decide sozinha o produto.
                     efetivos = [i for i in lida.itens if i.item_id not in pre.recusados]
-                    if len(efetivos) == 1:
+                    if len(efetivos) == 1 and not pre.pendentes:
                         unico = efetivos[0]
-                        if anunciado and anunciado.item_id != unico.item_id:
-                            log_nrm.warning(f"🛒 ML lista própria: o item anunciado "
-                                            f"{anunciado.item_id} foi recusado pelo ML → não publica")
+                        if not anunciado or anunciado.item_id != unico.item_id:
+                            quem = (f"anuncia {anunciado.item_id}" if anunciado
+                                    else "não diz qual produto é")
+                            log_nrm.warning(f"🛒 ML lista própria: só {unico.item_id} entraria na "
+                                            f"lista (os outros recusados pelo ML) e a mensagem "
+                                            f"{quem} → não publica")
                             medicao_desempenho.motivo("lista_sem_anunciado")
                             return AUSENTE
                         return await _produto_unico(unico, produto, validar)

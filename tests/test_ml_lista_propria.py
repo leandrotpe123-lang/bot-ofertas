@@ -184,6 +184,19 @@ respostas falsas abaixo têm a FORMA das capturadas.
       seguinte (o PUT tinha falhado) não reenvia nada
   89  lista de 1 produto sem título no texto: o link determina o produto
       (como um link de produto) — o item da lista, identidade produto
+  --- 4xx: recusa DEFINITIVA × transitório (revisão do !20: HTTP 429)
+  90  lista de 3 (A cria, B e C 429): B e C são PENDENTES, não recusados —
+      nada de link de produto; a próxima passagem inclui e publica os 3.
+      Idem com 408 (a contagem do disjuntor está no 95)
+  91  429 na criação: nenhum 2º nome, a reserva fica (ambígua), nada mais
+      é criado por conta própria
+  92  B recusado de vez (400) e C 429: com C pendente, nada de produto
+      único; a próxima passagem inclui C e publica a lista sem B
+  93  404 na inclusão é indeterminado: pendente, nunca "recusado"
+  94  lista encolhida por recusa e a mensagem não diz o produto: não
+      publica (a recusa não escolhe o produto sozinha)
+  95  a tabela: só 400/409/410/422 são recusa definitiva; 408/425/429
+      contam para o disjuntor; 404 e 400 não contam
 
     python tests/test_ml_lista_propria.py
 """
@@ -2437,6 +2450,101 @@ def test_89_um_produto_sem_titulo_no_texto(r):
         res = _afilia("🔥 Olha essa oferta!\nhttps://meli.la/2g5px1Z")
     r.check(isinstance(res, Afiliacao) and res.publicada == LINK_PRODUTO and m.conta == []
             and _ident(res).id_produto == "MLB29795850", "89.o_link_determina_o_produto", res)
+
+
+
+def test_90_429_e_pendente_nao_recusado(r):
+    for status in (429, 408):
+        _limpar()
+        m = _Mundo(cards=[S25, PUDIM, _card(1)])
+        m.status[("POST", "wishlist/elements/add")] = status
+        with _Ambiente(m) as amb:
+            a = _afilia(TEXTO_PUDIM)            # A = forminha (cria); S25 e card1: status
+            del m.status[("POST", "wishlist/elements/add")]
+            b = _afilia(TEXTO_PUDIM)
+        r.check(a is AUSENTE and m.produtos == [] and not amb.registro.tem("só MLB")
+                and isinstance(b, Afiliacao) and b.publicada == NOSSO_LINK
+                and sorted(m.nossos) == ["MLB4394747756", "MLB5281521849", "MLB9000000001"]
+                and m.criadas == 1, f"90.{status}_pendente_e_depois_publica_os_3",
+                (a, m.produtos, b, m.nossos))
+
+
+def test_91_429_na_criacao(r):
+    _limpar()
+    m = _Mundo()
+    m.status[("POST", "wishlist/list/create")] = 429
+    with _Ambiente(m) as amb:
+        a = _afilia(TEXTO_PUDIM)
+        b = _afilia(TEXTO_PUDIM)
+    creates = [c for c in m.conta if c[1].startswith("wishlist/list/create")]
+    ok_db, reg = database_lista_ml.db_lista_obter(ORIGEM)
+    r.check(a is AUSENTE and b is AUSENTE and len(creates) == 1 and reg is not None
+            and reg["lista"] == "" and bool(amb.registro.tem("AMBÍGUA"))
+            and not amb.registro.tem("tenta '"), "91.sem_2o_nome_reserva_fica",
+            (a, b, len(creates), reg))
+
+
+def test_92_recusado_e_pendente(r):
+    _limpar()
+    m = _Mundo(cards=[S25, PUDIM, _card(1)])
+    m.recusa_item = {"MLB5281521849"}           # S25: recusa definitiva (400)
+    m.falha_item = {"MLB9000000001"}            # card1: 5xx (pendente)
+    with _Ambiente(m) as amb:
+        a = _afilia(TEXTO_PUDIM)
+        m.falha_item = set()
+        b = _afilia(TEXTO_PUDIM)
+    r.check(a is AUSENTE and m.produtos == [] and isinstance(b, Afiliacao)
+            and b.publicada == NOSSO_LINK and sorted(m.nossos) == ["MLB4394747756", "MLB9000000001"]
+            and bool(amb.registro.tem("recusado(s) pelo Mercado Livre ficam fora")),
+            "92.pendente_impede_produto_unico_e_depois_publica", (a, m.produtos, b, m.nossos))
+    _limpar()
+    m = _Mundo(cards=[S25, PUDIM, _card(1)])
+    m.recusa_item = {"MLB5281521849"}
+    with _Ambiente(m):
+        m.status[("POST", "wishlist/elements/add")] = [400, 429]   # S25 400, card1 429
+        a = _afilia(TEXTO_PUDIM)
+    r.check(a is AUSENTE and m.produtos == [], "92.recusado_mais_429_nao_vira_produto",
+            (a, m.produtos))
+
+
+def test_93_404_na_inclusao_e_pendente(r):
+    _limpar()
+    m = _Mundo()
+    m.status[("POST", "wishlist/elements/add")] = 404
+    with _Ambiente(m) as amb:
+        a = _afilia(TEXTO_PUDIM)
+    r.check(a is AUSENTE and m.produtos == [] and not amb.registro.tem("só MLB")
+            and not amb.registro.tem("recusado(s) pelo Mercado Livre"),
+            "93.404_nao_e_recusa", (a, m.produtos))
+
+
+def test_94_encolhida_sem_dizer_o_produto(r):
+    _limpar()
+    m = _Mundo()
+    m.recusa_item = {"MLB4394747756"}           # a forminha é recusada de vez
+    with _Ambiente(m) as amb:
+        a = _afilia("🔥 Lista de ofertas do dia\nhttps://meli.la/2g5px1Z")
+    aviso = amb.registro.tem("só MLB5281521849 entraria na lista")
+    r.check(a is AUSENTE and m.produtos == [] and len(aviso) == 1
+            and "não diz qual produto é" in aviso[0], "94.nao_publica", (a, m.produtos, aviso))
+
+
+def test_95_tabela_4xx(r):
+    for st in (400, 409, 410, 422):
+        r.check(cl.recusa_definitiva(st) is True, f"95.definitiva_{st}", st)
+    for st in (404, 405, 408, 425, 429, 0, 500, 503):
+        r.check(cl.recusa_definitiva(st) is False, f"95.nao_definitiva_{st}", st)
+    for st, conta in ((429, True), (408, True), (425, True), (404, False), (400, False)):
+        _limpar()
+        m = _Mundo()
+        m.status[("GET", "wishlist/affiliate/share")] = st
+        with _Ambiente(m):
+            cred = ml_sessao.Credencial(cookie="ck=SEGREDO1", csrf="tok-env")
+            try:
+                asyncio.run(cl.link(NOSSA, cred, 7))
+            except cl.ErroListas as exc:
+                assert exc.status == st
+        r.check((cl._falhas == 1) is conta, f"95.disjuntor_{st}_{conta}", cl._falhas)
 
 
 if __name__ == "__main__":
