@@ -171,6 +171,19 @@ respostas falsas abaixo têm a FORMA das capturadas.
   83  lista já pública; a origem ganha a forminha, o ML a recusa (4xx) e a
       mensagem é DELA: os outros estão vistos, mas o anunciado não → não
       publica (a lista sem o produto anunciado seria o produto errado)
+  --- robustez pedida na revisão do !20
+  84  só 404 conta como lista apagada: 401/403 (credencial), timeout de
+      rede, 5xx e 2xx ilegível não apagam o registro nem criam lista
+  85  a lista de ORIGEM apagada não toca a NOSSA: nada na conta, registro
+      intacto
+  86  duas passagens ao mesmo tempo com a nossa lista apagada: UMA lista
+      nova só, as duas publicam o mesmo link
+  87  a criação da substituta é AMBÍGUA (5xx): a reserva fica; nenhuma
+      outra é criada por conta própria nas passagens seguintes
+  88  o que a API aceitou antes de torná-la pública é gravado: a passagem
+      seguinte (o PUT tinha falhado) não reenvia nada
+  89  lista de 1 produto sem título no texto: o link determina o produto
+      (como um link de produto) — o item da lista, identidade produto
 
     python tests/test_ml_lista_propria.py
 """
@@ -285,6 +298,9 @@ class _Mundo:
         # 404, PUT "Não foi possível publicar a lista", página no índice.
         self.nossa_apagada = False
         self.detalhes_404_vezes = 0      # 404 solto nos detalhes (n vezes)
+        self.detalhes_excecao = None     # exceção de rede nos detalhes (timeout…)
+        self.detalhes_corpo = None       # 2xx com corpo que não é JSON
+        self.origem_apagada = False      # a lista de ORIGEM (do outro afiliado) sumiu
         self.ao_ler_nossa = None         # (mundo, n) → muda o mundo antes da n-ésima leitura
 
     def _cards_nossos(self):
@@ -301,6 +317,8 @@ class _Mundo:
     async def pedir(self, sessao, url, json_=False):
         self.anonimos.append(url)
         await asyncio.sleep(0)
+        if self.origem_apagada and (f"lists/{ORIGEM}" in url or f"idList={ORIGEM}" in url):
+            return 200, "https://www.mercadolivre.com.br/social/promotom/lists", "<html></html>"
         if url == NOSSO_LINK and self._nossa_invisivel():
             return 200, INDICE_PERFIL, "<html></html>"
         if url == NOSSO_LINK:
@@ -408,6 +426,10 @@ class _Mundo:
             self.nossa_publica = True
             return 200, json.dumps({"component": {"id": "bookmark_snackbar"}})
         if metodo == "GET" and caminho == f"wishlist/list/details/{NOSSA}?offset=0&limit=32":
+            if self.detalhes_excecao is not None:
+                raise self.detalhes_excecao
+            if self.detalhes_corpo is not None:
+                return 200, self.detalhes_corpo
             if self.detalhes_404_vezes > 0:
                 self.detalhes_404_vezes -= 1
                 return 404, '{"message":"not found"}'
@@ -2323,6 +2345,98 @@ def test_83_anunciado_recusado_em_lista_publica(r):
     r.check(isinstance(a, Afiliacao) and a.publicada == NOSSO_LINK and b is AUSENTE
             and bool(amb.registro.tem("o item anunciado MLB4394747756 não está na nossa lista")),
             "83.sem_o_anunciado_nao_publica", (a, b, amb.registro.linhas[-3:]))
+
+
+
+def _passagem_com_registro(ajuste):
+    """Registro da nossa lista (ainda não pública) + `ajuste(m)`; uma
+    passagem. Devolve (res, m, amb, reg_depois)."""
+    _limpar()
+    m = _Mundo()
+    m.criadas = 1
+    m.nossos = ["MLB4394747756"]
+    database_lista_ml.db_lista_reservar(ORIGEM)
+    database_lista_ml.db_lista_gravar(ORIGEM, NOSSA, NOSSO_LINK, ["MLB4394747756"])
+    ajuste(m)
+    with _Ambiente(m) as amb:
+        res = _afilia(TEXTO_PUDIM)
+    return res, m, amb, database_lista_ml.db_lista_obter(ORIGEM)[1]
+
+
+def test_84_so_404_conta_como_apagada(r):
+    casos = [
+        ("401", lambda m: m.status.__setitem__(("GET", "wishlist/list/details"), 401)),
+        ("403", lambda m: m.status.__setitem__(("GET", "wishlist/list/details"), 403)),
+        ("timeout", lambda m: setattr(m, "detalhes_excecao", asyncio.TimeoutError())),
+        ("rede", lambda m: setattr(m, "detalhes_excecao", OSError("conexão recusada"))),
+        ("503", lambda m: m.status.__setitem__(("GET", "wishlist/list/details"), 503)),
+        ("ilegivel", lambda m: setattr(m, "detalhes_corpo", "<html>manutenção</html>")),
+    ]
+    for nome, ajuste in casos:
+        res, m, amb, reg = _passagem_com_registro(ajuste)
+        r.check(res is AUSENTE and reg is not None and reg["lista"] == NOSSA and m.criadas == 1
+                and _puts(m) == [] and not amb.registro.tem("não existe mais"),
+                f"84.{nome}_nao_apaga_nem_cria", (res, reg, m.criadas, _puts(m)))
+
+
+def test_85_origem_apagada_nao_toca_a_nossa(r):
+    res, m, amb, reg = _passagem_com_registro(lambda m: setattr(m, "origem_apagada", True))
+    r.check(res is AUSENTE and m.conta == [] and reg is not None and reg["lista"] == NOSSA
+            and m.criadas == 1 and bool(amb.registro.tem("lista de origem ilegível")),
+            "85.registro_intacto_nada_na_conta", (res, m.conta, reg))
+
+
+def test_86_concorrencia_com_lista_apagada(r):
+    m = _registro_da_lista_apagada()
+
+    async def duas():
+        return await asyncio.gather(ml.afilia(URL_LISTA, None, TEXTO_PUDIM),
+                                    ml.afilia(URL_LISTA, None, TEXTO_S25))
+    with _Ambiente(m) as amb:
+        a, b = asyncio.run(duas())
+    creates = [c for c in m.conta if c[1].startswith("wishlist/list/create")]
+    r.check(len(creates) == 1 and m.criadas == 2 and isinstance(a, Afiliacao)
+            and isinstance(b, Afiliacao) and a.publicada == b.publicada == NOSSO_LINK
+            and len(amb.registro.tem("não existe mais")) == 1,
+            "86.uma_lista_nova_so", (len(creates), a, b))
+
+
+def test_87_substituta_ambigua(r):
+    m = _registro_da_lista_apagada()
+    m.status[("POST", "wishlist/list/create")] = 503
+    with _Ambiente(m) as amb:
+        a = _afilia(TEXTO_PUDIM)
+        b = _afilia(TEXTO_PUDIM)
+        c = _afilia(TEXTO_S25)
+    creates = [x for x in m.conta if x[1].startswith("wishlist/list/create")]
+    ok_db, reg = database_lista_ml.db_lista_obter(ORIGEM)
+    r.check(a is AUSENTE and b is AUSENTE and c is AUSENTE and len(creates) == 1
+            and reg is not None and reg["lista"] == "" and bool(amb.registro.tem("AMBÍGUA")),
+            "87.reserva_fica_e_nada_mais_e_criado", (a, b, c, len(creates), reg))
+
+
+def test_88_aceitos_gravados_nao_reenvia(r):
+    _limpar()
+    m = _Mundo()
+    m.privacidade_erro = True                   # o PUT falha na 1ª passagem
+    with _Ambiente(m):
+        a = _afilia(TEXTO_PUDIM)
+        ok_db, reg_a = database_lista_ml.db_lista_obter(ORIGEM)
+        m.privacidade_erro = False
+        b = _afilia(TEXTO_PUDIM)
+    adds = [c[3]["entity_id"] for c in m.conta if c[1] == "wishlist/elements/add"]
+    r.check(a is AUSENTE and sorted(reg_a["itens"]) == ["MLB4394747756", "MLB5281521849"]
+            and isinstance(b, Afiliacao) and adds == ["MLB5281521849"] and m.criadas == 1,
+            "88.cada_item_enviado_uma_vez", (a, reg_a, b, adds))
+
+
+def test_89_um_produto_sem_titulo_no_texto(r):
+    _limpar()
+    m = _Mundo(cards=[PUDIM])
+    with _Ambiente(m):
+        res = _afilia("🔥 Olha essa oferta!\nhttps://meli.la/2g5px1Z")
+    r.check(isinstance(res, Afiliacao) and res.publicada == LINK_PRODUTO and m.conta == []
+            and _ident(res).id_produto == "MLB29795850", "89.o_link_determina_o_produto", res)
 
 
 if __name__ == "__main__":

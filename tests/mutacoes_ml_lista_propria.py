@@ -128,6 +128,9 @@ MUTACOES = [
     (DB, "\"DELETE FROM ml_lista_propria WHERE origem=? AND lista=? AND lista<>''\",",
          "\"DELETE FROM ml_lista_propria WHERE origem=? AND ?<>'' AND lista<>''\",",
      "esquecer apaga registro de outra lista"),
+    (LP, "                    if pre.aceitos:\n                        reg = dict(reg, itens=",
+         "                    if False:\n                        reg = dict(reg, itens=",
+     "aceitos antes de pública não são gravados (reenvio)"),
     # identidade
     (LP, "    if anunciado:\n        canonica, ident = links.sanitizar(anunciado.url)",
          "    if False:\n        canonica, ident = links.sanitizar(anunciado.url)",

@@ -718,6 +718,14 @@ async def _converter(alvo: str, texto: str, sessao_http, produto=None) -> object
                     pre = await _incluir_todos(antes, lista, credencial, geracao)
                     log_nrm.info(f"🛒 ML lista própria: +{len(pre.aceitos)}/{len(antes)} itens "
                                  f"antes de torná-la pública")
+                    # Grava o que a API aceitou: a próxima passagem não o
+                    # reenvia (a lista pública, quando abrir, corrige o
+                    # registro com a verdade).
+                    if pre.aceitos:
+                        reg = dict(reg, itens=sorted(confirmados | set(pre.aceitos)))
+                        if not await _gravar(origem, lista, reg["link"], reg["itens"]):
+                            log_nrm.warning("🛒 ML lista própria: itens aceitos não gravados — "
+                                            "a próxima passagem os reenvia (o ML não repete)")
                     # O ML recusou todos menos UM: a lista efetiva tem 1
                     # produto e não pode ser pública — vale o link desse
                     # produto, se é ele o anunciado.
