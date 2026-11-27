@@ -18,6 +18,11 @@ FLUXO (sob o lock da lista de origem)
      distintos lidos, nenhum repetido, nenhum a mais, nenhum ilegível,
      nada além do teto (ML_LISTA_MAX_ITENS, 100). Fora disso nada é
      criado, incluído ou publicado (validar diz INCOMPLETA e o motivo)
+  1b. lista de UM produto → link do PRODUTO, sem criar lista: o Mercado
+     Livre não deixa lista de 1 produto ser pública (produção, 27/11:
+     "Pública" e "Compartilhar" vêm desabilitados) — e ela É o produto.
+     Converte-se o link do item como qualquer link de produto (quem
+     converte é afiliacao, pelo `produto`); identidade = o produto
   2. nossa lista para esta origem (`_lista_da_origem`):
        sem registro   → RESERVA no banco (INSERT atômico na chave — só um
                         pedido, de qualquer processo, ganha) e só então
@@ -36,7 +41,14 @@ FLUXO (sob o lock da lista de origem)
        recusa DEFINITIVA do servidor (4xx, credencial, disjuntor) À
                         RESERVA NOVA desta passagem → libera; resposta
                         AMBÍGUA (rede, 5xx, 2xx sem id) → mantém.
-  3. PÚBLICA, antes do Compartilhar — como o botão do site faz com lista
+  2b. lista do registro que SUMIU (apagada no app): 404 nos detalhes duas
+     vezes → o registro é liberado e outra lista é criada (lista ainda não
+     pública: na hora; já pública que não abre mais: na próxima passagem).
+     Um 404 solto, ou outro erro, não apaga nada
+  3. (lista ainda não pública) inclui ANTES o que o registro não confirma
+     — o ML não oferece "pública" para lista de 1 produto, e ela nasce
+     com 1; depois:
+     PÚBLICA, antes do Compartilhar — como o botão do site faz com lista
      privada (o Mercado Livre cria a lista PRIVADA: o link levaria quem
      clica ao índice do perfil, e a página pública não mostraria os itens
      incluídos depois). Uma vez por lista: o fato só é gravado depois de
@@ -186,15 +198,18 @@ def _nome(lida: lista_origem.ListaLida) -> str:
 @dataclass(frozen=True)
 class Inclusao:
     aceitos: frozenset      # o servidor aceitou (2xx)
-    recusados: frozenset    # o servidor RECUSOU o item (4xx): indisponível etc.
-    pendentes: frozenset    # não entraram por falha passageira ou parada (5xx, rede,
-                            # credencial, disjuntor): voltam na próxima passagem
+    recusados: frozenset    # o servidor RECUSOU o item de vez (400/409/410/422):
+                            # indisponível etc. — cliente_listas.recusa_definitiva
+    pendentes: frozenset    # não entraram por falha passageira, indeterminada ou
+                            # parada (408/425/429, outros 4xx, 5xx, rede, credencial,
+                            # disjuntor): voltam na próxima passagem
 
 
 async def _incluir_todos(faltam, lista_id: str, credencial, geracao: int) -> Inclusao:
     """Inclui os itens UM POR VEZ (sem rajada na conta) e diz o destino
-    de cada um. Credencial recusada ou disjuntor param tudo: o que não
-    foi tentado fica pendente."""
+    de cada um. Credencial recusada, disjuntor e erro TRANSITÓRIO
+    (408/425/429: o ML pediu para esperar) param tudo: o item e o que não
+    foi tentado ficam pendentes para a próxima passagem."""
     aceitos, recusados, pendentes = set(), set(), set()
     parou = False
     for item in faltam:
@@ -208,10 +223,14 @@ async def _incluir_todos(faltam, lista_id: str, credencial, geracao: int) -> Inc
             pendentes.add(item.item_id)
             parou = True
         except cliente_listas.ErroListas as exc:
-            if 400 <= exc.status < 500:
+            # Só recusa DEFINITIVA tira o item; 429, 408, 404… é pendente:
+            # tratá-los como recusa encolheria a lista à toa (revisão do !20).
+            if cliente_listas.recusa_definitiva(exc.status):
                 recusados.add(item.item_id)
             else:
                 pendentes.add(item.item_id)
+                if exc.status in cliente_listas.TRANSITORIOS:
+                    parou = True                # o ML pediu para esperar: nada mais agora
             log_nrm.info(f"🛒 ML lista própria: item {item.item_id} não entrou ({exc})")
     return Inclusao(frozenset(aceitos), frozenset(recusados), frozenset(pendentes))
 
@@ -258,7 +277,8 @@ async def _provar_uma(link: str, lista_id: str, sessao_http) -> Optional[bool]:
     return True
 
 
-async def converter(alvo: str, texto: str, sessao_http: aiohttp.ClientSession) -> object:
+async def converter(alvo: str, texto: str, sessao_http: aiohttp.ClientSession,
+                    produto=None) -> object:
     """Afiliacao(publicada = link da NOSSA lista, canonica = produto
     anunciado / oferta / lista de origem), ou AUSENTE. Nunca levanta.
 
@@ -266,7 +286,7 @@ async def converter(alvo: str, texto: str, sessao_http: aiohttp.ClientSession) -
     link, confere, prova), registra o relatório de completude e devolve
     AUSENTE: a mensagem segue descartada como antes."""
     try:
-        resultado = await _converter(alvo, texto, sessao_http)
+        resultado = await _converter(alvo, texto, sessao_http, produto)
     except Exception as exc:                            # noqa: BLE001
         log_nrm.error(f"🛒 ML lista própria: erro inesperado {type(exc).__name__}")
         medicao_desempenho.motivo("lista_propria_erro")
@@ -288,7 +308,7 @@ async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
     valor da opção "pública" que o servidor declarou. Já pública → só
     registra o fato. Opção desabilitada → nem tenta: registra o motivo
     dado pelo servidor."""
-    det = None
+    det, falha = None, ""
     try:
         det = await cliente_listas.detalhes(lista, credencial, geracao)
         log_nrm.info(f"🛒 ML lista própria [SONDA] privacidade da nossa lista: "
@@ -297,6 +317,8 @@ async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
         raise
     except cliente_listas.ErroListas as exc:
         log_nrm.warning(f"🛒 ML lista própria [SONDA] detalhes da nossa lista falharam ({exc})")
+        falha = ("a nossa lista não existe mais no Mercado Livre (HTTP 404)" if exc.status == 404
+                 else f"detalhes da nossa lista indisponíveis ({exc})")
     if det is not None and cliente_listas.ja_publica(det):
         # Já pública (ex.: o dono compartilhou no app): o servidor confirma
         # — não se pede de novo; só se registra o fato.
@@ -307,10 +329,17 @@ async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
         return True
     valor, desabilitada, motivo = cliente_listas.opcao_publica(det or {})
     try:
+        # Como o site: só se pede a opção que o servidor DECLARA e
+        # habilita. Sem detalhes, ou sem a opção, nada é pedido.
+        if det is None:
+            raise cliente_listas.ListaNaoPublica(f"{falha} — nada é pedido sem a opção do servidor")
+        if valor is None:
+            raise cliente_listas.ListaNaoPublica("o servidor não declarou a opção 'pública' "
+                                                 "para esta lista — nada é pedido")
         if desabilitada:
             raise cliente_listas.ListaNaoPublica(
                 f"o Mercado Livre não oferece 'pública' para esta lista — {motivo or 'sem motivo'}")
-        await cliente_listas.tornar_publica(lista, credencial, geracao, valor=valor or "public")
+        await cliente_listas.tornar_publica(lista, credencial, geracao, valor=valor)
     except (cliente_listas.DisjuntorListas, cliente_listas.ListasRecusadas):
         raise
     except cliente_listas.ErroListas as exc:
@@ -340,24 +369,25 @@ async def _gravar(origem: str, lista: str, link: str, itens) -> bool:
 
 def _definitiva(exc: Exception) -> bool:
     """O servidor RECUSOU a criação pedida AGORA (nada foi criado por ELA)?
-    Disjuntor e credencial recusada nem chegaram a criar; 4xx é recusa.
-    Rede, 5xx e resposta 2xx sem id são AMBÍGUOS: a lista pode existir.
+    Disjuntor e credencial recusada nem chegaram a criar; recusa
+    DEFINITIVA (400/409/410/422) é recusa. Todo o resto — 408/425/429,
+    outros 4xx, rede, 5xx, 2xx sem id — é AMBÍGUO: a reserva fica.
     Vale só para a reserva NOVA desta passagem — nunca diz nada sobre uma
     tentativa anterior."""
     if isinstance(exc, (cliente_listas.DisjuntorListas, cliente_listas.ListasRecusadas)):
         return True
-    status = getattr(exc, "status", 0)
-    return 400 <= status < 500
+    return cliente_listas.recusa_definitiva(getattr(exc, "status", 0))
 
 
 async def _criar(origem: str, lida, primeiro, credencial, geracao: int) -> str:
-    """Pede a lista ao Mercado Livre (nome do dia; recusado → uma vez com
-    sufixo). Levanta ErroListas (e filhas) se não conseguiu."""
+    """Pede a lista ao Mercado Livre (nome do dia; RECUSA DEFINITIVA → uma
+    vez com sufixo; 429/408 e outros nunca tentam outro nome). Levanta
+    ErroListas (e filhas) se não conseguiu."""
     try:
         return await cliente_listas.criar(_nome(lida), primeiro.item_id, credencial, geracao)
     except cliente_listas.ErroListas as exc:
         if isinstance(exc, (cliente_listas.DisjuntorListas, cliente_listas.ListasRecusadas)) \
-                or not 400 <= exc.status < 500:
+                or not cliente_listas.recusa_definitiva(exc.status):
             raise
         nome = f"{_nome(lida)[:_NOME_MAX - 5]} {origem[:4]}"
         log_nrm.info(f"🛒 ML lista própria: criar recusou ({exc}) → tenta '{nome}'")
@@ -472,7 +502,46 @@ async def _lista_da_origem(origem: str, lida, anunciado, credencial, geracao: in
         medicao_desempenho.motivo("lista_banco")
         return None
     log_nrm.info(f"🛒 ML lista própria criada | itens origem={len(lida.itens)}")
-    return {"lista": nossa, "link": "", "itens": [primeiro.item_id], "ts": time.time()}
+    return {"lista": nossa, "link": "", "itens": [primeiro.item_id], "ts": time.time(),
+            "nova": True}
+
+
+_SUMIU_ESPERA_S = ajustes.numero("ML_LISTA_SUMIU_ESPERA_S", 2)
+
+
+async def _sumiu(lista: str, credencial, geracao: int) -> bool:
+    """O servidor diz que a NOSSA lista não existe mais (apagada no app)?
+    Só com 404 nos detalhes DUAS vezes, com uma espera entre elas: um 404
+    solto, ou outro erro, não apaga nada."""
+    for tentativa in (1, 2):
+        try:
+            await cliente_listas.detalhes(lista, credencial, geracao)
+            return False
+        except (cliente_listas.DisjuntorListas, cliente_listas.ListasRecusadas):
+            raise
+        except cliente_listas.ErroListas as exc:
+            if exc.status != 404:
+                return False
+        if tentativa == 1:
+            await asyncio.sleep(_SUMIU_ESPERA_S)
+    return True
+
+
+async def _recriar_se_sumiu(origem: str, reg: dict, lida, anunciado, credencial,
+                            geracao: int):
+    """O registro a usar: o mesmo, ou o de uma lista NOVA se a nossa não
+    existe mais (produção, 27/11: o dono apagou a lista no app e o bot
+    ficou preso a ela). None = não publica."""
+    if reg.get("nova") or not await _sumiu(reg["lista"], credencial, geracao):
+        return reg
+    if not banco.db_lista_esquecer(origem, reg["lista"]):
+        log_nrm.error("🛒 ML lista própria: a nossa lista sumiu, mas o banco não liberou o "
+                      "registro → não publica")
+        medicao_desempenho.motivo("lista_banco")
+        return None
+    log_nrm.warning(f"🛒 ML lista própria: a nossa lista {reg['lista']} não existe mais no "
+                    f"Mercado Livre (404 duas vezes — apagada?) → registro liberado; criando outra")
+    return await _lista_da_origem(origem, lida, anunciado, credencial, geracao)
 
 
 _CONFIRMA_TENTATIVAS = 3
@@ -542,7 +611,31 @@ def _relatorio(lida, vistos: Optional[set], inc: Inclusao) -> str:
     return " | ".join(partes)
 
 
-async def _converter(alvo: str, texto: str, sessao_http) -> object:
+async def _produto_unico(item, produto, validar: bool) -> object:
+    """Lista de 1 produto: o link do PRODUTO, convertido por `produto`
+    (afiliacao) como qualquer link de produto. Nenhuma lista é criada."""
+    if produto is None:
+        log_nrm.warning("🛒 ML lista própria: lista de 1 produto e nenhum conversor de produto "
+                        "→ não publica")
+        medicao_desempenho.motivo("lista_produto_unico")
+        return AUSENTE
+    res = await produto(links.sanitizar(item.url))
+    if not isinstance(res, Afiliacao):
+        if validar:
+            log_nrm.info(f"🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | lista de 1 produto: o link "
+                         f"do produto {item.item_id} não converteu | nada publicado")
+        log_nrm.warning(f"🛒 ML lista própria: lista de 1 produto — o link do produto "
+                        f"{item.item_id} não converteu → não publica")
+        return AUSENTE
+    if validar:
+        log_nrm.info(f"🛒 ML lista própria [VALIDAÇÃO] COMPLETA | lista de 1 produto → link do "
+                     f"produto {item.item_id} | {res.publicada}")
+    log_nrm.info(f"🛒 ML lista própria: lista de 1 produto → link do produto {item.item_id} "
+                 f"| {res.publicada}" + (" | [VALIDAÇÃO — não publica]" if validar else ""))
+    return res
+
+
+async def _converter(alvo: str, texto: str, sessao_http, produto=None) -> object:
     par = links.lista_de(alvo)
     if par is None:
         medicao_desempenho.motivo("lista_forma")
@@ -596,6 +689,11 @@ async def _converter(alvo: str, texto: str, sessao_http) -> object:
             log_nrm.info("🛒 ML lista própria: lista de origem vazia")
             return AUSENTE
 
+        # Lista de UM produto: o Mercado Livre não a deixa ser pública
+        # (produção, 27/11). Ela é o produto — vale o link do produto.
+        if len(lida.itens) == 1:
+            return await _produto_unico(lida.itens[0], produto, validar)
+
         # O item que a mensagem anuncia TEM de estar na nossa lista: é
         # o que o cliente vai procurar quando clicar. Ele abre a lista
         # (a criação com 1 item é a chamada provada).
@@ -606,10 +704,73 @@ async def _converter(alvo: str, texto: str, sessao_http) -> object:
             if reg is None:
                 return AUSENTE
             lista = reg["lista"]
+            # O que esta passagem já tentou incluir (antes de torná-la
+            # pública): nada daqui é reenviado na mesma passagem.
+            pre = Inclusao(frozenset(), frozenset(), frozenset())
 
             # PÚBLICA antes do Compartilhar (o site faz o mesmo com lista
             # privada). Uma vez: o fato fica no registro.
+            #
+            # Antes de pedir, os ITENS: o Mercado Livre não oferece
+            # "pública" para lista de 1 produto (produção, 27/11) — e a
+            # lista nasce com 1. Pedir antes de incluir travaria toda
+            # lista de vários produtos para sempre. Enquanto privada, a
+            # página pública não mostra nada confiável: inclui-se o que o
+            # REGISTRO não confirma (incluir de novo não repete o item).
             if not reg.get("publica"):
+                # Lista que sumiu (apagada no app) não prende a origem.
+                reg = await _recriar_se_sumiu(origem, reg, lida, anunciado, credencial, geracao)
+                if reg is None:
+                    return AUSENTE
+                lista = reg["lista"]
+                confirmados = set(reg["itens"])
+                antes = [i for i in lida.itens if i.item_id not in confirmados]
+                if antes:
+                    pre = await _incluir_todos(antes, lista, credencial, geracao)
+                    log_nrm.info(f"🛒 ML lista própria: +{len(pre.aceitos)}/{len(antes)} itens "
+                                 f"antes de torná-la pública")
+                    # Grava o que a API aceitou: a próxima passagem não o
+                    # reenvia (a lista pública, quando abrir, corrige o
+                    # registro com a verdade).
+                    if pre.aceitos:
+                        reg = dict(reg, itens=sorted(confirmados | set(pre.aceitos)))
+                        if not await _gravar(origem, lista, reg["link"], reg["itens"]):
+                            log_nrm.warning("🛒 ML lista própria: itens aceitos não gravados — "
+                                            "a próxima passagem os reenvia (o ML não repete)")
+                    # Item pendente (429, 5xx…): a lista ainda não está
+                    # completa — não se torna pública nem se publica AGORA,
+                    # e o item não é reenviado nesta passagem. A próxima
+                    # passagem tenta de novo (o aceito já está gravado).
+                    if pre.pendentes:
+                        pend = sorted(pre.pendentes)
+                        if validar:
+                            log_nrm.info(f"🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | "
+                                         f"pendentes={pend} | lista não tornada pública nem "
+                                         f"publicada nesta passagem")
+                        log_nrm.warning(f"🛒 ML lista própria: {len(pend)} item(ns) pendente(s) "
+                                        f"{pend} → não torna pública nem publica nesta passagem; "
+                                        f"a próxima tenta de novo")
+                        medicao_desempenho.motivo("lista_incompleta")
+                        return AUSENTE
+                    # O ML recusou todos menos UM: a lista efetiva tem 1
+                    # produto e não pode ser pública — vale o link desse
+                    # produto, se é ele o anunciado.
+                    # Só com recusas DEFINITIVAS e nada pendente: um item
+                    # pendente (429, 5xx…) pode entrar na próxima passagem.
+                    # E só se a mensagem anuncia ESSE produto: a lista
+                    # encolhida por recusas não decide sozinha o produto.
+                    efetivos = [i for i in lida.itens if i.item_id not in pre.recusados]
+                    if len(efetivos) == 1 and not pre.pendentes:
+                        unico = efetivos[0]
+                        if not anunciado or anunciado.item_id != unico.item_id:
+                            quem = (f"anuncia {anunciado.item_id}" if anunciado
+                                    else "não diz qual produto é")
+                            log_nrm.warning(f"🛒 ML lista própria: só {unico.item_id} entraria na "
+                                            f"lista (os outros recusados pelo ML) e a mensagem "
+                                            f"{quem} → não publica")
+                            medicao_desempenho.motivo("lista_sem_anunciado")
+                            return AUSENTE
+                        return await _produto_unico(unico, produto, validar)
                 if not await _tornar_publica(origem, lista, credencial, geracao, validar):
                     return AUSENTE
 
@@ -625,16 +786,24 @@ async def _converter(alvo: str, texto: str, sessao_http) -> object:
             # Itens: a VERDADE é a nossa lista pública. Sem lê-la não se
             # inclui nada (não se sabe o que falta) nem se publica.
             vistos = await _ler_vistos(tag, lista, sessao_http)
-            inc = Inclusao(frozenset(), frozenset(), frozenset())
+            inc = pre
             if vistos is not None:
-                faltam = [i for i in lida.itens if i.item_id not in vistos]
-                inc = await _incluir_todos(faltam, lista, credencial, geracao)
+                # Nada que esta passagem já tentou é reenviado: o aceito
+                # antes de torná-la pública só é esperado (relido); o
+                # recusado de vez continua recusado.
+                tentados = pre.aceitos | pre.recusados | pre.pendentes
+                faltam = [i for i in lida.itens
+                          if i.item_id not in vistos and i.item_id not in tentados]
+                agora = await _incluir_todos(faltam, lista, credencial, geracao)
+                inc = Inclusao(pre.aceitos | agora.aceitos, pre.recusados | agora.recusados,
+                               pre.pendentes | agora.pendentes)
                 if faltam:
-                    log_nrm.info(f"🛒 ML lista própria: +{len(inc.aceitos)}/{len(faltam)} itens")
-                if inc.aceitos:
+                    log_nrm.info(f"🛒 ML lista própria: +{len(agora.aceitos)}/{len(faltam)} itens")
+                aguardar = frozenset(i for i in inc.aceitos if i not in vistos)
+                if aguardar:
                     # Aceito pela API ainda não é confirmado: relê até
                     # aparecerem (ou esgotar as tentativas).
-                    vistos = await _ler_vistos(tag, lista, sessao_http, esperar=inc.aceitos)
+                    vistos = await _ler_vistos(tag, lista, sessao_http, esperar=aguardar)
                 if vistos is not None and set(vistos) != set(reg["itens"]):
                     if not await _gravar(origem, lista, link, vistos):
                         log_nrm.warning("🛒 ML lista própria: itens não gravados (a lista "
@@ -668,6 +837,17 @@ async def _converter(alvo: str, texto: str, sessao_http) -> object:
         #   · o item ANUNCIADO tem de aparecer na lista pública (recusado
         #     ele não pode ser).
         if vistos is None:
+            # Lista já pública que não abre mais: se ela SUMIU (apagada no
+            # app), o registro é liberado — a próxima passagem cria outra.
+            if reg.get("publica") and not reg.get("nova"):
+                try:
+                    if (await _sumiu(lista, credencial, geracao)
+                            and banco.db_lista_esquecer(origem, lista)):
+                        log_nrm.warning(f"🛒 ML lista própria: a nossa lista {lista} não existe "
+                                        f"mais no Mercado Livre (404 duas vezes — apagada?) → "
+                                        f"registro liberado; a próxima passagem cria outra")
+                except cliente_listas.ErroListas:
+                    pass
             log_nrm.warning("🛒 ML lista própria: lista pública ilegível → não publica")
             medicao_desempenho.motivo("lista_ilegivel")
             return AUSENTE

@@ -94,6 +94,22 @@ _LIMITE_FALHAS = ajustes.inteiro("ML_LISTAS_LIMITE_FALHAS", 3)
 _PAUSA_DISJUNTOR = ajustes.numero("ML_LISTAS_PAUSA_S", 900)
 
 _SITE = "MLB"                                   # a API é a de mercadolivre.com.br
+
+# Classificação dos 4xx — a ÚNICA do módulo de listas (revisão do !20):
+#   RECUSA DEFINITIVA: o servidor processou ESTE pedido e disse não (item
+#     indisponível, nome repetido, corpo inválido para ele). Só estes.
+#   TRANSITÓRIO: o servidor NÃO processou — tente depois (408 tempo, 425
+#     cedo demais, 429 limite de requisições). Conta para o disjuntor: é
+#     pressão sobre a conta. Nunca é "produto recusado".
+#   Qualquer outro 4xx (404, 405…): indeterminado — nem recusa definitiva
+#     nem pressão; quem chama decide com cautela.
+RECUSA_DEFINITIVA = frozenset({400, 409, 410, 422})
+TRANSITORIOS = frozenset({408, 425, 429})
+
+
+def recusa_definitiva(status: int) -> bool:
+    """O servidor RECUSOU o pedido de vez (e o processou)?"""
+    return status in RECUSA_DEFINITIVA
 _RE_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _RE_LINK = re.compile(r"^https://meli\.la/[A-Za-z0-9]+$")
 _RE_META = re.compile(r'<meta[^>]+name=["\']csrf-token["\'][^>]*content=["\']([^"\']+)["\']', re.I)
@@ -232,10 +248,15 @@ async def _chamar(metodo: str, caminho: str, credencial: Credencial, geracao: in
                     continue
             _falhou("credencial recusada (HTTP 403)")
             raise ListasRecusadas("HTTP 403")
+        if status in TRANSITORIOS:
+            # O servidor não processou (limite, tempo): pressão sobre a
+            # conta — conta para o disjuntor. Não é recusa do pedido.
+            _falhou(f"HTTP {status} (transitório)")
+            raise ErroListas(f"HTTP {status}", status)
         if 400 <= status < 500:
-            # Recusa DESTE pedido (item indisponível, nome repetido…):
-            # a conta e a credencial estão bem — não conta para o
-            # disjuntor, como a URL recusada no createLink.
+            # Recusa DESTE pedido (item indisponível, nome repetido…) ou
+            # 4xx indeterminado: a conta e a credencial estão bem — não
+            # conta para o disjuntor, como a URL recusada no createLink.
             raise ErroListas(f"HTTP {status}", status)
         if not 200 <= status < 300:
             _falhou(f"HTTP {status}")
