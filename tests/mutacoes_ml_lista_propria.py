@@ -199,10 +199,12 @@ MUTACOES = [
     (DB, "                if row is None:\n                    db.execute(\"ROLLBACK\")\n                    return \"sem_reserva\"",
          "                if False:\n                    pass",
      "autorização gasta sem reserva pendente"),
-    (LP, "                faltam = [i for i in lida.itens if i.item_id not in vistos]",
-         "                faltam = list(lida.itens)", "inclui de novo o que já está"),
-    (LP, "                    vistos = await _ler_vistos(tag, lista, sessao_http, esperar=inc.aceitos)",
-         "                    vistos = (vistos or set()) | set(inc.aceitos)",
+    (LP, "                faltam = [i for i in lida.itens\n"
+         "                          if i.item_id not in vistos and i.item_id not in tentados]",
+         "                faltam = [i for i in lida.itens\n"
+         "                          if i.item_id not in tentados]", "inclui de novo o que já está"),
+    (LP, "                    vistos = await _ler_vistos(tag, lista, sessao_http, esperar=aguardar)",
+         "                    vistos = (vistos or set()) | set(aguardar)",
      "aceito pela API conta como confirmado"),
     (LP, "            log_nrm.warning(\"🛒 ML lista própria: lista pública ilegível → não publica\")\n            medicao_desempenho.motivo(\"lista_ilegivel\")\n            return AUSENTE",
          "            vistos = set(reg[\"itens\"])",
