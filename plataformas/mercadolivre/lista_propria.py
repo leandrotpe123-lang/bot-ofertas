@@ -26,21 +26,23 @@ FLUXO (sob o lock da lista de origem)
                         tempo. Sai só por reconciliação: id na memória
                         deste processo; ML_LISTA_ADOTAR=<origem>=<lista>
                         (o servidor confirma que a lista é nossa antes);
-                        ML_LISTA_LIBERAR=<origem> (o dono afirma que não
-                        existe; vale uma vez por processo);
+                        ML_LISTA_LIBERAR=<origem>[@código] (o dono afirma
+                        que não existe; cada autorização é consumida no
+                        banco e vale uma vez, para sempre);
        recusa DEFINITIVA do servidor (4xx, credencial, disjuntor) À
                         RESERVA NOVA desta passagem → libera; resposta
                         AMBÍGUA (rede, 5xx, 2xx sem id) → mantém.
   3. link: o do registro, ou o do Compartilhar (falha ao GRAVAR o link
      não impede publicar — o Compartilhar devolve o mesmo depois)
-  4. itens: banco ∪ o que a NOSSA lista pública mostra; inclui só os que
-     faltam (falha ao gravar itens não gera inclusão repetida) e confere
-     de novo na lista pública. Relatório: COMPLETA n/n ou INCOMPLETA com
-     recusados pelo ML, pendentes e não vistos.
-  5. POLÍTICA: item PENDENTE (falha passageira, credencial, disjuntor) →
-     não publica agora; item RECUSADO pelo ML (4xx: indisponível) → fica
-     fora, com aviso (exigi-lo travaria a lista para sempre); o item
-     anunciado tem de estar na nossa lista — senão, AUSENTE
+  4. itens: a VERDADE é a NOSSA lista pública. Lê; inclui só o que não
+     aparece; o que a API aceitou é relido (até 3 vezes) até aparecer.
+     Lista pública ilegível → não inclui nem publica. Relatório: COMPLETA
+     n/n ou INCOMPLETA com recusados pelo ML, pendentes e não vistos.
+  5. POLÍTICA: publica só quando TODO item esperado aparece na lista
+     pública, exceto os RECUSADOS pelo ML (4xx: indisponível — ficam fora,
+     com aviso; exigi-los travaria a lista para sempre). Pendente ou
+     aceito-mas-não-visto → não publica agora. O item anunciado tem de
+     aparecer — senão, AUSENTE
   6. PROVA antes de publicar (anônima): o link curto leva a
      `/social/<NOSSA tag>/lists/<NOSSA lista>`, e a página confirma a
      lista, o perfil e pelo menos um item. Sem prova, AUSENTE.
@@ -98,7 +100,6 @@ _ESPERAS_GRAVAR = (0.2, 0.5)
 # recusou. A reserva no banco impede outra criação; isto completa o
 # registro quando o banco voltar, sem perguntar ao Mercado Livre.
 _PENDENTES: Dict[str, str] = {}
-_LIBERADAS: set = set()          # ML_LISTA_LIBERAR vale UMA vez por processo
 _AVISADAS: set = set()           # origem bloqueada: o ERROR sai uma vez por processo
 
 _LOCKS: "OrderedDict[str, asyncio.Lock]" = OrderedDict()
@@ -121,11 +122,23 @@ def ativo() -> bool:
     return modo() != ""
 
 
-def _liberar_pedido() -> set:
-    """ML_LISTA_LIBERAR=<origem>[,<origem>…] — o dono afirma que a lista
-    da reserva NÃO existe (ou que a apagou). Uuids fora da forma: ignorados."""
-    return {u.strip().lower() for u in ajustes._bruto("ML_LISTA_LIBERAR").split(",")
-            if _RE_UUID.match(u.strip().lower())}
+_RE_AUTORIZACAO = re.compile(r"^[0-9a-z_.:-]{1,40}$")
+
+
+def _liberar_pedido() -> Dict[str, list]:
+    """ML_LISTA_LIBERAR=<origem>[@<código>][,…] — o dono afirma que a lista
+    da reserva NÃO existe (ou que a apagou). Cada par origem+código é UMA
+    autorização, consumida no banco na primeira vez que libera — vale uma
+    vez para sempre, mesmo com a variável ainda posta e depois de
+    reinícios. Para liberar de novo a mesma origem, outro código
+    (ex.: <origem>@2). Sem código vale "1". Formas inválidas: ignoradas."""
+    pedidos: Dict[str, list] = {}
+    for parte in ajustes._bruto("ML_LISTA_LIBERAR").split(","):
+        origem, _, codigo = parte.strip().lower().partition("@")
+        origem, codigo = origem.strip(), (codigo.strip() or "1")
+        if _RE_UUID.match(origem) and _RE_AUTORIZACAO.match(codigo):
+            pedidos.setdefault(origem, []).append(codigo)
+    return pedidos
 
 
 def _adotar_pedido() -> Dict[str, str]:
@@ -294,8 +307,9 @@ async def _reconciliar(origem: str, reg: dict, credencial, geracao: int):
       · o id está na memória deste processo (só o banco falhou) → completa;
       · ML_LISTA_ADOTAR indica a lista desta origem → o servidor confirma que
         ela é NOSSA (pede o link dela) e só então ela é adotada;
-      · ML_LISTA_LIBERAR inclui esta origem → libera (uma vez por processo) e
-        a passagem segue como se fosse nova: devolve "LIVRE";
+      · ML_LISTA_LIBERAR traz uma autorização AINDA NÃO USADA para esta
+        origem → libera consumindo-a no banco (uma vez, para sempre) e a
+        passagem segue como se fosse nova: devolve "LIVRE";
       · senão → bloqueada (None), com ERROR uma vez por processo dizendo
         como destravar.
     Devolve o registro, "LIVRE" ou None."""
@@ -326,14 +340,17 @@ async def _reconciliar(origem: str, reg: dict, credencial, geracao: int):
                         f"adotada por ML_LISTA_ADOTAR (confirmada pelo servidor)")
         return {"lista": adotar, "link": link, "itens": [], "ts": reg["ts"]}
 
-    if origem in _liberar_pedido() and origem not in _LIBERADAS:
-        if not banco.db_lista_liberar(origem):
+    for codigo in _liberar_pedido().get(origem, ()):
+        desfecho = banco.db_lista_liberar_autorizada(origem, codigo)
+        if desfecho == "liberada":
+            log_nrm.warning(f"🛒 ML lista própria: reserva de {origem} liberada por "
+                            f"ML_LISTA_LIBERAR (autorização '{codigo}' consumida — não vale "
+                            f"de novo; o dono afirma que a lista não existe)")
+            return "LIVRE"
+        if desfecho == "erro":
             medicao_desempenho.motivo("lista_banco")
             return None
-        _LIBERADAS.add(origem)
-        log_nrm.warning(f"🛒 ML lista própria: reserva de {origem} liberada por "
-                        f"ML_LISTA_LIBERAR (o dono afirma que a lista não existe)")
-        return "LIVRE"
+        # "consumida": esta autorização já foi usada — tenta a próxima
 
     if origem not in _AVISADAS:
         _AVISADAS.add(origem)
@@ -393,6 +410,26 @@ async def _lista_da_origem(origem: str, lida, anunciado, credencial, geracao: in
         return None
     log_nrm.info(f"🛒 ML lista própria criada | itens origem={len(lida.itens)}")
     return {"lista": nossa, "link": "", "itens": [primeiro.item_id], "ts": time.time()}
+
+
+_CONFIRMA_TENTATIVAS = 3
+_CONFIRMA_ESPERA_S = ajustes.numero("ML_LISTA_CONFIRMA_ESPERA_S", 2)
+
+
+async def _ler_vistos(tag: str, lista: str, sessao_http, esperar=frozenset()) -> Optional[set]:
+    """Itens que a NOSSA lista pública mostra, ou None (ilegível).
+    `esperar`: itens recém-aceitos pela API — relê (até
+    _CONFIRMA_TENTATIVAS) enquanto algum ainda não aparece."""
+    vistos = None
+    for tentativa in range(1, _CONFIRMA_TENTATIVAS + 1):
+        nossa = await lista_origem.ler(tag, lista, sessao_http)
+        if nossa is not None:
+            vistos = {i.item_id for i in nossa.itens}
+            if set(esperar) <= vistos:
+                return vistos
+        if tentativa < _CONFIRMA_TENTATIVAS:
+            await asyncio.sleep(_CONFIRMA_ESPERA_S)
+    return vistos
 
 
 def _relatorio(lida, vistos: Optional[set], inc: Inclusao) -> str:
@@ -467,25 +504,23 @@ async def _converter(alvo: str, texto: str, sessao_http) -> object:
                 if not await _gravar(origem, lista, link, reg["itens"]):
                     log_nrm.warning("🛒 ML lista própria: link não gravado — pedido de novo depois")
 
-            # Itens: o banco UNIDO ao que a lista pública mostra. Falha ao
-            # gravar itens não gera inclusão repetida.
-            nossa_lida = await lista_origem.ler(tag, lista, sessao_http)
-            vistos = {i.item_id for i in nossa_lida.itens} if nossa_lida is not None else None
-            presentes = set(reg["itens"]) | (vistos or set())
-            faltam = [i for i in lida.itens if i.item_id not in presentes]
-            inc = await _incluir_todos(faltam, lista, credencial, geracao)
-            presentes |= inc.aceitos
-            if faltam:
-                log_nrm.info(f"🛒 ML lista própria: +{len(inc.aceitos)}/{len(faltam)} itens")
-            if presentes != set(reg["itens"]):
-                if not await _gravar(origem, lista, link, presentes):
-                    log_nrm.warning("🛒 ML lista própria: itens não gravados — a leitura "
-                                    "pública os reconhece na próxima vez")
-            # Conferência pública DEPOIS de incluir (e sempre no modo validar).
-            if inc.aceitos or validar:
-                depois = await lista_origem.ler(tag, lista, sessao_http)
-                if depois is not None:
-                    vistos = {i.item_id for i in depois.itens}
+            # Itens: a VERDADE é a nossa lista pública. Sem lê-la não se
+            # inclui nada (não se sabe o que falta) nem se publica.
+            vistos = await _ler_vistos(tag, lista, sessao_http)
+            inc = Inclusao(frozenset(), frozenset(), frozenset())
+            if vistos is not None:
+                faltam = [i for i in lida.itens if i.item_id not in vistos]
+                inc = await _incluir_todos(faltam, lista, credencial, geracao)
+                if faltam:
+                    log_nrm.info(f"🛒 ML lista própria: +{len(inc.aceitos)}/{len(faltam)} itens")
+                if inc.aceitos:
+                    # Aceito pela API ainda não é confirmado: relê até
+                    # aparecerem (ou esgotar as tentativas).
+                    vistos = await _ler_vistos(tag, lista, sessao_http, esperar=inc.aceitos)
+                if vistos is not None and set(vistos) != set(reg["itens"]):
+                    if not await _gravar(origem, lista, link, vistos):
+                        log_nrm.warning("🛒 ML lista própria: itens não gravados (a lista "
+                                        "pública é a verdade; nada se perde)")
         except cliente_listas.DisjuntorListas as exc:
             log_nrm.info(f"🛒 ML lista própria: chamadas suspensas ({exc})")
             medicao_desempenho.motivo("disjuntor")
@@ -503,26 +538,36 @@ async def _converter(alvo: str, texto: str, sessao_http) -> object:
         if validar:
             log_nrm.info(f"🛒 ML lista própria [VALIDAÇÃO] {relatorio} | {link}")
 
-        # POLÍTICA DE PUBLICAÇÃO DA CÓPIA
-        #   · item PENDENTE (falha passageira, credencial, disjuntor) → a
-        #     cópia não terminou: NÃO publica agora; a próxima passagem
-        #     inclui o que falta;
+        # POLÍTICA DE PUBLICAÇÃO DA CÓPIA — só o que a lista PÚBLICA mostra
+        # conta como copiado:
+        #   · lista pública ilegível → não publica (nada está comprovado);
+        #   · item esperado que não aparece na lista pública — pendente,
+        #     aceito pela API mas ainda não visto — → não publica agora; a
+        #     próxima passagem inclui ou confirma;
         #   · item RECUSADO pelo Mercado Livre (4xx: indisponível,
-        #     pausado…) → fica fora da nossa lista, com aviso: o servidor
-        #     não o aceita, e exigi-lo travaria a lista inteira para sempre;
-        #   · o item ANUNCIADO tem de estar na nossa lista.
-        if inc.pendentes:
-            log_nrm.warning(f"🛒 ML lista própria: cópia incompleta ({relatorio}) → não publica agora")
+        #     pausado…) → fica fora, com aviso: o servidor não o aceita, e
+        #     exigi-lo travaria a lista inteira para sempre;
+        #   · o item ANUNCIADO tem de aparecer na lista pública (recusado
+        #     ele não pode ser).
+        if vistos is None:
+            log_nrm.warning("🛒 ML lista própria: lista pública ilegível → não publica")
+            medicao_desempenho.motivo("lista_ilegivel")
+            return AUSENTE
+        nao_confirmados = [i.item_id for i in lida.itens
+                           if i.item_id not in vistos and i.item_id not in inc.recusados]
+        if nao_confirmados:
+            log_nrm.warning(f"🛒 ML lista própria: cópia não confirmada ({relatorio}) "
+                            f"→ não publica agora")
             medicao_desempenho.motivo("lista_incompleta")
             return AUSENTE
-        if inc.recusados:
-            log_nrm.warning(f"🛒 ML lista própria: {len(inc.recusados)} item(ns) recusado(s) pelo "
-                            f"Mercado Livre ficam fora: {sorted(inc.recusados)}")
-        if anunciado and anunciado.item_id not in presentes:
+        if anunciado and anunciado.item_id not in vistos:
             log_nrm.warning(f"🛒 ML lista própria: o item anunciado "
                             f"{anunciado.item_id} não está na nossa lista → não publica")
             medicao_desempenho.motivo("lista_sem_anunciado")
             return AUSENTE
+        if inc.recusados:
+            log_nrm.warning(f"🛒 ML lista própria: {len(inc.recusados)} item(ns) recusado(s) pelo "
+                            f"Mercado Livre ficam fora: {sorted(inc.recusados)}")
 
         if not await provar(link, lista, sessao_http):
             medicao_desempenho.motivo("lista_sem_prova")
@@ -536,6 +581,6 @@ async def _converter(alvo: str, texto: str, sessao_http) -> object:
         marca = lista_origem.oferta_individual(texto) or ""
         canonica = lista_origem.endereco(perfil, origem, marca)
         ident = f"oferta {marca}" if marca else "lista"
-    log_nrm.info(f"🛒 ML lista própria | {link} | itens={len(presentes)} | identidade={ident}"
+    log_nrm.info(f"🛒 ML lista própria | {link} | itens={len(vistos)} | identidade={ident}"
                  + (" | [VALIDAÇÃO — não publica]" if validar else ""))
     return Afiliacao(publicada=link, canonica=canonica)

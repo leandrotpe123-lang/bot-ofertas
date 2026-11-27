@@ -17,7 +17,11 @@ RESERVA ANTES DA CRIAÇÃO (duas fases)
   pode existir no Mercado Livre sem o id aqui). Ninguém cria outra por
   causa dela — nem com o passar do tempo. Ela só sai por:
     · `db_lista_liberar` — o servidor RECUSOU a criação DESTA reserva
-      (nada foi criado), ou o dono mandou liberar (ML_LISTA_LIBERAR);
+      (nada foi criado);
+    · `db_lista_liberar_autorizada` — o dono mandou liberar
+      (ML_LISTA_LIBERAR). Cada autorização (origem + código) é CONSUMIDA
+      na tabela `ml_lista_liberacao`, na mesma transação que apaga a
+      reserva: vale UMA vez, para sempre — reinício nenhum a reaproveita;
     · `db_lista_adotar` — o dono indicou a lista que existe
       (ML_LISTA_ADOTAR) e o servidor confirmou que ela é nossa.
 
@@ -99,6 +103,43 @@ def db_lista_liberar(origem: str) -> bool:
         return True
     except Exception:
         return False
+
+
+def db_lista_liberar_autorizada(origem: str, autorizacao: str) -> str:
+    """Libera a reserva SEM lista consumindo a autorização do dono, numa
+    transação só (BEGIN IMMEDIATE): ou as duas coisas acontecem, ou
+    nenhuma.
+
+      "liberada"     reserva apagada e autorização registrada como usada;
+      "consumida"    esta autorização já foi usada antes — nada muda;
+      "sem_reserva"  não há reserva sem lista — a autorização NÃO é gasta;
+      "erro"         banco falhou — nada muda."""
+    try:
+        with _db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute(
+                    "SELECT 1 FROM ml_lista_propria WHERE origem=? AND lista=''",
+                    (str(origem),)).fetchone()
+                if row is None:
+                    db.execute("ROLLBACK")
+                    return "sem_reserva"
+                try:
+                    db.execute(
+                        "INSERT INTO ml_lista_liberacao(origem,autorizacao,ts) VALUES(?,?,?)",
+                        (str(origem), str(autorizacao), time.time()))
+                except sqlite3.IntegrityError:
+                    db.execute("ROLLBACK")
+                    return "consumida"
+                db.execute("DELETE FROM ml_lista_propria WHERE origem=? AND lista=''",
+                           (str(origem),))
+                db.execute("COMMIT")
+                return "liberada"
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+    except Exception:
+        return "erro"
 
 
 def db_lista_gravar(origem: str, lista: str, link: str, itens) -> bool:

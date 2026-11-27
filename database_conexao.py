@@ -296,6 +296,9 @@ def _init_db():
             origem TEXT PRIMARY KEY, lista TEXT NOT NULL,
             link TEXT NOT NULL DEFAULT '', itens TEXT NOT NULL DEFAULT '[]',
             ts REAL NOT NULL, ts_sync REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS ml_lista_liberacao(
+            origem TEXT NOT NULL, autorizacao TEXT NOT NULL, ts REAL NOT NULL,
+            PRIMARY KEY(origem, autorizacao));
         CREATE INDEX IF NOT EXISTS idx_lc_plat     ON links_cache(plat);
         CREATE INDEX IF NOT EXISTS idx_lc_ts       ON links_cache(ts);
         CREATE INDEX IF NOT EXISTS idx_sl_code     ON short_links(code);

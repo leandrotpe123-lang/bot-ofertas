@@ -62,23 +62,28 @@ respostas falsas abaixo têm a FORMA das capturadas.
   30  reserva de OUTRO processo (linha sem lista, recente) → não cria
   31  modo validar: cria, inclui, link e prova, e NÃO publica; depois em
       publicar reaproveita a mesma lista
-  32  a nossa lista ainda privada (leitura pública falha) → segue pelo banco
+  32  a nossa lista pública ilegível → não inclui nem publica; validação
+      INCOMPLETA "lista pública ilegível"
   --- revisão final do MR !16
   33  reserva antiga de criação AMBÍGUA + reinício → bloqueada para sempre,
       com ERROR dizendo como destravar; nenhuma tentativa de criar
   34  reserva antiga + o que viria depois (400, 401, 403, disjuntor) →
       nenhuma tentativa: nada pode "provar" que a anterior não criou
-  35  ML_LISTA_LIBERAR (dono) → libera UMA vez por processo e cria; se a
-      nova criação também for ambígua, bloqueia de novo
+  35  ML_LISTA_LIBERAR (dono): a autorização é CONSUMIDA no banco — libera
+      uma vez; nova reserva ambígua + reinício + variável ainda posta → não
+      libera de novo, nada criado; outro código (@2) libera; autorização
+      sem reserva pendente não é gasta
   36  ML_LISTA_ADOTAR (dono) → adota só se o servidor confirma a lista
       como nossa; id errado não adota
   37  dez produtos, um NÃO anunciado falha: 5xx (pendente) → não publica e
       a validação diz INCOMPLETA; volta e publica; 4xx (recusado pelo ML)
       → publica com aviso, validação INCOMPLETA com o recusado
   38  aceito pelo servidor mas fora da lista pública → validação INCOMPLETA
-      ("não vistos")
+      ("não vistos") e NÃO publica
   39  retomada com todos os produtos já registrados → nada criado nem
       incluído; validação COMPLETA n/n
+  40  inclusão aceita (2xx) e a leitura pública cai em seguida → não publica
+  41  o item aceito só aparece na 2ª releitura (atraso do ML) → publica
 
     python tests/test_ml_lista_propria.py
 """
@@ -287,7 +292,8 @@ class _Ambiente:
             (ml_sessao, "disponivel", lambda: True), (ml_sessao, "expirada", lambda: False),
             (ml_sessao, "carregar", lambda: ml_sessao.Credencial(cookie="ck=SEGREDO1", csrf="tok-env")),
             (ml_sessao, "geracao", lambda: 7), (ml_sessao, "marcar_expirada", marcar),
-            (lp, "_PROVA_ESPERA_S", 0), (lp, "log_nrm", self.registro),
+            (lp, "_PROVA_ESPERA_S", 0), (lp, "_CONFIRMA_ESPERA_S", 0),
+            (lp, "log_nrm", self.registro),
         ]
         self.antes = [(m, n, getattr(m, n)) for m, n, _ in self.trocas]
         for m, n, v in self.trocas:
@@ -312,10 +318,10 @@ class _Ambiente:
 def _limpar():
     with _db() as db:
         db.execute("DELETE FROM ml_lista_propria")
+        db.execute("DELETE FROM ml_lista_liberacao")
     cl._resetar_para_teste()
     lp._LOCKS.clear()
     lp._PENDENTES.clear()
-    lp._LIBERADAS.clear()
     lp._AVISADAS.clear()
     for nome in ("ML_LISTA_LIBERAR", "ML_LISTA_ADOTAR"):
         os.environ.pop(nome, None)
@@ -923,13 +929,24 @@ def test_32_nossa_lista_privada(r):
     _limpar()
     m = _Mundo()
     m.nossa_privada = True
+    with _Ambiente(m) as amb:
+        a = _afilia(TEXTO_PUDIM)
+        os.environ["ML_LISTA_PROPRIA"] = "validar"
+        _afilia(TEXTO_PUDIM)
+    n_add = len([c for c in m.conta if c[1] == "wishlist/elements/add"])
+    r.check(a is AUSENTE and n_add == 0, "32.ilegivel_nao_inclui_nem_publica", (a, n_add))
+    r.check(amb.registro.tem("[VALIDAÇÃO] INCOMPLETA") and amb.registro.tem("lista pública ilegível"),
+            "32.validacao_diz_ilegivel", amb.registro.linhas[-4:])
+    # o banco já registra TODOS os itens e a lista pública cai: não publica pelo banco
+    _limpar()
+    m = _Mundo()
     with _Ambiente(m):
         a = _afilia(TEXTO_PUDIM)
-        n_add = len([c for c in m.conta if c[1] == "wishlist/elements/add"])
-        b = _afilia(TEXTO_S25)
-    n_add2 = len([c for c in m.conta if c[1] == "wishlist/elements/add"])
-    r.check(isinstance(a, Afiliacao) and isinstance(b, Afiliacao) and n_add == n_add2 == 1,
-            "32.segue_pelo_banco", (a, b, n_add, n_add2))
+        m.nossa_privada = True
+        b = _afilia(TEXTO_PUDIM)
+    ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+    r.check(isinstance(a, Afiliacao) and len(reg["itens"]) == 2 and b is AUSENTE,
+            "32.banco_completo_nao_substitui_a_lista_publica", (a, reg, b))
 
 
 def _criacoes(m):
@@ -985,22 +1002,34 @@ def test_35_liberar_pelo_dono(r):
     _limpar()
     m = _Mundo()
     with _Ambiente(m) as amb:
-        _ambigua(m)
-        os.environ["ML_LISTA_LIBERAR"] = ORIGEM
-        b = _afilia(TEXTO_PUDIM)               # libera e cria
-        r.check(isinstance(b, Afiliacao) and m.criadas == 1
-                and amb.registro.tem("liberada por ML_LISTA_LIBERAR", "warning"),
-                "35.libera_e_cria", (b, m.criadas))
-    # nova criação ambígua com a variável ainda posta: não libera de novo
-    _limpar()
-    m = _Mundo()
-    with _Ambiente(m):
-        os.environ["ML_LISTA_LIBERAR"] = ORIGEM
         m.status[("POST", "wishlist/list/create")] = [503, 503]
-        _afilia(TEXTO_PUDIM)                   # 1ª: sem reserva antiga, ambígua
-        lp._LIBERADAS.add(ORIGEM)              # o dono já usou a liberação neste processo
+        _afilia(TEXTO_PUDIM)                   # 1ª criação: ambígua → reserva
+        os.environ["ML_LISTA_LIBERAR"] = ORIGEM
+        b = _afilia(TEXTO_PUDIM)               # libera (consome) e cria: ambígua de novo
+        r.check(b is AUSENTE and _criacoes(m) == 2
+                and amb.registro.tem("autorização '1' consumida", "warning"),
+                "35.libera_uma_vez", (b, _criacoes(m)))
+        # reinício do worker com a MESMA variável ainda posta
+        lp._PENDENTES.clear(); lp._AVISADAS.clear(); lp._LOCKS.clear()
         c = _afilia(TEXTO_PUDIM)
-    r.check(c is AUSENTE and _criacoes(m) == 1, "35.uma_vez_por_processo", (c, _criacoes(m)))
+        ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+        r.check(c is AUSENTE and _criacoes(m) == 2 and reg["lista"] == "",
+                "35.reinicio_nao_libera_de_novo", (c, _criacoes(m), reg))
+        r.check(amb.registro.tem(f"origem {ORIGEM} BLOQUEADA", "error"),
+                "35.reinicio_diz_bloqueada", amb.registro.linhas[-3:])
+        # nova autorização explícita do dono: libera e cria
+        os.environ["ML_LISTA_LIBERAR"] = f"{ORIGEM}@2"
+        d = _afilia(TEXTO_PUDIM)
+    r.check(isinstance(d, Afiliacao) and _criacoes(m) == 3 and m.criadas == 1,
+            "35.outro_codigo_libera", (d, _criacoes(m), m.criadas))
+    # autorização sem reserva pendente NÃO é gasta
+    _limpar()
+    r.check(database_lista_ml.db_lista_liberar_autorizada(ORIGEM, "1") == "sem_reserva"
+            and database_lista_ml.db_lista_reservar(ORIGEM)
+            and database_lista_ml.db_lista_liberar_autorizada(ORIGEM, "1") == "liberada"
+            and database_lista_ml.db_lista_reservar(ORIGEM)
+            and database_lista_ml.db_lista_liberar_autorizada(ORIGEM, "1") == "consumida",
+            "35.so_se_gasta_liberando")
 
 
 def test_36_adotar_pelo_dono(r):
@@ -1062,6 +1091,12 @@ def test_38_aceito_mas_nao_visto(r):
     inc = amb.registro.tem("[VALIDAÇÃO] INCOMPLETA 2/3")
     r.check(len(inc) == 1 and "não vistos na lista pública=['MLB9000000001']" in inc[0]
             and not amb.registro.tem("[VALIDAÇÃO] COMPLETA"), "38.nao_visto_e_incompleta", inc)
+    _limpar()
+    m = _Mundo(cards=(S25, PUDIM, _card(1)))
+    m.ocultos = {"MLB9000000001"}
+    with _Ambiente(m):
+        a = _afilia(TEXTO_PUDIM)
+    r.check(a is AUSENTE, "38.aceito_nao_visto_nao_publica", a)
 
 
 def test_39_retomada_completa(r):
@@ -1076,6 +1111,43 @@ def test_39_retomada_completa(r):
     r.check(a is AUSENTE and novos == [] and m.criadas == 1, "39.nada_criado_nem_incluido", novos)
     r.check(amb.registro.tem("[VALIDAÇÃO] COMPLETA 2/2"), "39.validacao_completa",
             amb.registro.linhas[-3:])
+
+
+def test_40_leitura_publica_cai_depois_de_incluir(r):
+    _limpar()
+    m = _Mundo(cards=(S25, PUDIM, _card(1)))
+    leituras = []
+
+    async def cai_depois(sessao, url, json_=False):
+        if url.startswith(f"https://www.mercadolivre.com.br/social/{TAG}/lists/{NOSSA}"):
+            leituras.append(url)
+            if len(leituras) > 1:              # a 1ª leitura funciona; depois cai
+                return 503, url, ""
+        return await _Mundo.pedir(m, sessao, url, json_)
+    with _Ambiente(m) as amb:
+        lo._pedir = cai_depois
+        a = _afilia(TEXTO_PUDIM)
+    n_add = len([c for c in m.conta if c[1] == "wishlist/elements/add"])
+    r.check(a is AUSENTE and n_add == 2 and amb.registro.tem("lista pública ilegível"),
+            "40.aceitos_sem_confirmacao_nao_publica", (a, n_add, amb.registro.linhas[-3:]))
+
+
+def test_41_atraso_da_lista_publica(r):
+    _limpar()
+    m = _Mundo()
+    leituras = []
+
+    async def atrasa_uma(sessao, url, json_=False):
+        st, final, corpo = await _Mundo.pedir(m, sessao, url, json_)
+        if url.startswith(f"https://www.mercadolivre.com.br/social/{TAG}/lists/{NOSSA}"):
+            leituras.append(url)
+            if len(leituras) == 2:             # 1ª releitura depois de incluir: ainda sem o S25
+                corpo = corpo.replace("MLB5281521849", "MLB0000000000")
+        return st, final, corpo
+    with _Ambiente(m):
+        lo._pedir = atrasa_uma
+        a = _afilia(TEXTO_PUDIM)
+    r.check(isinstance(a, Afiliacao) and len(leituras) == 3, "41.relê_e_publica", (a, len(leituras)))
 
 
 if __name__ == "__main__":
