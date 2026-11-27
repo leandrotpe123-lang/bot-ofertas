@@ -36,7 +36,14 @@ FLUXO (sob o lock da lista de origem)
        recusa DEFINITIVA do servidor (4xx, credencial, disjuntor) À
                         RESERVA NOVA desta passagem → libera; resposta
                         AMBÍGUA (rede, 5xx, 2xx sem id) → mantém.
-  3. link: o do registro, ou o do Compartilhar (falha ao GRAVAR o link
+  3. PÚBLICA, antes do Compartilhar — como o botão do site faz com lista
+     privada (o Mercado Livre cria a lista PRIVADA: o link levaria quem
+     clica ao índice do perfil, e a página pública não mostraria os itens
+     incluídos depois). Uma vez por lista: o fato só é gravado depois de
+     o servidor aceitar, e o bot nunca desfaz uma escolha posterior do
+     dono (lista que voltou a ser privada não abre → não publica). Não
+     ficou pública → não compartilha nem publica (validar: INCOMPLETA)
+  3b. link: o do registro, ou o do Compartilhar (falha ao GRAVAR o link
      não impede publicar — o Compartilhar devolve o mesmo depois)
   4. itens: a VERDADE é a NOSSA lista pública. Lê; inclui só o que não
      aparece; o que a API aceitou é relido (até 3 vezes) até aparecer.
@@ -71,7 +78,8 @@ viram uma oferta só.
 CHAVE `ML_LISTA_PROPRIA`
 ═══════════════════════════════════════════════════════════════════
   vazia (padrão) → a lista de afiliado segue AUSENTE, como antes;
-  validar        → faz tudo (cria, inclui, link, prova) e NÃO publica;
+  validar        → faz tudo (cria, torna pública, inclui, link, prova) e
+                   NÃO publica;
                    registra "[VALIDAÇÃO] COMPLETA n/n" ou "INCOMPLETA …"
                    (só é completa com TODOS os itens esperados, até o
                    teto, VISTOS na nossa lista pública);
@@ -254,9 +262,9 @@ async def converter(alvo: str, texto: str, sessao_http: aiohttp.ClientSession) -
     """Afiliacao(publicada = link da NOSSA lista, canonica = produto
     anunciado / oferta / lista de origem), ou AUSENTE. Nunca levanta.
 
-    No modo `validar` faz TUDO (lê, cria, inclui, pede o link, confere,
-    prova), registra o relatório de completude e devolve AUSENTE: a
-    mensagem segue descartada como antes."""
+    No modo `validar` faz TUDO (lê, cria, torna pública, inclui, pede o
+    link, confere, prova), registra o relatório de completude e devolve
+    AUSENTE: a mensagem segue descartada como antes."""
     try:
         resultado = await _converter(alvo, texto, sessao_http)
     except Exception as exc:                            # noqa: BLE001
@@ -267,6 +275,30 @@ async def converter(alvo: str, texto: str, sessao_http: aiohttp.ClientSession) -
         medicao_desempenho.motivo("lista_validacao")
         return AUSENTE
     return resultado
+
+
+async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
+                          validar: bool) -> bool:
+    """Torna a NOSSA lista pública e registra o fato. False = não ficou
+    pública (já registrado no log); disjuntor e credencial recusada sobem
+    para o tratamento comum."""
+    try:
+        await cliente_listas.tornar_publica(lista, credencial, geracao)
+    except (cliente_listas.DisjuntorListas, cliente_listas.ListasRecusadas):
+        raise
+    except cliente_listas.ErroListas as exc:
+        if validar:
+            log_nrm.info(f"🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | a nossa lista não ficou "
+                         f"pública ({exc}) | nada compartilhado nem publicado")
+        log_nrm.warning(f"🛒 ML lista própria: a nossa lista NÃO ficou pública ({exc}) "
+                        f"→ não compartilha nem publica")
+        medicao_desempenho.motivo("lista_privada")
+        return False
+    if not banco.db_lista_marcar_publica(origem, lista):
+        log_nrm.warning("🛒 ML lista própria: tornada pública, mas o banco não registrou "
+                        "— a próxima passagem confirma de novo")
+    log_nrm.info("🛒 ML lista própria: nossa lista PÚBLICA")
+    return True
 
 
 async def _gravar(origem: str, lista: str, link: str, itens) -> bool:
@@ -547,6 +579,12 @@ async def _converter(alvo: str, texto: str, sessao_http) -> object:
             if reg is None:
                 return AUSENTE
             lista = reg["lista"]
+
+            # PÚBLICA antes do Compartilhar (o site faz o mesmo com lista
+            # privada). Uma vez: o fato fica no registro.
+            if not reg.get("publica"):
+                if not await _tornar_publica(origem, lista, credencial, geracao, validar):
+                    return AUSENTE
 
             # Link: o do registro, ou o do Compartilhar. Falha ao GRAVAR
             # o link não impede publicar: é propriedade da lista e o

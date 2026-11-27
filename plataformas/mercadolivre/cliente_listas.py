@@ -18,7 +18,21 @@ declara a classe de chamadas (baseURL "/gz/navigation" + "/api"):
             {name, description:"", type:"affiliate", icon:"",
              element:{entity_id, entity_type:"item",
                       platform:"marketplace", platform_id:1}}
-            → resposta {list:{id, …}}            [capturado pelo Léo]
+            → resposta {list:{id, privacy:"PRIVATE", …}}
+                                                 [capturado pelo Léo]
+  pública   PUT  wishlist/affiliate/change-privacy/<id>
+            {type:"affiliate", site_id:"MLB", privacy:"public"}
+            → {component} ou {error, component}  [código do site]
+            É o que o botão "Compartilhar lista" faz com lista PRIVADA,
+            ANTES do share (items-lists-frontend/affiliate.mobile
+            .898a9ee8.js: changePrivacyList(R, {type: Zt.AFFILIATE,
+            site_id: S, privacy: hp.PUBLIC}); Zt.AFFILIATE="affiliate",
+            hp.PUBLIC="public", S = siteId). Resposta com `error` = não
+            ficou pública, e o site não compartilha.
+            Por que: lista criada pela API nasce PRIVADA (produção,
+            27/11/2026). Privada, quem clica no link cai no índice do
+            perfil, e a página pública não mostra os itens incluídos
+            depois do share.
   incluir   POST wishlist/elements/add
             {entity_id, entity_type:"item", platform:"marketplace",
              platform_id:1, list_ids:[id]}       [código do site]
@@ -68,6 +82,7 @@ _TIMEOUT_S = ajustes.numero("ML_LISTAS_TIMEOUT_S", 15)
 _LIMITE_FALHAS = ajustes.inteiro("ML_LISTAS_LIMITE_FALHAS", 3)
 _PAUSA_DISJUNTOR = ajustes.numero("ML_LISTAS_PAUSA_S", 900)
 
+_SITE = "MLB"                                   # a API é a de mercadolivre.com.br
 _RE_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _RE_LINK = re.compile(r"^https://meli\.la/[A-Za-z0-9]+$")
 _RE_META = re.compile(r'<meta[^>]+name=["\']csrf-token["\'][^>]*content=["\']([^"\']+)["\']', re.I)
@@ -90,6 +105,12 @@ class ListasRecusadas(ErroListas):
 
 class DisjuntorListas(ErroListas):
     """Chamadas suspensas para proteger a conta."""
+
+
+class ListaNaoPublica(ErroListas):
+    """O servidor respondeu ao PUT change-privacy, mas com `error`: a
+    lista NÃO ficou pública. Recusa deste pedido — não conta para o
+    disjuntor."""
 
 
 _falhas = 0
@@ -242,6 +263,20 @@ async def incluir(lista_id: str, item_id: str, credencial: Credencial, geracao: 
     nenhum)."""
     corpo = dict(_elemento(item_id), list_ids=[lista_id])
     await _chamar("POST", "wishlist/elements/add", credencial, geracao, corpo, sessao_http)
+
+
+async def tornar_publica(lista_id: str, credencial: Credencial, geracao: int,
+                         sessao_http=None) -> None:
+    """Torna a lista PÚBLICA, com o pedido do botão Compartilhar do site.
+    Volta só se o servidor aceitou (2xx sem `error`); senão levanta
+    ListaNaoPublica (ou ErroListas e filhas)."""
+    if not _RE_UUID.match(str(lista_id or "")):
+        raise ErroListas("tornar pública: id de lista inválido")
+    corpo = {"type": "affiliate", "site_id": _SITE, "privacy": "public"}
+    dados = await _chamar("PUT", f"wishlist/affiliate/change-privacy/{lista_id}",
+                          credencial, geracao, corpo, sessao_http)
+    if dados.get("error"):
+        raise ListaNaoPublica("o Mercado Livre respondeu com erro")
 
 
 async def link(lista_id: str, credencial: Credencial, geracao: int,

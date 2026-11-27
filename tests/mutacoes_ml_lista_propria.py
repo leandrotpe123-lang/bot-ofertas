@@ -37,6 +37,32 @@ DB = "database_lista_ml.py"
 
 # (arquivo, trecho original, sabotagem, garantia que cai)
 MUTACOES = [
+    # a NOSSA lista tem de ser PÚBLICA (produção, 27/11/2026)
+    (LP, '            if not reg.get("publica"):', "            if False:",
+     "nunca torna pública (o defeito de 27/11)"),
+    (LP, "                if not await _tornar_publica(origem, lista, credencial, geracao, validar):\n"
+         "                    return AUSENTE",
+         "                await _tornar_publica(origem, lista, credencial, geracao, validar)",
+     "segue (compartilha e publica) mesmo sem ficar pública"),
+    (LP, "    if not banco.db_lista_marcar_publica(origem, lista):", "    if False:",
+     "o fato nunca é registrado (PUT a cada passagem)"),
+    (LP, "        if validar:\n            log_nrm.info(f\"🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | a nossa lista não ficou \"",
+         "        if False:\n            log_nrm.info(f\"🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | a nossa lista não ficou \"",
+     "validar cala a lista que não ficou pública"),
+    (CL, '    corpo = {"type": "affiliate", "site_id": _SITE, "privacy": "public"}',
+         '    corpo = {"type": "affiliate", "site_id": _SITE, "privacy": "private"}',
+     "PUT pede privada"),
+    (CL, '_SITE = "MLB"', '_SITE = "MLA"', "site errado no PUT"),
+    (CL, '    if dados.get("error"):\n        raise ListaNaoPublica', '    if False:\n        raise ListaNaoPublica',
+     "resposta com error tratada como pública"),
+    (CL, '    if not _RE_UUID.match(str(lista_id or "")):\n        raise ErroListas("tornar pública',
+         '    if False:\n        raise ErroListas("tornar pública', "PUT com id que não é de lista"),
+    (DB, "            publica = 1 if (antigo and antigo[1] == str(lista) and antigo[2]) else 0",
+         "            publica = 0", "gravar apaga o fato (PUT de novo e desfaz o dono)"),
+    (DB, "            publica = 1 if (antigo and antigo[1] == str(lista) and antigo[2]) else 0",
+         "            publica = 1 if (antigo and antigo[2]) else 0", "outra lista herda o fato"),
+    (DB, "\" WHERE origem=? AND lista=? AND lista<>''\",",
+         "\" WHERE origem=? AND ?<>'' AND lista<>''\",", "marca o fato em outra lista"),
     # identidade
     (LP, "    if anunciado:\n        canonica, ident = links.sanitizar(anunciado.url)",
          "    if False:\n        canonica, ident = links.sanitizar(anunciado.url)",

@@ -25,6 +25,12 @@ RESERVA ANTES DA CRIAÇÃO (duas fases)
     · `db_lista_adotar` — o dono indicou a lista que existe
       (ML_LISTA_ADOTAR) e o servidor confirmou que ela é nossa.
 
+PÚBLICA (coluna `publica`)
+  O Mercado Livre cria a lista PRIVADA. `db_lista_marcar_publica` grava
+  o fato DEPOIS de o servidor aceitar o PUT change-privacy — e só para a
+  mesma lista. `db_lista_gravar` o preserva enquanto a lista for a
+  mesma. Linha antiga (anterior à coluna), reserva e adoção: 0.
+
 Escritor único: plataformas.mercadolivre.lista_propria, sob o lock da
 lista de origem. Não participa de identidade, família, decisão nem
 publicação. As funções nunca levantam.
@@ -43,11 +49,11 @@ def db_lista_obter(origem: str) -> Tuple[bool, Optional[dict]]:
     """(ok, registro). ok=False é banco indisponível — DIFERENTE de
     "não existe": quem chama não pode criar lista nova sem saber.
     Registro com `lista` vazia é RESERVA (criação em andamento ou
-    interrompida)."""
+    interrompida). `publica`: o servidor já aceitou torná-la pública."""
     try:
         with _db() as db:
             row = db.execute(
-                "SELECT lista, link, itens, ts FROM ml_lista_propria WHERE origem=?",
+                "SELECT lista, link, itens, ts, publica FROM ml_lista_propria WHERE origem=?",
                 (str(origem),)).fetchone()
     except Exception:
         return False, None
@@ -58,7 +64,7 @@ def db_lista_obter(origem: str) -> Tuple[bool, Optional[dict]]:
     except Exception:
         itens = []
     return True, {"lista": row[0] or "", "link": row[1] or "", "itens": itens,
-                  "ts": float(row[3] or 0)}
+                  "ts": float(row[3] or 0), "publica": bool(row[4])}
 
 
 def db_lista_reservar(origem: str) -> bool:
@@ -144,18 +150,35 @@ def db_lista_liberar_autorizada(origem: str, autorizacao: str) -> str:
 
 def db_lista_gravar(origem: str, lista: str, link: str, itens) -> bool:
     """Grava o registro inteiro (lista, link, itens), preservando a data
-    da reserva. True = gravado."""
+    da reserva e — se a lista é a MESMA — o fato `publica`. True = gravado."""
     agora = time.time()
     try:
         with _db() as db:
             antigo = db.execute(
-                "SELECT ts FROM ml_lista_propria WHERE origem=?", (str(origem),)).fetchone()
+                "SELECT ts, lista, publica FROM ml_lista_propria WHERE origem=?",
+                (str(origem),)).fetchone()
+            publica = 1 if (antigo and antigo[1] == str(lista) and antigo[2]) else 0
             db.execute(
-                "INSERT OR REPLACE INTO ml_lista_propria(origem,lista,link,itens,ts,ts_sync)"
-                " VALUES(?,?,?,?,?,?)",
+                "INSERT OR REPLACE INTO ml_lista_propria(origem,lista,link,itens,ts,ts_sync,publica)"
+                " VALUES(?,?,?,?,?,?,?)",
                 (str(origem), str(lista), str(link or ""),
                  json.dumps(sorted({str(i) for i in itens})),
-                 antigo[0] if antigo else agora, agora))
+                 antigo[0] if antigo else agora, agora, publica))
         return True
+    except Exception:
+        return False
+
+
+def db_lista_marcar_publica(origem: str, lista: str) -> bool:
+    """Registra que a lista desta origem FICOU PÚBLICA — só depois de o
+    servidor aceitar o PUT, e só se o registro aponta para ESSA lista.
+    True = registrado."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "UPDATE ml_lista_propria SET publica=1, ts_sync=?"
+                " WHERE origem=? AND lista=? AND lista<>''",
+                (time.time(), str(origem), str(lista)))
+            return cur.rowcount == 1
     except Exception:
         return False
