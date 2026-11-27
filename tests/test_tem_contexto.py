@@ -119,7 +119,7 @@ BARRADAS_SEM_MIDIA = ["Libera 17h", "Libera 18h", "👀", ""]
 
 
 # ── auxiliares ────────────────────────────────────────────────────
-async def _falso_resolver(converter, msg_id=0):
+async def _falso_resolver(converter, msg_id=0, texto=""):
     """Afiliação simulada (sem rede): cada link vira um afiliado distinto."""
     mapa = {u: "https://afiliado.teste/" + str(abs(hash(u)) % 10 ** 8) for u in converter}
     return mapa, dict(mapa), ["amazon"] * len(mapa)
@@ -307,7 +307,7 @@ def test_09_hardware_com_foto_e_legenda_curta_chega_classificavel(r):
     executa a decisão da curadoria — a retenção é dos testes dela."""
     from pipeline.curadoria import categoria
 
-    async def resolver_amazon(converter, msg_id=0):
+    async def resolver_amazon(converter, msg_id=0, texto=""):
         mapa = {u: u + "?tag=teste-20" for u in converter}
         return mapa, dict(mapa), ["amazon"] * len(mapa)
 

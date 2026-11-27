@@ -1,0 +1,257 @@
+"""
+Cliente HTTP das listas de afiliado da NOSSA conta — Mercado Livre.
+
+Responsabilidade ÚNICA: falar com a API que o próprio site usa para
+listas (`myaccount.mercadolivre.com.br/gz/navigation/api`): criar uma
+lista, incluir um item, pedir o link curto. Não decide nada, não
+conhece banco, cenário nem publicação.
+
+═══════════════════════════════════════════════════════════════════
+DE ONDE VEM CADA CHAMADA (26/11/2026)
+═══════════════════════════════════════════════════════════════════
+O código da janela "Adicionar à lista", público em
+  http2.mlstatic.com/frontend-assets/items-lists-frontend/
+      item-list-selector.widget.e150be50.js
+declara a classe de chamadas (baseURL "/gz/navigation" + "/api"):
+
+  criar     POST wishlist/list/create
+            {name, description:"", type:"affiliate", icon:"",
+             element:{entity_id, entity_type:"item",
+                      platform:"marketplace", platform_id:1}}
+            → resposta {list:{id, …}}            [capturado pelo Léo]
+  incluir   POST wishlist/elements/add
+            {entity_id, entity_type:"item", platform:"marketplace",
+             platform_id:1, list_ids:[id]}       [código do site]
+  link      GET  wishlist/affiliate/share/<id>
+            → {metadata:{affiliate:{url_attribution_list_detail}}}
+                                                 [capturado pelo Léo]
+
+NUNCA usado: `wishlist/elements/override` (é o "Confirmar" da
+janela). Ele SUBSTITUI o conjunto de listas do item — tiraria o item
+das outras listas do Léo e dos favoritos. Nem o favoritar
+(`/p/api/bookmarks`), que liga aviso de preço.
+
+Cabeçalhos: os do cliente do site — `X-Requested-With`,
+`x-csrf-token` e `X-XSRF-TOKEN` (o mesmo token nos dois), cookie da
+sessão. O token é o da credencial provisionada; se o servidor
+recusar (403), lê-se uma vez o `<meta name="csrf-token">` de uma
+página da própria conta, como o site faz, e tenta-se de novo.
+
+═══════════════════════════════════════════════════════════════════
+SEGREDO
+═══════════════════════════════════════════════════════════════════
+Cookie e token nunca aparecem em log nem em exceção. As mensagens
+de erro carregam só status e nome de exceção.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import time
+from typing import Optional, Tuple
+
+import aiohttp
+
+import config
+from logger import log_nrm
+
+from . import ajustes, cliente
+from .sessao import Credencial
+
+
+_ORIGEM = "https://myaccount.mercadolivre.com.br"
+_API = f"{_ORIGEM}/gz/navigation/api"
+_PAGINA_CONTA = f"{_ORIGEM}/bookmarks/wishlist/hub"
+
+_TIMEOUT_S = ajustes.numero("ML_LISTAS_TIMEOUT_S", 15)
+_LIMITE_FALHAS = ajustes.inteiro("ML_LISTAS_LIMITE_FALHAS", 3)
+_PAUSA_DISJUNTOR = ajustes.numero("ML_LISTAS_PAUSA_S", 900)
+
+_RE_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_RE_LINK = re.compile(r"^https://meli\.la/[A-Za-z0-9]+$")
+_RE_META = re.compile(r'<meta[^>]+name=["\']csrf-token["\'][^>]*content=["\']([^"\']+)["\']', re.I)
+
+
+class ErroListas(Exception):
+    """Falha de comunicação ou resposta inutilizável. `status` é o HTTP
+    quando houve resposta (0 = rede ou forma)."""
+
+    def __init__(self, motivo: str, status: int = 0):
+        super().__init__(motivo)
+        self.status = status
+
+
+class ListasRecusadas(ErroListas):
+    """O servidor recusou a credencial nesta API (401, 403 persistente
+    ou redirecionamento para login). NÃO marca a sessão do createLink
+    como expirada: quem decide isso é o createLink."""
+
+
+class DisjuntorListas(ErroListas):
+    """Chamadas suspensas para proteger a conta."""
+
+
+_falhas = 0
+_disjuntor_ate = 0.0
+_token_pagina: Tuple[int, str] = (-1, "")      # (geração, token lido da página)
+
+
+def _resetar_para_teste() -> None:
+    global _falhas, _disjuntor_ate, _token_pagina
+    _falhas, _disjuntor_ate, _token_pagina = 0, 0.0, (-1, "")
+
+
+def _falhou(motivo: str) -> None:
+    global _falhas, _disjuntor_ate
+    _falhas += 1
+    log_nrm.warning(f"🛒 ML listas falhou ({_falhas}/{_LIMITE_FALHAS}): {motivo}")
+    if _falhas >= _LIMITE_FALHAS:
+        _disjuntor_ate = time.monotonic() + _PAUSA_DISJUNTOR
+        log_nrm.error(f"🛒 ML listas suspensas por {int(_PAUSA_DISJUNTOR)}s "
+                      f"— protegendo a conta de afiliado")
+
+
+def _acertou() -> None:
+    global _falhas
+    _falhas = 0
+
+
+def _cabecalhos(credencial: Credencial, token: str, corpo: bool) -> dict:
+    cab = {
+        "User-Agent": cliente._USER_AGENT,
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "pt-BR,pt;q=0.9",
+        "Origin": _ORIGEM,
+        "Referer": _PAGINA_CONTA,
+        "X-Requested-With": "XMLHttpRequest",
+        "x-csrf-token": token,
+        "X-XSRF-TOKEN": token,
+        "Cookie": credencial.cookie,
+    }
+    if corpo:
+        cab["Content-Type"] = "application/json"
+    return cab
+
+
+async def _enviar(sessao: aiohttp.ClientSession, metodo: str, url: str,
+                  cabecalhos: dict, corpo: Optional[dict]) -> Tuple[int, str]:
+    """(status, corpo). Fronteira de I/O — os testes trocam esta função."""
+    dados = json.dumps(corpo).encode("utf-8") if corpo is not None else None
+    async with config._SEM_HTTP:
+        async with sessao.request(metodo, url, data=dados, headers=cabecalhos,
+                                  allow_redirects=False,
+                                  timeout=aiohttp.ClientTimeout(total=_TIMEOUT_S)) as resp:
+            return resp.status, await resp.text(errors="ignore")
+
+
+async def _token_da_conta(sessao: aiohttp.ClientSession, credencial: Credencial,
+                          geracao: int) -> str:
+    """O csrf-token que a página da própria conta declara. Um por
+    geração de credencial. Vazio se não achar."""
+    global _token_pagina
+    if _token_pagina[0] == geracao and _token_pagina[1]:
+        return _token_pagina[1]
+    cab = {"User-Agent": cliente._USER_AGENT, "Accept": "text/html",
+           "Accept-Language": "pt-BR,pt;q=0.9", "Cookie": credencial.cookie}
+    try:
+        status, texto = await _enviar(sessao, "GET", _PAGINA_CONTA, cab, None)
+    except Exception as exc:                            # noqa: BLE001
+        log_nrm.warning(f"🛒 ML listas: página da conta falhou ({type(exc).__name__})")
+        return ""
+    achado = _RE_META.search(texto or "") if status == 200 else None
+    token = achado.group(1).strip() if achado else ""
+    _token_pagina = (geracao, token)
+    return token
+
+
+async def _chamar(metodo: str, caminho: str, credencial: Credencial, geracao: int,
+                  corpo: Optional[dict] = None, sessao_http=None) -> dict:
+    """Uma chamada à API de listas. Devolve o JSON (dict) da resposta 2xx.
+
+    401 / redirecionamento → ListasRecusadas, sem nova tentativa.
+    403 → uma nova tentativa com o token da página da conta; se ainda
+    403 → ListasRecusadas. Outro status → ErroListas. Nunca deixa
+    cookie ou token na mensagem."""
+    if time.monotonic() < _disjuntor_ate:
+        raise DisjuntorListas(f"suspenso por mais {int(_disjuntor_ate - time.monotonic())}s")
+    sessao = sessao_http or await cliente._obter_sessao(credencial, geracao)
+    url = f"{_API}/{caminho}"
+    tokens = [credencial.csrf]
+    tentou_pagina = False
+    while tokens:
+        token = tokens.pop(0)
+        try:
+            status, texto = await _enviar(sessao, metodo, url,
+                                          _cabecalhos(credencial, token, corpo is not None), corpo)
+        except (aiohttp.ClientError, OSError, asyncio.TimeoutError) as exc:
+            _falhou(f"rede: {type(exc).__name__}")
+            raise ErroListas(f"rede: {type(exc).__name__}") from None
+        if status in (301, 302, 303, 307, 308, 401):
+            _falhou(f"credencial recusada (HTTP {status})")
+            raise ListasRecusadas(f"HTTP {status}")
+        if status == 403:
+            if not tentou_pagina:
+                tentou_pagina = True
+                outro = await _token_da_conta(sessao, credencial, geracao)
+                if outro and outro != token:
+                    log_nrm.info("🛒 ML listas: 403 — tentando o token da página da conta")
+                    tokens.append(outro)
+                    continue
+            _falhou("credencial recusada (HTTP 403)")
+            raise ListasRecusadas("HTTP 403")
+        if 400 <= status < 500:
+            # Recusa DESTE pedido (item indisponível, nome repetido…):
+            # a conta e a credencial estão bem — não conta para o
+            # disjuntor, como a URL recusada no createLink.
+            raise ErroListas(f"HTTP {status}", status)
+        if not 200 <= status < 300:
+            _falhou(f"HTTP {status}")
+            raise ErroListas(f"HTTP {status}", status)
+        try:
+            dados = json.loads(texto) if (texto or "").strip() else {}
+        except Exception:
+            dados = {}
+        _acertou()
+        return dados if isinstance(dados, dict) else {}
+    raise ErroListas("sem token")                       # inalcançável
+
+
+def _elemento(item_id: str) -> dict:
+    return {"entity_id": item_id, "entity_type": "item",
+            "platform": "marketplace", "platform_id": 1}
+
+
+async def criar(nome: str, primeiro_item: str, credencial: Credencial, geracao: int,
+                sessao_http=None) -> str:
+    """Cria a lista JÁ com o primeiro item (a forma capturada e provada).
+    Devolve o id (uuid) da lista nova."""
+    corpo = {"name": nome, "description": "", "type": "affiliate", "icon": "",
+             "element": _elemento(primeiro_item)}
+    dados = await _chamar("POST", "wishlist/list/create", credencial, geracao,
+                          corpo, sessao_http)
+    lista_id = str(((dados.get("list") or {}).get("id")) or "").lower()
+    if not _RE_UUID.match(lista_id):
+        raise ErroListas("criar: resposta sem id de lista")
+    return lista_id
+
+
+async def incluir(lista_id: str, item_id: str, credencial: Credencial, geracao: int,
+                  sessao_http=None) -> None:
+    """Inclui UM item na lista (só acrescenta; nada é tirado de lugar
+    nenhum)."""
+    corpo = dict(_elemento(item_id), list_ids=[lista_id])
+    await _chamar("POST", "wishlist/elements/add", credencial, geracao, corpo, sessao_http)
+
+
+async def link(lista_id: str, credencial: Credencial, geracao: int,
+               sessao_http=None) -> str:
+    """O link curto (meli.la) da lista, como o botão Compartilhar."""
+    dados = await _chamar("GET", f"wishlist/affiliate/share/{lista_id}", credencial,
+                          geracao, None, sessao_http)
+    bruto = (((dados.get("metadata") or {}).get("affiliate") or {})
+             .get("url_attribution_list_detail"))
+    valor = str(bruto or "").strip()
+    if not _RE_LINK.match(valor):
+        raise ErroListas("link: resposta sem meli.la")
+    return valor

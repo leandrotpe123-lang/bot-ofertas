@@ -63,7 +63,7 @@ from utils.cache_links import consultar_link, registrar_link
 from utils.url_resolver import desencurtar
 from utils.urls import _sanitizar_url
 
-from . import afiliado, cliente, descoberta, links, sessao
+from . import afiliado, cliente, descoberta, links, lista_propria, sessao
 
 
 # Uma tentativa extra apenas para falha transitória de rede ou
@@ -360,12 +360,17 @@ async def identifica(url: str, sessao_http: aiohttp.ClientSession) -> Identidade
         return IdentidadeProduto(tipo_link=TipoLink.INVALIDO, id_produto=AUSENTE)
 
 
-async def afilia(url: str, sessao_http: aiohttp.ClientSession) -> object:
+async def afilia(url: str, sessao_http: aiohttp.ClientSession,
+                 texto: str = "") -> object:
     """
     Converte uma URL do Mercado Livre em afiliação própria.
 
     Devolve Afiliacao quando gera link validado, ou AUSENTE em
     qualquer outro caso. Nunca levanta exceção.
+
+    `texto` (capacidade `afilia_com_texto`) só é lido no ramo da lista
+    de afiliado: diz QUAL produto da lista a mensagem anuncia, e com
+    isso a identidade do post. Todo o resto ignora o texto.
     """
     url = _sanitizar_url(url)
     if not url or not links.reconhece(url):
@@ -395,6 +400,16 @@ async def afilia(url: str, sessao_http: aiohttp.ClientSession) -> object:
     alvo = await _resolver_alvo(url, sessao_http)
     if alvo is None:
         return AUSENTE
+
+    # ── Lista de afiliado de terceiro: lista PRÓPRIA ──────────────
+    # O createLink a recusa (error_code 111). Com a chave ligada, a
+    # lista vira uma lista NOSSA com os mesmos itens (lista_propria).
+    # Desligada, segue para a elegibilidade e termina em AUSENTE, como
+    # sempre. Não passa pelo cache de links: a lista de origem cresce
+    # e cada passagem acrescenta os itens novos à nossa.
+    if (links.cenario_de(alvo) == links.CENARIO_LISTA_AFILIADO
+            and lista_propria.ativo()):
+        return await lista_propria.converter(alvo, texto, sessao_http)
 
     # ── `/sec/` de terceiro: substituição pelo nosso ──────────────
     # O `/sec/` alheio não converte — medido contra o gerador

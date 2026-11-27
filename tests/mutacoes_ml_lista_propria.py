@@ -1,0 +1,219 @@
+"""
+Mutações da lista própria do Mercado Livre — relatório reproduzível.
+
+Cada mutação SABOTA uma garantia do código (lista_propria, lista_origem,
+cliente_listas, links, núcleo) e roda tests/test_ml_lista_propria.py.
+A mutação tem de MORRER (o teste falha). Uma mutação VIVA é uma garantia
+que nenhum teste protege.
+
+Roda numa CÓPIA temporária do repositório: a árvore de trabalho nunca é
+alterada, mesmo se o processo for interrompido. Sem cache de bytecode
+(uma mutação do mesmo tamanho, gravada no mesmo segundo, faria o Python
+reaproveitar o .pyc da versão errada).
+
+Não faz parte de scripts/testes.sh (leva minutos). Uso:
+
+    python tests/mutacoes_ml_lista_propria.py
+
+Saída 0 = base verde e todas mortas; 1 = alguma viva ou âncora que não
+existe mais; 2 = base vermelha (sem mutação os testes já falham — nada
+do relatório valeria).
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LP = "plataformas/mercadolivre/lista_propria.py"
+LO = "plataformas/mercadolivre/lista_origem.py"
+CL = "plataformas/mercadolivre/cliente_listas.py"
+AF = "plataformas/mercadolivre/afiliacao.py"
+LK = "plataformas/mercadolivre/links.py"
+NL = "pipeline/normalizacao_links.py"
+NZ = "pipeline/normalizacao.py"
+DB = "database_lista_ml.py"
+
+# (arquivo, trecho original, sabotagem, garantia que cai)
+MUTACOES = [
+    # identidade
+    (LP, "    if anunciado:\n        canonica, ident = links.sanitizar(anunciado.url)",
+         "    if False:\n        canonica, ident = links.sanitizar(anunciado.url)",
+     "identidade nunca é o produto"),
+    (LO, '        if f" {titulo} " in alvo:', "        if titulo.split()[0] in alvo:",
+     "casamento de título frouxo"),
+    (LP, '        marca = lista_origem.oferta_individual(texto) or ""', '        marca = ""',
+     "oferta não reconhecida vira a lista"),
+    (LO, "    base = \" \".join(p for p in base.split() if not p.isdigit() and not any(c.isdigit() for c in p))",
+         "    base = base", "marca da oferta muda com o preço"),
+    (LO, "    if len(precos(texto)) != 1:", "    if not precos(texto):",
+     "mensagem com vários preços vira oferta"),
+    (LK, '            chave += f":oferta:{oferta}"', "            pass",
+     "identidade ignora a marca da oferta"),
+    (NL, 'afiliada = await com_texto(url, sessao, texto or "")',
+         'afiliada = await com_texto(url, sessao, "")', "núcleo não repassa o texto"),
+    (NZ, "        converter, bruta.msg_id, texto_limpo)", "        converter, bruta.msg_id)",
+     "normalizar não passa o texto"),
+    # conta e segurança
+    (CL, '"wishlist/elements/add", credencial', '"wishlist/elements/override", credencial',
+     "usa override (tiraria o item de outras listas)"),
+    (LP, "    if par is None or not tag or par[0].lower() != tag or par[1] != lista_id:",
+         "    if par is None:", "prova aceita link de outro perfil"),
+    (LP, "    if not tag or perfil.lower() == tag.lower():", "    if not tag:",
+     "espelha a própria lista"),
+    (AF, "            and lista_propria.ativo()):", "            ):", "ignora a chave"),
+    (LP, '    if modo() == "validar":', "    if False:", "validar publica"),
+    (CL, "            if not tentou_pagina:", "            if False:", "sem token da página no 403"),
+    (CL, "            raise ErroListas(f\"HTTP {status}\", status)\n        if not 200",
+         "            _falhou('x'); raise ErroListas(f\"HTTP {status}\", status)\n        if not 200",
+     "4xx abre o disjuntor"),
+    # leitura
+    (LO, "            log_nrm.warning(f\"🛒 ML lista: página {pagina} falhou ({type(exc).__name__})\")\n            return None",
+         "            continue", "página seguinte que cai é ignorada"),
+    # reserva e persistência
+    (LP, "    async with _lock(origem):", "    if True:", "sem lock"),
+    (LP, "    if not banco.db_lista_reservar(origem):", "    if False:", "cria sem reserva"),
+    (LP, "        medicao_desempenho.motivo(\"lista_banco\")\n        log_nrm.error(\"🛒 ML lista própria: banco indisponível → não cria\")\n        return None",
+         "        reg = None", "cria sem saber do banco"),
+    (LP, '    if not await _gravar(origem, nossa, "", [primeiro.item_id]):', "    if False:",
+     "publica com o id não gravado"),
+    (LP, "        _PENDENTES[origem] = nossa\n", "", "esquece o id criado"),
+    (LP, "        if _definitiva(exc):", "        if True:", "criação ambígua libera a reserva"),
+    (LP, "    return 400 <= status < 500\n", "    return False\n", "recusa definitiva mantém a reserva"),
+    (LP, "            link = await cliente_listas.link(adotar, credencial, geracao)",
+         '            link = ""', "adota sem o servidor confirmar"),
+    (DB, "\"UPDATE ml_lista_propria SET lista=?, ts_sync=? WHERE origem=? AND lista=''\"",
+         "\"UPDATE ml_lista_propria SET lista=?, ts_sync=? WHERE origem=?\"",
+     "adoção sobrescreve lista existente"),
+    # cópia completa
+    (LP, "    primeiro = anunciado or lida.itens[0]", "    primeiro = lida.itens[0]",
+     "cria sem o item anunciado"),
+    (LP, "    for codigo in _liberar_pedido().get(origem, ()):", "    for codigo in ():",
+     "ML_LISTA_LIBERAR ignorado (o dono não destrava)"),
+    (LP, "        if desfecho == \"liberada\":", "        if desfecho in (\"liberada\", \"consumida\"):",
+     "autorização consumida libera de novo"),
+    (DB, "                except sqlite3.IntegrityError:\n                    db.execute(\"ROLLBACK\")\n                    return \"consumida\"",
+         "                except sqlite3.IntegrityError:\n                    pass",
+     "liberação não é de uso único no banco"),
+    (DB, "                if row is None:\n                    db.execute(\"ROLLBACK\")\n                    return \"sem_reserva\"",
+         "                if False:\n                    pass",
+     "autorização gasta sem reserva pendente"),
+    (LP, "                faltam = [i for i in lida.itens if i.item_id not in vistos]",
+         "                faltam = list(lida.itens)", "inclui de novo o que já está"),
+    (LP, "                    vistos = await _ler_vistos(tag, lista, sessao_http, esperar=inc.aceitos)",
+         "                    vistos = (vistos or set()) | set(inc.aceitos)",
+     "aceito pela API conta como confirmado"),
+    (LP, "        if vistos is None:\n            log_nrm.warning(\"🛒 ML lista própria: lista pública ilegível → não publica\")\n            medicao_desempenho.motivo(\"lista_ilegivel\")\n            return AUSENTE",
+         "        if vistos is None:\n            vistos = set(reg[\"itens\"])",
+     "lista ilegível publica pelo banco"),
+    (LP, "        if nao_confirmados:", "        if False:", "publica cópia não confirmada"),
+    (LP, "        if anunciado and anunciado.item_id not in vistos:", "        if False:",
+     "publica sem o item anunciado visto"),
+    (LP, "_CONFIRMA_TENTATIVAS = 3", "_CONFIRMA_TENTATIVAS = 1", "não relê com o atraso do ML"),
+    # teto de leitura (origem inteira ou nada)
+    (LP, "        if not lida.integral:", "        if False:", "copia origem lida pela metade"),
+    (LO, "        alem_do_teto=max(0, total - teto) if total is not None else 0,",
+         "        alem_do_teto=0,", "páginas além do teto não marcam truncada"),
+    # SEM mutação de `cortados`: é EQUIVALENTE para a integridade — com o
+    # total conhecido, ou ele cabe no teto (nada a cortar) ou passa dele
+    # (alem_do_teto já marca); sem total, a lista já não é integral.
+    (LO, "        faltaram=(max(0, min(total, teto) - (len(itens) + ilegiveis))\n                  if total is not None else 0),",
+         "        faltaram=0,", "declarado e não exibido passa"),
+    (LO, "        if not _RE_ITEM.match(item_id) or links.cenario_de(url) != links.CENARIO_PRODUTO:\n            ilegiveis += 1",
+         "        if not _RE_ITEM.match(item_id) or links.cenario_de(url) != links.CENARIO_PRODUTO:\n            pass",
+     "item ilegível some calado"),
+    (LP, "        elif not nossa.integral:",
+         "        elif not nossa.contagem_confiavel:", "nossa lista lida pela metade prova"),
+    (LP, "        elif not nossa.integral:",
+         "        elif nossa.truncada or not nossa.contagem_confiavel:",
+     "nossa lista prova sem ser integral (brecha do 13ce5f4)"),
+    (LP, "        elif not nossa.integral:", "        elif False:", "nossa lista nunca é conferida"),
+    (LP, "        elif not nossa.integral:",
+         "        elif nossa.truncada or nossa.faltaram > 0 or nossa.ilegiveis > 0:",
+     "nossa lista sem contagem confiável prova (total ausente, repetido, excedente)"),
+    (LP, "        if nossa is None:\n            vistos, motivo = None, \"não abriu\"",
+         "        if nossa is None:\n            motivo = \"não abriu\"",
+     "leitura que falha mantém a anterior"),
+    # contagem da origem (revisão do 2db329d)
+    (LO, '    total = total_declarado(props.get("totalItems"))\n',
+         '    total = total_declarado(props.get("totalItems")) or 0\n', "total ausente vira zero"),
+    (LO, "        return valor if valor >= 0 else None", "        return valor", "total negativo aceito"),
+    (LO, "    if total is None:\n        total = await _total_pelo_json(lista_id, perfil_real, dono, sessao_http)\n",
+         "", "sem a 2ª fonte do total"),
+    # SEM mutação de `paginas` para total desconhecido: 1 ou 0 dão o mesmo
+    # range(2, …) vazio — só a 1ª página é lida, e a lista não é integral.
+    (LO, "        return self.total is not None and self.repetidos == 0 and self.excedentes == 0",
+         "        return self.repetidos == 0 and self.excedentes == 0", "total desconhecido conta como confiável"),
+    (LO, "        return self.total is not None and self.repetidos == 0 and self.excedentes == 0",
+         "        return self.total is not None and self.excedentes == 0", "repetido não bloqueia"),
+    (LO, "        return self.total is not None and self.repetidos == 0 and self.excedentes == 0",
+         "        return self.total is not None and self.repetidos == 0", "produto a mais não bloqueia"),
+    (LO, "            repetidos += 1\n            continue", "            continue", "repetido some calado"),
+    (LO, "        faltaram=(max(0, min(total, teto) - (len(itens) + ilegiveis))",
+         "        faltaram=(max(0, min(total, teto) - (len(itens) + ilegiveis + repetidos))",
+     "repetido conta como produto lido"),
+    (LP, "        elif not nossa.integral:\n            vistos, motivo = None, nossa.motivo()",
+         "        elif not nossa.integral:\n            motivo = nossa.motivo()",
+     "leitura não integral mantém a anterior"),
+    (LP, '        efeito = "não se publica" if esperar else "nada incluído nem publicado"',
+         '        efeito = "nada incluído nem publicado"',
+     "releitura diz \"nada incluído\" com itens já aceitos"),
+    (LP, '                log_nrm.info("🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | origem vazia "',
+         '                log_nrm.info("🛒 ML lista própria vazia "', "validar sem diagnóstico de origem vazia"),
+    (LP, '                log_nrm.info("🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | origem ilegível "',
+         '                log_nrm.info("🛒 ML lista própria ilegível "', "validar sem diagnóstico de origem ilegível"),
+    (LP, '    estado = "COMPLETA" if (not faltam_ver and lida.integral) else "INCOMPLETA"',
+         '    estado = "COMPLETA" if not faltam_ver else "INCOMPLETA"',
+     "relatório diz COMPLETA de origem cortada"),
+    (LP, "            if 400 <= exc.status < 500:\n                recusados.add(item.item_id)",
+         "            if False:\n                recusados.add(item.item_id)",
+     "item recusado pelo ML trava a lista"),
+    (LP, "    confirmados = [i for i in esperados if vistos is not None and i in vistos]",
+         "    confirmados = list(esperados)", "validação completa sem ver os itens"),
+    (LP, "_PROVA_TENTATIVAS = 2", "_PROVA_TENTATIVAS = 1", "prova sem segunda leitura"),
+]
+
+
+def _copiar(destino: str) -> None:
+    shutil.copytree(RAIZ, destino, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
+
+
+def main() -> int:
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    vivas = 0
+    with tempfile.TemporaryDirectory(prefix="mutacoes_lista_") as tmp:
+        _copiar(tmp)
+        # BASE: sem mutação, os testes têm de passar. Base vermelha faria
+        # TODA mutação "morrer" — e o relatório mentiria.
+        base = subprocess.run([sys.executable, "tests/test_ml_lista_propria.py"],
+                              cwd=tmp, capture_output=True, text=True, timeout=600, env=env)
+        linha = next((l.strip() for l in base.stdout.splitlines() if "TESTES:" in l), "")
+        if base.returncode != 0:
+            print(f"BASE VERMELHA — mutações não rodam: {linha or base.stderr[-300:]}")
+            return 2
+        print(f"BASE VERDE  {linha}\n")
+        for arquivo, original, sabotagem, garantia in MUTACOES:
+            caminho = os.path.join(tmp, arquivo)
+            fonte = open(caminho, encoding="utf-8").read()
+            if fonte.count(original) != 1:
+                print(f"ÂNCORA?  {garantia} — o trecho não existe (ou repete) em {arquivo}")
+                vivas += 1
+                continue
+            open(caminho, "w", encoding="utf-8").write(fonte.replace(original, sabotagem))
+            try:
+                p = subprocess.run([sys.executable, "tests/test_ml_lista_propria.py"],
+                                   cwd=tmp, capture_output=True, text=True, timeout=600, env=env)
+                linha = next((l.strip() for l in p.stdout.splitlines() if "TESTES:" in l), "")
+                morta = p.returncode != 0
+                vivas += 0 if morta else 1
+                print(f"{'MORTA' if morta else 'VIVA!'}  {garantia:45s} {linha}")
+            finally:
+                open(caminho, "w", encoding="utf-8").write(fonte)
+    print(f"\nMUTAÇÕES: {len(MUTACOES) - vivas}/{len(MUTACOES)} mortas")
+    return 0 if vivas == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
