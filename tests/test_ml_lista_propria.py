@@ -106,6 +106,16 @@ respostas falsas abaixo têm a FORMA das capturadas.
   54  H: só cartões ilegíveis, origem que não abre e origem vazia →
       validar diz por quê
   55  a NOSSA lista sem total (página e JSON) → ilegível, não publica
+  --- a NOSSA lista só prova se for lida INTEIRA (revisão do 13ce5f4)
+  56  A: declara 3, mostra 2 produtos + 1 cartão ilegível → nada incluído,
+      não publica; validar INCOMPLETA, nunca COMPLETA
+  57  B: declara 3, mostra 2 → nada incluído, não publica; validar idem
+  58  C: cartão repetido, e produto a mais do que o declarado → idem
+  59  o caminho que a brecha abria: produto ilegível na nossa lista + o ML
+      recusa a reinclusão (4xx) → antes publicava; agora não
+  60  vale a ÚLTIMA leitura: na releitura, uma leitura inteira (sem o
+      recém-aceito) seguida de leituras não inteiras — ou que não abrem —
+      é lista ilegível, não "não visto"
 
     python tests/test_ml_lista_propria.py
 """
@@ -193,7 +203,11 @@ class _Mundo:
         self.pagina_quebra = None
         self.criadas = 0
         self.nossa_privada = False
-        self.ocultos = set()             # aceitos pelo servidor mas fora da lista pública
+        self.ocultos = set()             # aceitos pela API mas fora da nossa lista (nem contados)
+        self.nossa_extras = []           # cartões a mais na nossa lista pública (ilegível, repetido)
+        self.nossa_declara_a_mais = 0    # a nossa lista declara N a mais (ou a menos) do que mostra
+        self.leituras_nossa = 0          # quantas vezes a página da nossa lista foi lida
+        self.ao_ler_nossa = None         # (mundo, n) → muda o mundo antes da n-ésima leitura
 
     def _cards_nossos(self):
         por_id = {c["metadata"]["id"]: c for c in self.cards}
@@ -211,11 +225,16 @@ class _Mundo:
                      "polycards": []}
             return 200, final, _html(props)
         if url.startswith(f"https://www.mercadolivre.com.br/social/{TAG}/lists/{NOSSA}"):
+            self.leituras_nossa += 1
+            if self.ao_ler_nossa is not None:
+                self.ao_ler_nossa(self, self.leituras_nossa)
             if self.nossa_privada:
                 return 404, url, ""
-            props = {"listId": NOSSA, "listName": "23112026", "totalItems": len(self.nossos),
+            cartoes = self._cards_nossos() + list(self.nossa_extras)
+            props = {"listId": NOSSA, "listName": "23112026",
+                     "totalItems": len(cartoes) + self.nossa_declara_a_mais,
                      "profilePath": TAG, "userId": "1", "listOwnerId": "1",
-                     "shareLink": NOSSO_LINK, "polycards": self._cards_nossos()[:16]}
+                     "shareLink": NOSSO_LINK, "polycards": cartoes[:16]}
             return 200, url, _html(props)
         if (url.startswith("https://www.mercadolivre.com.br/social/api/lists/get-paginated-content")
                 and f"idList={NOSSA}" in url):
@@ -1485,6 +1504,112 @@ def test_55_nossa_lista_sem_total(r):
     r.check(isinstance(a, Afiliacao) and b is AUSENTE
             and amb.registro.tem("a NOSSA lista não foi lida inteira (total de itens não informado"),
             "55.nossa_sem_total_e_ilegivel", (a, b, amb.registro.linhas[-2:]))
+
+
+_ILEGIVEL = {"metadata": {"id": "X1", "url": "www.mercadolivre.com.br/x"}}
+
+
+def _nossa_nao_integral(estraga, modo="1"):
+    """1ª mensagem publica (S25 + forminha); depois a origem ganha um 3º
+    produto e `estraga(m)` deixa a NOSSA lista não integral. A 2ª mensagem
+    não pode incluir nada nem publicar."""
+    _limpar()
+    m = _Mundo(cards=[S25, PUDIM])
+    with _Ambiente(m) as amb:
+        a = _afilia(TEXTO_PUDIM)
+        m.cards.append(_card(1))
+        estraga(m)
+        os.environ["ML_LISTA_PROPRIA"] = modo
+        antes = len([c for c in m.conta if c[1] == "wishlist/elements/add"])
+        b = _afilia(TEXTO_PUDIM)
+    depois = len([c for c in m.conta if c[1] == "wishlist/elements/add"])
+    return a, b, antes, depois, amb
+
+
+def _confere_nao_integral(r, nome, estraga):
+    for modo in ("1", "validar"):
+        a, b, antes, depois, amb = _nossa_nao_integral(estraga, modo)
+        aviso = amb.registro.tem("a NOSSA lista não foi lida inteira")
+        ok = (isinstance(a, Afiliacao) and b is AUSENTE and antes == depois
+              and len(aviso) == 1 and aviso[0].endswith("nada incluído nem publicado"))
+        if modo == "validar":
+            ok = ok and bool(amb.registro.tem("[VALIDAÇÃO] INCOMPLETA")) \
+                and not amb.registro.tem("[VALIDAÇÃO] COMPLETA")
+        r.check(ok, f"{nome}_{modo}", (a, b, antes, depois, amb.registro.linhas[-3:]))
+
+
+def test_56_nossa_com_cartao_ilegivel(r):
+    _confere_nao_integral(r, "56.ilegivel_bloqueia",
+                          lambda m: m.nossa_extras.append(_ILEGIVEL))
+
+
+def test_57_nossa_declara_mais_do_que_mostra(r):
+    _confere_nao_integral(r, "57.declara_e_nao_mostra_bloqueia",
+                          lambda m: setattr(m, "nossa_declara_a_mais", 1))
+
+
+def test_58_nossa_repetido_e_excedente(r):
+    _confere_nao_integral(r, "58.repetido_bloqueia", lambda m: m.nossa_extras.append(S25))
+    _confere_nao_integral(r, "58.excedente_bloqueia",
+                          lambda m: setattr(m, "nossa_declara_a_mais", -1))
+
+
+def test_59_brecha_ilegivel_mais_recusa(r):
+    """O caminho concreto que a brecha abria: o produto está na nossa lista
+    mas aparece ILEGÍVEL; o bot tentaria incluí-lo de novo, o ML recusaria
+    (4xx, "já está"), a recusa o deixaria fora com aviso — e publicaria."""
+    _limpar()
+    m = _Mundo(cards=[S25, PUDIM, _card(1)])
+    with _Ambiente(m):
+        a = _afilia(TEXTO_PUDIM)               # publica com os 3
+        # o card1 continua na lista, mas passa a aparecer ilegível
+        m.ocultos = {"MLB9000000001"}
+        m.nossa_extras.append(_ILEGIVEL)
+        m.recusa_item = {"MLB9000000001"}      # reincluir: o ML recusa
+        b = _afilia(TEXTO_PUDIM)
+    adds = [c[3]["entity_id"] for c in m.conta if c[1] == "wishlist/elements/add"]
+    r.check(isinstance(a, Afiliacao) and b is AUSENTE and adds.count("MLB9000000001") == 1,
+            "59.nao_reinclui_nem_publica", (a, b, adds))
+
+
+
+def _ultima_leitura(estraga_depois):
+    """2ª mensagem: a 1ª leitura da nossa lista é inteira; o card1 é
+    aceito; na releitura, a 1ª tentativa é inteira mas ainda sem o card1 e
+    as seguintes ficam `estraga_depois`."""
+    _limpar()
+    m = _Mundo(cards=[S25, PUDIM])
+    with _Ambiente(m) as amb:
+        a = _afilia(TEXTO_PUDIM)
+        m.cards.append(_card(1))
+        base = m.leituras_nossa
+
+        def ao_ler(mundo, n):
+            if n == base + 2:                  # 1ª releitura: inteira, sem o card1
+                mundo.ocultos = {"MLB9000000001"}
+            elif n > base + 2:                 # releituras seguintes
+                estraga_depois(mundo)
+
+        m.ao_ler_nossa = ao_ler
+        os.environ["ML_LISTA_PROPRIA"] = "validar"
+        b = _afilia(TEXTO_PUDIM)
+    return a, b, m, amb
+
+
+def test_60_vale_a_ultima_leitura(r):
+    for nome, estraga, motivo in (
+            ("nao_integral", lambda m: setattr(m, "nossa_declara_a_mais", 1),
+             "declarado(s) e não exibido(s)"),
+            ("nao_abre", lambda m: setattr(m, "nossa_privada", True), "(não abriu)")):
+        a, b, m, amb = _ultima_leitura(estraga)
+        aviso = amb.registro.tem("a NOSSA lista não foi lida inteira")
+        rel = amb.registro.tem("[VALIDAÇÃO] INCOMPLETA")
+        # sem a regra, valeria a 1ª releitura: "2/3 | não vistos=[card1]"
+        ok = (isinstance(a, Afiliacao) and b is AUSENTE and len(aviso) == 1
+              and motivo in aviso[0] and aviso[0].endswith("ilegível: não se publica")
+              and len(rel) == 1 and "0/3" in rel[0] and "lista pública ilegível" in rel[0]
+              and not amb.registro.tem("[VALIDAÇÃO] COMPLETA"))
+        r.check(ok, f"60.ultima_leitura_{nome}", (a, b, aviso, rel, m.leituras_nossa))
 
 
 if __name__ == "__main__":

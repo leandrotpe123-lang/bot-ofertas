@@ -422,25 +422,42 @@ _CONFIRMA_ESPERA_S = ajustes.numero("ML_LISTA_CONFIRMA_ESPERA_S", 2)
 
 
 async def _ler_vistos(tag: str, lista: str, sessao_http, esperar=frozenset()) -> Optional[set]:
-    """Itens que a NOSSA lista pública mostra, ou None (ilegível).
-    `esperar`: itens recém-aceitos pela API — relê (até
-    _CONFIRMA_TENTATIVAS) enquanto algum ainda não aparece."""
-    vistos = None
+    """Itens da NOSSA lista pública LIDA INTEIRA, ou None (ilegível).
+
+    Só vale como prova a leitura INTEGRAL (`ListaLida.integral`): total
+    conhecido, todo produto declarado exibido, distinto e entendido, sem
+    repetido, sem excedente, dentro do limite de leitura. Qualquer outra
+    leitura — inclusive "declara 3, mostra 2" ou um cartão ilegível — não
+    prova nada: não se inclui (o "faltante" pode estar lá, só ilegível) e
+    não se publica. Não se confunde com produto recusado pelo ML: antes de
+    falar em recusa, a lista tem de ter sido lida inteira.
+
+    Relê até _CONFIRMA_TENTATIVAS vezes (atraso do ML): enquanto a leitura
+    não for integral, ou enquanto algum item de `esperar` (recém-aceito
+    pela API) não aparecer. Vale a ÚLTIMA leitura: se ela não é integral, a
+    lista é ilegível — mesmo que uma anterior tenha sido."""
+    vistos, motivo = None, "não abriu"
     for tentativa in range(1, _CONFIRMA_TENTATIVAS + 1):
         # A nossa lista só cresce (nunca se tira item): o teto de leitura
-        # dela é maior. Lida pela metade, ela não prova nada → ilegível.
+        # dela é maior que o da origem.
         nossa = await lista_origem.ler(tag, lista, sessao_http,
                                        teto=_FATOR_TETO_NOSSA * lista_origem._TETO_ITENS)
-        if nossa is not None and (nossa.truncada or not nossa.contagem_confiavel):
-            log_nrm.warning(f"🛒 ML lista própria: a NOSSA lista não foi lida inteira "
-                            f"({nossa.motivo()}) → tratada como ilegível")
-            return None
-        if nossa is not None:
+        if nossa is None:
+            vistos, motivo = None, "não abriu"
+        elif not nossa.integral:
+            vistos, motivo = None, nossa.motivo()
+        else:
             vistos = {i.item_id for i in nossa.itens}
             if set(esperar) <= vistos:
                 return vistos
         if tentativa < _CONFIRMA_TENTATIVAS:
             await asyncio.sleep(_CONFIRMA_ESPERA_S)
+    if vistos is None:
+        # Na releitura (`esperar`), os itens já foram aceitos: não se diz
+        # "nada incluído" — só que não se publica.
+        efeito = "não se publica" if esperar else "nada incluído nem publicado"
+        log_nrm.warning(f"🛒 ML lista própria: a NOSSA lista não foi lida inteira "
+                        f"({motivo}) → tratada como ilegível: {efeito}")
     return vistos
 
 
