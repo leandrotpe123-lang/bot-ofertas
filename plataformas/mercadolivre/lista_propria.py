@@ -281,9 +281,27 @@ async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
                           validar: bool) -> bool:
     """Torna a NOSSA lista pública e registra o fato. False = não ficou
     pública (já registrado no log); disjuntor e credencial recusada sobem
-    para o tratamento comum."""
+    para o tratamento comum.
+
+    Como o menu do site: lê os detalhes da lista (o servidor declara as
+    opções de privacidade), registra tudo no log ([SONDA]) e manda o
+    valor da opção "pública" que o servidor declarou. Opção desabilitada
+    → nem tenta: registra o motivo dado pelo servidor."""
+    det = None
     try:
-        await cliente_listas.tornar_publica(lista, credencial, geracao)
+        det = await cliente_listas.detalhes(lista, credencial, geracao)
+        log_nrm.info(f"🛒 ML lista própria [SONDA] privacidade da nossa lista: "
+                     f"{cliente_listas.resumo_privacidade(det)}")
+    except (cliente_listas.DisjuntorListas, cliente_listas.ListasRecusadas):
+        raise
+    except cliente_listas.ErroListas as exc:
+        log_nrm.warning(f"🛒 ML lista própria [SONDA] detalhes da nossa lista falharam ({exc})")
+    valor, desabilitada, motivo = cliente_listas.opcao_publica(det or {})
+    try:
+        if desabilitada:
+            raise cliente_listas.ListaNaoPublica(
+                f"o Mercado Livre não oferece 'pública' para esta lista — {motivo or 'sem motivo'}")
+        await cliente_listas.tornar_publica(lista, credencial, geracao, valor=valor or "public")
     except (cliente_listas.DisjuntorListas, cliente_listas.ListasRecusadas):
         raise
     except cliente_listas.ErroListas as exc:

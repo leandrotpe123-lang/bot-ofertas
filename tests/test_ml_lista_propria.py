@@ -134,6 +134,14 @@ respostas falsas abaixo têm a FORMA das capturadas.
   66  banco: gravar preserva o fato (mesma lista); marcar exige a mesma
       lista; adoção entra sem o fato; a coluna existe; o cliente recusa
       id que não é de lista sem chamar nada
+  --- por que o ML não a torna pública (sonda, produção 27/11 04:37)
+  67  PUT com error: a mensagem do servidor e as opções de privacidade
+      (detalhes) vão para o log e para o validar; sem cookie nem token
+  68  o servidor declara "pública" DESABILITADA: nem tenta o PUT, registra
+      o motivo dele; validar INCOMPLETA com o motivo
+  69  o servidor declara o value "PUBLIC": o PUT manda exatamente esse
+  70  detalhes que falham: avisa e segue com "public", como o botão; o
+      cliente nunca manda privacidade que não seja a pública
 
     python tests/test_ml_lista_propria.py
 """
@@ -235,6 +243,10 @@ class _Mundo:
         self.instantaneo = None          # itens congelados pelo Compartilhar da lista privada
         self.privacidade = []            # (lista, corpo) de cada PUT change-privacy
         self.privacidade_erro = False    # 200 com {"error": true}: o ML não a tornou pública
+        # Detalhes da lista (list.actions[id=PRIVACY].options), como o menu do site.
+        self.valor_publico = "public"    # o value que o servidor declara para "pública"
+        self.publica_desabilitada = False
+        self.motivo_publica = "Qualquer pessoa com o link pode ver"
         self.ao_ler_nossa = None         # (mundo, n) → muda o mundo antes da n-ésima leitura
 
     def _cards_nossos(self):
@@ -334,12 +346,28 @@ class _Mundo:
         if metodo == "PUT" and caminho.startswith("wishlist/affiliate/change-privacy/"):
             self.privacidade.append((caminho.rsplit("/", 1)[-1], corpo))
             if (caminho != f"wishlist/affiliate/change-privacy/{NOSSA}"
-                    or corpo != {"type": "affiliate", "site_id": "MLB", "privacy": "public"}):
+                    or corpo != {"type": "affiliate", "site_id": "MLB",
+                                 "privacy": self.valor_publico}):
                 return 400, '{"message":"bad request"}'
             if self.privacidade_erro:
-                return 200, json.dumps({"error": True, "component": {"id": "error_snackbar"}})
+                return 200, json.dumps({"error": True, "component": {
+                    "id": "error_snackbar", "message_type": "error",
+                    "message": "Não foi possível alterar a privacidade da lista.",
+                    "action": {"label": {"text": "Entendi"}, "target": ""}}})
             self.nossa_publica = True
             return 200, json.dumps({"component": {"id": "bookmark_snackbar"}})
+        if metodo == "GET" and caminho == f"wishlist/list/details/{NOSSA}?offset=0&limit=32":
+            estado = "PUBLIC" if self.nossa_publica else "PRIVATE"
+            return 200, json.dumps({"list": {
+                "id": NOSSA, "type": "AFFILIATE", "privacy": estado,
+                "actions": [
+                    {"id": "PRIVACY", "value": estado, "action_tooltip": {"text": "Lista privada"},
+                     "options": [{"value": "PRIVATE", "text": "Privada",
+                                  "description": "Só você pode ver", "disabled": False},
+                                 {"value": self.valor_publico, "text": "Pública",
+                                  "description": self.motivo_publica,
+                                  "disabled": self.publica_desabilitada}]},
+                    {"id": "SHARE_LIST", "label": "Compartilhar lista", "enabled": True}]}})
         if metodo == "GET" and caminho == f"wishlist/affiliate/share/{NOSSA}":
             if not self.nossa_publica:
                 self.instantaneo = list(self.nossos)
@@ -813,9 +841,10 @@ def test_19_nunca_override_favoritar_apagar(r):
         _afilia(TEXTO_PUDIM)
         _afilia(TEXTO_S25)
     caminhos = " ".join(c[1] for c in m.conta)
-    # Lista FECHADA de chamadas à conta: criar, tornar a NOSSA lista
-    # pública, incluir, compartilhar. Nada mais.
+    # Lista FECHADA de chamadas à conta: criar, ler os detalhes da NOSSA
+    # lista, torná-la pública, incluir, compartilhar. Nada mais.
     permitidas = {("POST", "wishlist/list/create"),
+                  ("GET", f"wishlist/list/details/{NOSSA}?offset=0&limit=32"),
                   ("PUT", f"wishlist/affiliate/change-privacy/{NOSSA}"),
                   ("POST", "wishlist/elements/add"),
                   ("GET", f"wishlist/affiliate/share/{NOSSA}")}
@@ -1838,6 +1867,84 @@ def test_66_banco_publica(r):
                 deu = str(exc)
             r.check(deu == "tornar pública: id de lista inválido", f"66.id_invalido_{ruim!r}", deu)
     r.check(m.conta == [], "66.nenhum_put_com_id_invalido", m.conta)
+
+
+
+def test_67_mensagem_do_servidor(r):
+    for modo in ("1", "validar"):
+        _limpar()
+        m = _Mundo()
+        m.privacidade_erro = True
+        with _Ambiente(m) as amb:
+            os.environ["ML_LISTA_PROPRIA"] = modo
+            res = _afilia(TEXTO_PUDIM)
+        aviso = amb.registro.tem("a nossa lista NÃO ficou pública")
+        sonda = amb.registro.tem("[SONDA] privacidade da nossa lista")
+        tudo = " ".join(l for _, l in amb.registro.linhas)
+        ok = (res is AUSENTE and len(aviso) == 1
+              and "Não foi possível alterar a privacidade da lista." in aviso[0]
+              and "error:" in aviso[0] and "Entendi" in aviso[0]
+              and len(sonda) == 1 and "privacy=PRIVATE" in sonda[0] and '"PRIVACY"' in sonda[0]
+              and "Pública" in sonda[0] and "SHARE_LIST" in sonda[0]
+              and "SEGREDO1" not in tudo and "tok-env" not in tudo)
+        if modo == "validar":
+            v = amb.registro.tem("[VALIDAÇÃO] INCOMPLETA | a nossa lista não ficou pública")
+            ok = ok and len(v) == 1 and "Não foi possível alterar" in v[0]
+        r.check(ok, f"67.mensagem_e_sonda_{modo}", (aviso, sonda))
+
+
+def test_68_publica_desabilitada(r):
+    for modo in ("1", "validar"):
+        _limpar()
+        m = _Mundo()
+        m.publica_desabilitada = True
+        m.motivo_publica = "Adicione pelo menos 4 produtos para deixar a lista pública"
+        with _Ambiente(m) as amb:
+            os.environ["ML_LISTA_PROPRIA"] = modo
+            res = _afilia(TEXTO_PUDIM)
+        caminhos = [c[1] for c in m.conta]
+        aviso = amb.registro.tem("a nossa lista NÃO ficou pública")
+        ok = (res is AUSENTE and _puts(m) == [] and len(aviso) == 1
+              and "não oferece 'pública'" in aviso[0] and "pelo menos 4 produtos" in aviso[0]
+              and not any(c.startswith("wishlist/affiliate/share") for c in caminhos))
+        if modo == "validar":
+            ok = ok and bool(amb.registro.tem("pelo menos 4 produtos")) \
+                and bool(amb.registro.tem("[VALIDAÇÃO] INCOMPLETA | a nossa lista não ficou pública"))
+        r.check(ok, f"68.nem_tenta_e_diz_o_motivo_{modo}", (res, caminhos, aviso))
+
+
+def test_69_valor_declarado_pelo_servidor(r):
+    _limpar()
+    m = _Mundo()
+    m.valor_publico = "PUBLIC"
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM)
+    r.check(isinstance(res, Afiliacao)
+            and [c[3]["privacy"] for c in _puts(m)] == ["PUBLIC"], "69.manda_o_value_do_servidor",
+            (res, [c[3] for c in _puts(m)]))
+
+
+def test_70_detalhes_falham(r):
+    _limpar()
+    m = _Mundo()
+    m.status[("GET", "wishlist/list/details")] = 500
+    with _Ambiente(m) as amb:
+        res = _afilia(TEXTO_PUDIM)
+    r.check(isinstance(res, Afiliacao) and [c[3]["privacy"] for c in _puts(m)] == ["public"]
+            and bool(amb.registro.tem("[SONDA] detalhes da nossa lista falharam")),
+            "70.segue_com_public", (res, [c[3] for c in _puts(m)]))
+    # o cliente nunca manda privacidade que não seja a pública
+    m = _Mundo()
+    with _Ambiente(m):
+        cred = ml_sessao.Credencial(cookie="ck=SEGREDO1", csrf="tok-env")
+        for ruim in ("PRIVATE", "private", "", None):
+            try:
+                asyncio.run(cl.tornar_publica(NOSSA, cred, 7, valor=ruim))
+                deu = "passou"
+            except cl.ErroListas as exc:
+                deu = str(exc)
+            r.check(deu == "tornar pública: valor de privacidade inválido", f"70.valor_{ruim!r}", deu)
+    r.check(m.conta == [], "70.nenhum_put_que_nao_seja_publico", m.conta)
 
 
 if __name__ == "__main__":
