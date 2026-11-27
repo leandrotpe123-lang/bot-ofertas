@@ -142,8 +142,12 @@ respostas falsas abaixo têm a FORMA das capturadas.
   69  o servidor declara o value "PUBLIC": o PUT manda exatamente esse
   70  detalhes que falham: avisa e segue com "public", como o botão; o
       cliente nunca manda privacidade que não seja a pública
-  71  o dono já a tornou pública no app (Compartilhar): os detalhes dizem
-      PUBLIC → nenhum PUT, o fato é registrado e publica
+  71  o dono já a tornou pública no app (Compartilhar): list.privacy diz
+      PUBLIC → nenhum PUT, nenhuma lista nova, fato registrado, publica e
+      validar COMPLETA 2/2 — também com a opção "pública" do menu
+      desabilitada; list.privacy é a autoridade (PRIVATE vence o menu)
+  72  privada com a opção habilitada: exatamente um PUT, com o value
+      declarado ("public" ou "PUBLIC"), e nenhum na passagem seguinte
 
     python tests/test_ml_lista_propria.py
 """
@@ -1950,28 +1954,72 @@ def test_70_detalhes_falham(r):
 
 
 
-def test_71_ja_publica_pelo_dono(r):
-    """27/11: o dono tocou em Compartilhar no app e a lista virou pública
-    sozinha. O registro do bot ainda diz publica=0."""
+def _ja_publica_pelo_dono(modo, desabilitada=False):
+    """27/11: o dono tocou em Compartilhar no app e a lista 23112026 virou
+    pública sozinha, com os 2 produtos. O registro do bot diz publica=0."""
     _limpar()
     m = _Mundo()
     m.nossos = ["MLB4394747756", "MLB5281521849"]
     m.nossa_publica = True
+    m.publica_desabilitada = desabilitada
+    m.motivo_publica = "indisponível"
     m.criadas = 1
     database_lista_ml.db_lista_reservar(ORIGEM)
     database_lista_ml.db_lista_gravar(ORIGEM, NOSSA, NOSSO_LINK, ["MLB4394747756"])
     with _Ambiente(m) as amb:
+        os.environ["ML_LISTA_PROPRIA"] = modo
         res = _afilia(TEXTO_PUDIM)
     ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
-    r.check(isinstance(res, Afiliacao) and _puts(m) == [] and reg["publica"] is True
-            and bool(amb.registro.tem("nossa lista JÁ é PÚBLICA")), "71.sem_put_registra_e_publica",
-            (res, _puts(m), reg))
+    caminhos = [c[1] for c in m.conta]
+    return res, reg, m, amb, caminhos
+
+
+def test_71_ja_publica_pelo_dono(r):
+    for desabilitada in (False, True):
+        sufixo = "_publica_desabilitada" if desabilitada else ""
+        res, reg, m, amb, caminhos = _ja_publica_pelo_dono("1", desabilitada)
+        r.check(isinstance(res, Afiliacao) and res.publicada == NOSSO_LINK and _puts(m) == []
+                and reg["publica"] is True and reg["lista"] == NOSSA and m.criadas == 1
+                and not any(c.startswith("wishlist/list/create") for c in caminhos)
+                and not any(c.startswith("wishlist/affiliate/share") for c in caminhos)
+                and bool(amb.registro.tem("nossa lista JÁ é PÚBLICA"))
+                and not amb.registro.tem("NÃO ficou pública"),
+                f"71.sem_put_registra_e_publica{sufixo}", (res, _puts(m), reg, caminhos))
+        res, reg, m, amb, caminhos = _ja_publica_pelo_dono("validar", desabilitada)
+        r.check(res is AUSENTE and _puts(m) == [] and reg["publica"] is True and m.criadas == 1
+                and bool(amb.registro.tem("[VALIDAÇÃO] COMPLETA 2/2"))
+                and not amb.registro.tem("INCOMPLETA"),
+                f"71.validar_completa_2_2{sufixo}", (amb.registro.linhas[-4:], _puts(m)))
+    # list.privacy é a autoridade, sem diferenciar maiúsculas; só sem ele
+    # vale o valor do componente do menu.
     casos = [({"list": {"privacy": "PUBLIC"}}, True),
-             ({"list": {"privacy": "PRIVATE", "actions": [{"id": "PRIVACY", "value": "public"}]}}, True),
-             ({"list": {"privacy": "PRIVATE", "actions": [{"id": "PRIVACY", "value": "PRIVATE"}]}}, False),
+             ({"list": {"privacy": " public "}}, True),
+             ({"list": {"privacy": "Public", "actions": [{"id": "PRIVACY", "value": "PRIVATE"}]}}, True),
+             ({"list": {"privacy": "PRIVATE", "actions": [{"id": "PRIVACY", "value": "public"}]}}, False),
+             ({"list": {"actions": [{"id": "PRIVACY", "value": "PUBLIC"}]}}, True),
+             ({"list": {"actions": [{"id": "PRIVACY", "value": "PRIVATE"}]}}, False),
              ({"list": {}}, False), ({}, False)]
-    for det, esperado in casos:
-        r.check(cl.ja_publica(det) is esperado, f"71.ja_publica_{esperado}_{sorted(det.get('list', {}))}", det)
+    for i, (det, esperado) in enumerate(casos):
+        r.check(cl.ja_publica(det) is esperado, f"71.ja_publica_caso{i}", det)
+
+
+def test_72_privada_um_put_com_o_valor_declarado(r):
+    """list.privacy=PRIVATE e opção pública habilitada: exatamente um PUT,
+    com o value declarado; nenhuma lista duplicada."""
+    for valor in ("public", "PUBLIC"):
+        _limpar()
+        m = _Mundo()
+        m.valor_publico = valor
+        with _Ambiente(m):
+            res = _afilia(TEXTO_PUDIM)
+            res2 = _afilia(TEXTO_PUDIM)
+        ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+        r.check(isinstance(res, Afiliacao) and isinstance(res2, Afiliacao)
+                and [(c[1], c[3]) for c in _puts(m)] == [
+                    (f"wishlist/affiliate/change-privacy/{NOSSA}",
+                     {"type": "affiliate", "site_id": "MLB", "privacy": valor})]
+                and reg["publica"] is True and m.criadas == 1,
+                f"72.um_put_{valor}", [(c[1], c[3]) for c in _puts(m)])
 
 
 if __name__ == "__main__":

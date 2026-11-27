@@ -321,12 +321,18 @@ def opcao_publica(detalhes: dict) -> Tuple[Optional[str], bool, str]:
 
 
 def ja_publica(detalhes: dict) -> bool:
-    """Os detalhes dizem que a lista JÁ é pública (list.privacy ou o valor
-    atual do componente PRIVACY)? Ex.: o dono a tornou pública no app."""
+    """Os detalhes dizem que a lista JÁ é pública? Ex.: o dono a tornou
+    pública no app.
+
+    `list.privacy`, quando presente, é a autoridade (sem diferenciar
+    maiúsculas): "PRIVATE" é privada mesmo que outro campo diga o
+    contrário — achar pública uma lista privada publicaria um link que
+    morre. Só sem `list.privacy` vale o valor atual do componente
+    PRIVACY do menu."""
     lista = detalhes.get("list") if isinstance(detalhes, dict) else None
-    if isinstance(lista, dict) and str(lista.get("privacy") or "").lower() == "public":
-        return True
-    return any(str(c.get("value") or "").lower() == "public"
+    if isinstance(lista, dict) and str(lista.get("privacy") or "").strip():
+        return str(lista.get("privacy")).strip().lower() == "public"
+    return any(str(c.get("value") or "").strip().lower() == "public"
                for c in _componentes(detalhes or {}, ("PRIVACY",)))
 
 
