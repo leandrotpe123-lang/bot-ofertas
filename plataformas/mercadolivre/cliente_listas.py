@@ -33,6 +33,17 @@ declara a classe de chamadas (baseURL "/gz/navigation" + "/api"):
             27/11/2026). Privada, quem clica no link cai no índice do
             perfil, e a página pública não mostra os itens incluídos
             depois do share.
+            O valor de `privacy` é o que o SERVIDOR declara: o menu
+            Privada/Pública do site é montado de list.actions[id=PRIVACY]
+            .options ({value, text, description, disabled}) e envia
+            `privacy: opção.value`. Opção "pública" com disabled = o
+            servidor não a oferece para esta lista; a description diz
+            por quê. Resposta com error traz component {message_type,
+            message, action} — o texto que o site mostraria.
+  detalhes  GET  wishlist/list/details/<id>?offset=0&limit=32
+            → {list:{…, actions:[{id:"PRIVACY", value, options, …},
+                                  {id:"SHARE_LIST", enabled, …}]}}
+                                                 [código do site]
   incluir   POST wishlist/elements/add
             {entity_id, entity_type:"item", platform:"marketplace",
              platform_id:1, list_ids:[id]}       [código do site]
@@ -265,18 +276,104 @@ async def incluir(lista_id: str, item_id: str, credencial: Credencial, geracao: 
     await _chamar("POST", "wishlist/elements/add", credencial, geracao, corpo, sessao_http)
 
 
+def _limpo(valor, limite: int = 300) -> str:
+    """Texto do servidor para log: uma linha, curto."""
+    return " ".join(str(valor or "").split())[:limite]
+
+
+def texto_do_componente(dados: dict) -> str:
+    """O que o site mostraria: message_type, message e a ação."""
+    comp = dados.get("component") if isinstance(dados, dict) else None
+    if not isinstance(comp, dict):
+        return "sem mensagem do servidor"
+    acao = comp.get("action") if isinstance(comp.get("action"), dict) else {}
+    rotulo = acao.get("label") if isinstance(acao.get("label"), dict) else {}
+    texto = f"{_limpo(comp.get('message_type'), 40)}: {_limpo(comp.get('message'))}"
+    if rotulo.get("text") or acao.get("target"):
+        texto += f" [{_limpo(rotulo.get('text'), 60)} → {_limpo(acao.get('target'), 120)}]"
+    return texto
+
+
+def _componentes(dados, ids: tuple) -> list:
+    """Dicts com `id` em `ids`, em qualquer profundidade."""
+    achados, pilha = [], [dados]
+    while pilha:
+        atual = pilha.pop()
+        if isinstance(atual, dict):
+            if atual.get("id") in ids:
+                achados.append(atual)
+            pilha.extend(atual.values())
+        elif isinstance(atual, list):
+            pilha.extend(atual)
+    return achados
+
+
+def opcao_publica(detalhes: dict) -> Tuple[Optional[str], bool, str]:
+    """(valor, desabilitada, motivo) da opção "pública" que o servidor
+    declara em list.actions[id=PRIVACY].options. (None, False, "") se
+    os detalhes não a trazem."""
+    for comp in _componentes(detalhes or {}, ("PRIVACY",)):
+        for op in comp.get("options") or []:
+            if isinstance(op, dict) and str(op.get("value") or "").lower() == "public":
+                return (str(op.get("value")), bool(op.get("disabled")),
+                        _limpo(op.get("description")))
+    return None, False, ""
+
+
+def ja_publica(detalhes: dict) -> bool:
+    """Os detalhes dizem que a lista JÁ é pública? Ex.: o dono a tornou
+    pública no app.
+
+    `list.privacy`, quando presente, é a autoridade (sem diferenciar
+    maiúsculas): "PRIVATE" é privada mesmo que outro campo diga o
+    contrário — achar pública uma lista privada publicaria um link que
+    morre. Só sem `list.privacy` vale o valor atual do componente
+    PRIVACY do menu."""
+    lista = detalhes.get("list") if isinstance(detalhes, dict) else None
+    if isinstance(lista, dict) and str(lista.get("privacy") or "").strip():
+        return str(lista.get("privacy")).strip().lower() == "public"
+    return any(str(c.get("value") or "").strip().lower() == "public"
+               for c in _componentes(detalhes or {}, ("PRIVACY",)))
+
+
+def resumo_privacidade(detalhes: dict) -> str:
+    """Tudo o que os detalhes dizem sobre privacidade e compartilhar —
+    para o log (sem cookie nem token: é a resposta do servidor)."""
+    lista = detalhes.get("list") if isinstance(detalhes.get("list"), dict) else {}
+    partes = [f"privacy={_limpo(lista.get('privacy'), 30)}",
+              f"type={_limpo(lista.get('type'), 30)}",
+              f"chaves={sorted(detalhes.keys())[:12]}"]
+    for comp in _componentes(detalhes, ("PRIVACY", "SHARE_LIST")):
+        resumo = {k: comp.get(k) for k in ("id", "value", "label", "enabled", "disabled",
+                                           "action_tooltip", "options") if k in comp}
+        partes.append(_limpo(json.dumps(resumo, ensure_ascii=False), 900))
+    return " | ".join(partes)
+
+
+async def detalhes(lista_id: str, credencial: Credencial, geracao: int,
+                   sessao_http=None) -> dict:
+    """Os detalhes da lista (só leitura), como a página da lista pede."""
+    if not _RE_UUID.match(str(lista_id or "")):
+        raise ErroListas("detalhes: id de lista inválido")
+    return await _chamar("GET", f"wishlist/list/details/{lista_id}?offset=0&limit=32",
+                         credencial, geracao, None, sessao_http)
+
+
 async def tornar_publica(lista_id: str, credencial: Credencial, geracao: int,
-                         sessao_http=None) -> None:
-    """Torna a lista PÚBLICA, com o pedido do botão Compartilhar do site.
-    Volta só se o servidor aceitou (2xx sem `error`); senão levanta
-    ListaNaoPublica (ou ErroListas e filhas)."""
+                         sessao_http=None, valor: str = "public") -> None:
+    """Torna a lista PÚBLICA (PUT change-privacy, como o site). `valor`:
+    o da opção "pública" declarada pelo servidor. Volta só se o servidor
+    aceitou (2xx sem `error`); senão levanta ListaNaoPublica com a
+    mensagem dele (ou ErroListas e filhas)."""
     if not _RE_UUID.match(str(lista_id or "")):
         raise ErroListas("tornar pública: id de lista inválido")
-    corpo = {"type": "affiliate", "site_id": _SITE, "privacy": "public"}
+    if str(valor or "").lower() != "public":
+        raise ErroListas("tornar pública: valor de privacidade inválido")
+    corpo = {"type": "affiliate", "site_id": _SITE, "privacy": valor}
     dados = await _chamar("PUT", f"wishlist/affiliate/change-privacy/{lista_id}",
                           credencial, geracao, corpo, sessao_http)
     if dados.get("error"):
-        raise ListaNaoPublica("o Mercado Livre respondeu com erro")
+        raise ListaNaoPublica(f"o Mercado Livre recusou — {texto_do_componente(dados)}")
 
 
 async def link(lista_id: str, credencial: Credencial, geracao: int,
