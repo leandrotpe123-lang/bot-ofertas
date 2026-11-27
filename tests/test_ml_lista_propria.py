@@ -142,6 +142,8 @@ respostas falsas abaixo têm a FORMA das capturadas.
   69  o servidor declara o value "PUBLIC": o PUT manda exatamente esse
   70  detalhes que falham: avisa e segue com "public", como o botão; o
       cliente nunca manda privacidade que não seja a pública
+  71  o dono já a tornou pública no app (Compartilhar): os detalhes dizem
+      PUBLIC → nenhum PUT, o fato é registrado e publica
 
     python tests/test_ml_lista_propria.py
 """
@@ -1945,6 +1947,31 @@ def test_70_detalhes_falham(r):
                 deu = str(exc)
             r.check(deu == "tornar pública: valor de privacidade inválido", f"70.valor_{ruim!r}", deu)
     r.check(m.conta == [], "70.nenhum_put_que_nao_seja_publico", m.conta)
+
+
+
+def test_71_ja_publica_pelo_dono(r):
+    """27/11: o dono tocou em Compartilhar no app e a lista virou pública
+    sozinha. O registro do bot ainda diz publica=0."""
+    _limpar()
+    m = _Mundo()
+    m.nossos = ["MLB4394747756", "MLB5281521849"]
+    m.nossa_publica = True
+    m.criadas = 1
+    database_lista_ml.db_lista_reservar(ORIGEM)
+    database_lista_ml.db_lista_gravar(ORIGEM, NOSSA, NOSSO_LINK, ["MLB4394747756"])
+    with _Ambiente(m) as amb:
+        res = _afilia(TEXTO_PUDIM)
+    ok, reg = database_lista_ml.db_lista_obter(ORIGEM)
+    r.check(isinstance(res, Afiliacao) and _puts(m) == [] and reg["publica"] is True
+            and bool(amb.registro.tem("nossa lista JÁ é PÚBLICA")), "71.sem_put_registra_e_publica",
+            (res, _puts(m), reg))
+    casos = [({"list": {"privacy": "PUBLIC"}}, True),
+             ({"list": {"privacy": "PRIVATE", "actions": [{"id": "PRIVACY", "value": "public"}]}}, True),
+             ({"list": {"privacy": "PRIVATE", "actions": [{"id": "PRIVACY", "value": "PRIVATE"}]}}, False),
+             ({"list": {}}, False), ({}, False)]
+    for det, esperado in casos:
+        r.check(cl.ja_publica(det) is esperado, f"71.ja_publica_{esperado}_{sorted(det.get('list', {}))}", det)
 
 
 if __name__ == "__main__":

@@ -285,8 +285,9 @@ async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
 
     Como o menu do site: lê os detalhes da lista (o servidor declara as
     opções de privacidade), registra tudo no log ([SONDA]) e manda o
-    valor da opção "pública" que o servidor declarou. Opção desabilitada
-    → nem tenta: registra o motivo dado pelo servidor."""
+    valor da opção "pública" que o servidor declarou. Já pública → só
+    registra o fato. Opção desabilitada → nem tenta: registra o motivo
+    dado pelo servidor."""
     det = None
     try:
         det = await cliente_listas.detalhes(lista, credencial, geracao)
@@ -296,6 +297,14 @@ async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
         raise
     except cliente_listas.ErroListas as exc:
         log_nrm.warning(f"🛒 ML lista própria [SONDA] detalhes da nossa lista falharam ({exc})")
+    if det is not None and cliente_listas.ja_publica(det):
+        # Já pública (ex.: o dono compartilhou no app): o servidor confirma
+        # — não se pede de novo; só se registra o fato.
+        if not banco.db_lista_marcar_publica(origem, lista):
+            log_nrm.warning("🛒 ML lista própria: já é pública, mas o banco não registrou "
+                            "— a próxima passagem confirma de novo")
+        log_nrm.info("🛒 ML lista própria: nossa lista JÁ é PÚBLICA (detalhes do servidor)")
+        return True
     valor, desabilitada, motivo = cliente_listas.opcao_publica(det or {})
     try:
         if desabilitada:
