@@ -374,6 +374,10 @@ def montar_texto(norm: MensagemNormalizada) -> str:
         if not l:
             continue
 
+        # Link que a fonte formatou só no esquema ("**https**://x"): sem
+        # isso a URL nem é vista e a de origem iria ao ar sem conversão.
+        l = marcacao.juntar_esquema(l)
+
         urls_na_linha = _RE_URL_RENDER.findall(l)
 
         sem_urls = _RE_URL_RENDER.sub("", l).strip()
@@ -399,6 +403,13 @@ def montar_texto(norm: MensagemNormalizada) -> str:
         def _sub_url(m: re.Match) -> str:
 
             u = m.group(0).rstrip('.,;)>')
+
+            # Delimitador da fonte colado na URL ("https://x**"): o mapa é
+            # indexado pela URL REAL (ingestão: links_de); o delimitador
+            # volta depois do link convertido e sai com o estilo.
+            real, cola = marcacao.separar_url(u)
+            if u not in mapa and cola and real in mapa:
+                return _proteger_url_md(mapa[real]) + cola
 
             url_final = mapa.get(u, m.group(0))
 

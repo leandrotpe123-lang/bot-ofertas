@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import re
 from pipeline.normalizacao_texto import sem_marcacao
+from utils import marcacao
 
 _RE_URL_BLOCO = re.compile(r'https?://\S+')
 
@@ -46,9 +47,24 @@ _RE_URL_EXATA = re.compile(
 
 def urls_do_bloco(texto: str) -> list:
     """URLs do texto, com link Markdown `[rótulo](url)` resolvido para a
-    `url`, na ordem em que aparecem."""
+    `url`, na ordem em que aparecem — e sem o delimitador de formatação
+    que a fonte colou nela ("**https://x**"), como a ingestão as entrega
+    ao resolvedor (utils.marcacao.juntar_esquema / separar_url)."""
     plano = _RE_LINK_MD.sub(lambda m: f" {m.group(1)} ", texto or "")
-    return _RE_URL_EXATA.findall(plano)
+    plano = marcacao.juntar_esquema(plano)
+    return [_sem_delimitador(u) for u in _RE_URL_EXATA.findall(plano)]
+
+
+# Pontuação que pode vir DEPOIS do delimitador ("**https://x**.").
+_PONTUACAO_FINAL = '.,;:!?)]}>»"\''
+
+
+def _sem_delimitador(u: str) -> str:
+    """A URL sem o delimitador de formatação colado — e, só nesse caso,
+    sem a pontuação final. Sem delimitador, a URL volta como sempre veio
+    (a comparação com o mapa já normaliza a pontuação: filtros_bloco)."""
+    real, cola = marcacao.separar_url(u.rstrip(_PONTUACAO_FINAL))
+    return real.rstrip(_PONTUACAO_FINAL) if cola else u
 
 # Enumeração de bloco em todas as grafias observadas:
 # 1️⃣ | ① | (1) | 1. | 1) | 1 -

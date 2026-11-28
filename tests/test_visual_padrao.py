@@ -20,6 +20,9 @@ O que este arquivo prova:
     negrito) continua reconhecido.
   · PARTE 6 — o parser REAL da Telethon (parse_mode="md"): nenhum negrito,
     cupom sempre em código.
+  · PARTE 7 — link que a FONTE formatou ("**https://x**", itálico, tachado,
+    "**https**://x"): do `message.text` até o afiliado — o resolvedor recebe
+    a URL real e o post sai com o link convertido (revisão do MR !21).
 
     python tests/test_visual_padrao.py
 """
@@ -35,11 +38,33 @@ from telethon.helpers import add_surrogate, del_surrogate       # noqa: E402
 from telethon.tl.types import (MessageEntityBold,               # noqa: E402
                                MessageEntityCode,
                                MessageEntityItalic)
+from telethon.tl.types import (MessageEntityStrike,             # noqa: E402
+                               MessageEntityUrl)
 from _harness_e5 import preparar, rodar  # noqa: E402
 
 preparar()
 
+import asyncio                                                  # noqa: E402
+import types                                                    # noqa: E402
+
+try:
+    import yarl  # noqa: F401
+except ImportError:
+    _yarl = types.ModuleType("yarl")
+
+    class _URL(str):
+        def __new__(cls, valor="", **_kw):
+            return str.__new__(cls, valor)
+    _yarl.URL = _URL
+    sys.modules["yarl"] = _yarl
+
+import plataformas                                              # noqa: E402
+from pipeline import normalizacao                               # noqa: E402
 from pipeline import papel                                      # noqa: E402
+from pipeline.filtros_estrutura import urls_do_bloco            # noqa: E402
+from pipeline.ingestao import MensagemBruta, links_de, texto_de  # noqa: E402
+
+plataformas.inicializar()
 from pipeline import retencao_cupons                            # noqa: E402
 from pipeline.filtros import filtrar, filtrar_blocos            # noqa: E402
 from pipeline.montagem_texto import (_separar_emoji_origem,     # noqa: E402
@@ -418,6 +443,135 @@ def test_15_retencao_marca_sem_negrito_e_post_antigo_reconhecido(r):
                                  limite=4096)
     r.check(ret is not None and "OFICIAIS2211" in ret.texto, "15.post_antigo",
             repr(ret.texto if ret else None))
+
+
+# ══════════════════════════════════════════════════════════════════
+# PARTE 7 — link formatado pela fonte: caminho completo até o afiliado
+# ══════════════════════════════════════════════════════════════════
+# Revisão independente do MR !21: quando a FONTE formata o link, o
+# `message.text` do Telethon traz o delimitador colado na URL
+# ("**https://x**"), e o resolvedor de afiliado recebia "https://x**" —
+# nada convertia e o post era descartado (na main e nesta branch, antes
+# da correção). Caso real: Samuel 128918, "👉 **Lista: ****https**://…".
+ORIG_A, ORIG_B = "https://meli.la/abc", "https://meli.la/xyz"
+AFF_A, AFF_B = "https://meli.la/AFILIADO_A", "https://meli.la/AFILIADO_B"
+
+
+def _ln(s):
+    return len(s.encode("utf-16-le")) // 2
+
+
+def _off(texto, sub):
+    return _ln(texto[:texto.index(sub)])
+
+
+def _caminho_completo(raw, entidades):
+    """message.text (unparse REAL) → texto_de → links_de → normalizar()
+    com resolvedor que só conhece a URL REAL → montar_texto. Devolve o
+    que o resolvedor recebeu, a normalizada e o texto publicado."""
+    message = types.SimpleNamespace(text=markdown.unparse(raw, entidades),
+                                    message=raw, raw_text=raw)
+    texto = texto_de(message)
+    recebeu = []
+
+    async def resolvedor(converter, msg_id=0, texto=""):
+        recebeu.extend(converter)
+        mapa = {u: {ORIG_A: AFF_A, ORIG_B: AFF_B}[u]
+                for u in converter if u in (ORIG_A, ORIG_B)}
+        return mapa, dict(mapa), ["mercadolivre"] * len(mapa)
+
+    real = normalizacao.resolver_e_afiliar
+    normalizacao.resolver_e_afiliar = resolvedor
+    try:
+        norm = asyncio.run(normalizacao.normalizar(MensagemBruta(
+            msg_id=128918, chat="-1001768101197", texto=texto,
+            links=links_de(texto), tem_midia=False, media_obj=None,
+            code_entities=["CASA2211"])))
+    finally:
+        normalizacao.resolver_e_afiliar = real
+    return texto, recebeu, norm, (montar_texto(norm) if norm else None)
+
+
+def test_18_link_formatado_pela_fonte_chega_ao_afiliado(r):
+    raw = (f"🔥 Cupons Mercado Livre\n\n🎟 15% OFF acima de R$ 249: CASA2211\n"
+           f"👉 Lista: {ORIG_A}\n\n🛒 Carrinho: {ORIG_B}")
+    ia, ib, ic = _off(raw, ORIG_A), _off(raw, ORIG_B), _off(raw, "CASA2211")
+    il = _off(raw, "Lista")
+    base = [MessageEntityCode(ic, 8), MessageEntityUrl(ia, _ln(ORIG_A)),
+            MessageEntityUrl(ib, _ln(ORIG_B))]
+    casos = {
+        "negrito_na_url": [MessageEntityBold(ia, _ln(ORIG_A))],
+        "italico_na_url": [MessageEntityItalic(ia, _ln(ORIG_A))],
+        "tachado_na_url": [MessageEntityStrike(ia, _ln(ORIG_A))],
+        "negrito_rotulo_e_url": [MessageEntityBold(il, _ln("Lista: " + ORIG_A))],
+        "negrito_so_no_esquema": [MessageEntityBold(ia, 5)],  # Samuel 128918
+        "as_duas_urls_formatadas": [MessageEntityBold(ia, _ln(ORIG_A)),
+                                    MessageEntityItalic(ib, _ln(ORIG_B))],
+        "sem_formatacao": [],
+    }
+    for nome, extra in casos.items():
+        texto, recebeu, norm, saida = _caminho_completo(raw, base + extra)
+        r.check(links_de(texto) == [ORIG_A, ORIG_B], f"18.{nome}.ingestao",
+                f"{links_de(texto)} <- {texto!r}")
+        r.check(recebeu == [ORIG_A, ORIG_B], f"18.{nome}.resolvedor_recebeu_url_real",
+                str(recebeu))
+        r.check(norm is not None, f"18.{nome}.publica")
+        if norm is None:
+            continue
+        r.check(sorted(norm.mapa) == sorted([ORIG_A, ORIG_B]), f"18.{nome}.mapa",
+                str(norm.mapa))
+        r.check(norm.cupons == ["CASA2211"], f"18.{nome}.cupom", str(norm.cupons))
+        final, ents, pega = telegram(saida)
+        r.check(_RE_URL.findall(final) == [AFF_A, AFF_B], f"18.{nome}.afiliado_na_ordem",
+                repr(final))
+        r.check(ORIG_A not in final and ORIG_B not in final,
+                f"18.{nome}.sem_link_da_fonte", repr(final))
+        r.check(not any(x in final for x in ("**", "__", "\\")),
+                f"18.{nome}.sem_delimitador", repr(final))
+        r.check([pega(e) for e in ents if isinstance(e, MessageEntityCode)] == ["CASA2211"],
+                f"18.{nome}.cupom_em_codigo")
+        r.check(not any(isinstance(e, (MessageEntityBold, MessageEntityItalic)) for e in ents),
+                f"18.{nome}.sem_negrito")
+        tachados = [pega(e) for e in ents if isinstance(e, MessageEntityStrike)]
+        r.check(tachados == ([AFF_A] if nome == "tachado_na_url" else []),
+                f"18.{nome}.tachado_da_fonte_no_link_convertido", str(tachados))
+
+
+def test_19_extracao_de_url_nao_muda_o_resto(r):
+    """Só o delimitador COLADO sai; o resto da extração é o de sempre — e
+    as três pontas (ingestão, filtro de blocos, montagem) veem a MESMA URL."""
+    casos = {
+        "sublinhado_no_meio": ("veja https://x.com/a__b__c ok", ["https://x.com/a__b__c"]),
+        "pontuacao_final": ("Link: https://x.com/a.", ["https://x.com/a"]),
+        "pontuacao_depois_do_negrito": ("**https://x.com/a**.", ["https://x.com/a"]),
+        "entre_parenteses": ("(https://x.com/a)", ["https://x.com/a"]),
+        "link_markdown": ("[Clique](https://x.com/a)", ["https://x.com/a"]),
+        "duas_urls": ("**https://x.com/a** e __https://x.com/b__", ["https://x.com/a",
+                                                                     "https://x.com/b"]),
+        "asterisco_simples_fica": ("https://x.com/a*b", ["https://x.com/a*b"]),
+    }
+    from pipeline.filtros_bloco import _norm_url
+    for nome, (texto, esperado) in casos.items():
+        r.check(links_de(texto) == esperado, f"19.{nome}.ingestao", str(links_de(texto)))
+        # o filtro de blocos compara com o mapa por _norm_url: é por ela que
+        # as duas pontas precisam ver a MESMA URL
+        bloco = [_norm_url(u) for u in urls_do_bloco(texto)]
+        r.check(bloco == [_norm_url(u) for u in esperado], f"19.{nome}.filtro_de_blocos",
+                str(urls_do_bloco(texto)))
+    # montagem: a URL do mapa é encontrada com o delimitador colado
+    mapa = {"https://x.com/a": "https://aff/1"}
+    for nome, linha in (("negrito", "**https://x.com/a**"), ("italico", "__https://x.com/a__"),
+                        ("esquema", "**https**://x.com/a")):
+        saida = remontar_com_mapa(f"🔥 Produto\n\n💵 R$ 10\n{linha}", mapa)
+        r.check(saida.endswith("\nhttps://aff/1"), f"19.montagem.{nome}", repr(saida))
+
+
+def remontar_com_mapa(texto, mapa):
+    norm = MensagemNormalizada(
+        msg_id=1, chat="x", texto_limpo=texto, mapa=mapa, preservar=[], plat="",
+        sku="", tem_midia=False, media_obj=None, cupons=[],
+        texto_analise=sem_marcacao(texto))
+    return montar_texto(norm)
 
 
 # ══════════════════════════════════════════════════════════════════

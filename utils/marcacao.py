@@ -67,7 +67,7 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
-__all__ = ["proteger_url", "codigo", "sem_estilo"]
+__all__ = ["proteger_url", "codigo", "sem_estilo", "juntar_esquema", "separar_url"]
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -113,6 +113,45 @@ def codigo(linha: str, codigos: Iterable[str]) -> str:
     )
 
     return padrao.sub(lambda m: f"`{m.group(0)}`", linha)
+
+
+# ─────────────────────────────────────────────────────────────────
+# URL FORMATADA PELA FONTE
+# ─────────────────────────────────────────────────────────────────
+# `message.text` (Telethon) devolve o texto em markdown: quando a FONTE
+# formata o link, o delimitador cola na URL —
+#     "**https://x**"  "__https://x__"  "~~https://x~~"  "**https**://x"
+# Toda ponta que EXTRAI URL desse texto (ingestão → resolvedor de
+# afiliado, filtro de blocos, montagem → mapa de conversão) precisa ver
+# a MESMA URL real, sem o delimitador; senão o resolvedor recebe
+# "https://x**", nada converte e o post é descartado. A regra vive aqui
+# — o único módulo que conhece o dialeto — e as pontas a consomem.
+_DELIM_COLADO = r'(?:\*\*|__|~~)'
+# Delimitador dentro do esquema: "**https**://x" → "**https://x" (o de
+# abertura fica: é estilo, e quem limpa estilo é `sem_estilo`).
+_RE_ESQUEMA_PARTIDO = re.compile(
+    rf'(?<![\w/])(https?){_DELIM_COLADO}+(?=://)', re.I)
+# Delimitadores colados no FIM da URL capturada.
+_RE_DELIM_NO_FIM = re.compile(rf'{_DELIM_COLADO}+$')
+
+
+def juntar_esquema(texto: str) -> str:
+    """Tira o delimitador que parte o esquema da URL ("https**://"),
+    para que as regex de URL a enxerguem. Não toca mais nada."""
+    return _RE_ESQUEMA_PARTIDO.sub(r'\1', texto or "")
+
+
+def separar_url(token: str):
+    """(URL real, delimitadores colados no fim) de uma URL capturada no
+    texto markdown: "https://x**" → ("https://x", "**").
+
+    Só o FIM: "__" no meio é parte de URL ("https://x.com/a__b"). O custo
+    conhecido é uma URL real terminada em "__", "**" ou "~~" — que o
+    parser da Telethon já não publicaria intacta."""
+    m = _RE_DELIM_NO_FIM.search(token or "")
+    if not m:
+        return token or "", ""
+    return token[:m.start()], token[m.start():]
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -165,7 +204,14 @@ def sem_estilo(texto: str) -> str:
     pos = 0
     for m in _RE_PROTEGIDO.finditer(texto):
         partes.append(_sem_enfase(texto[pos:m.start()]))
-        partes.append(m.group(0))
+        trecho = m.group(0)
+        if trecho.lower().startswith(("http://", "https://")):
+            # "__"/"~~" colados no fim são estilo, não URL (separar_url).
+            url, cola = separar_url(trecho)
+            partes.append(url)
+            partes.append(_sem_enfase(cola))
+        else:
+            partes.append(trecho)
         pos = m.end()
     partes.append(_sem_enfase(texto[pos:]))
     return "".join(partes)
