@@ -38,34 +38,36 @@ I-M1  Marcação é terminal. O texto que sai daqui não volta a ser
       analisado por nenhuma camada semântica. Nada em identidade,
       score ou deduplicação pode depender do que este módulo escreve.
 
-I-M2  Marcação nunca altera conteúdo. Só insere delimitadores. Remover
-      todos os delimitadores inseridos devolve a entrada byte a byte.
+I-M2  Marcação nunca altera conteúdo. Só insere (crases de `codigo`) ou
+      remove (ênfase da fonte em `sem_estilo`) delimitadores; nenhum
+      outro caractere muda.
 
-I-M3  URL é intocável. Nenhuma URL entra em segmento de negrito e
-      nenhum caractere de URL é alterado além do escape de `proteger_url`.
+I-M3  URL é intocável. Nenhum caractere de URL é alterado além do escape
+      de `proteger_url`.
 
 I-M4  Código é intocável. O literal do cupom nunca é modificado — apenas
       envolvido em crases pelo `codigo()`, que recebe os literais de
       quem tem autoridade sobre eles.
 
-I-M5  Na dúvida, NÃO marca. Segmento que já contenha caractere de
-      marcação é devolvido intacto. Marcação errada é pior que ausente:
-      delimitador ímpar corrompe o render da mensagem inteira.
+I-M5  Sem negrito. O canal publica SEM negrito (decisão do dono,
+      28/11/2026, medida sobre 924 posts reais): o parser da Telethon
+      procura o `**` de fechamento em QUALQUER ponto da mensagem, então um
+      delimitador ímpar deixava meio post em negrito e engolia caracteres
+      ("Rede 3**2m" virava "Rede 32m"). Sem negrito do bot e sem o da
+      fonte (`sem_estilo`), essa classe de defeito não existe. A
+      estrutura do post é dada pela paleta de emojis (pipeline.montagem).
 
-I-M7  Elegibilidade vem de fora. Este módulo NUNCA decide se uma linha
-      merece negrito: recebe a decisão de pipeline.montagem, que é quem
-      classifica a linha. Zero heurística textual aqui.
-
-I-M6  Sem aninhamento. O parser da Telethon não garante entidade dentro
-      de entidade. O negrito SEMPRE termina antes da primeira crase e
-      antes da primeira URL da linha.
+I-M6  Estilo da fonte não é conteúdo. `sem_estilo` remove os
+      delimitadores de ênfase (negrito `**`, itálico `__`) que a fonte
+      usou, e SÓ eles. Tachado `~~` fica: na fonte ele carrega
+      significado (preço antigo "~~R$ 299~~ R$ 199").
 """
 from __future__ import annotations
 
 import re
 from typing import Iterable
 
-__all__ = ["proteger_url", "codigo", "negrito"]
+__all__ = ["proteger_url", "codigo", "sem_estilo"]
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -114,63 +116,56 @@ def codigo(linha: str, codigos: Iterable[str]) -> str:
 
 
 # ─────────────────────────────────────────────────────────────────
-# NEGRITO
+# ESTILO DA FONTE (negrito / itálico)
 # ─────────────────────────────────────────────────────────────────
-# Início de URL — fronteira de corte do negrito (I-M3/I-M6).
-_RE_URL_CORTE = re.compile(r'https?://')
+# Trechos onde NENHUM caractere é tocado (I-M3/I-M4):
+#   ```…```        bloco monoespaçado
+#   `…`            código — é por ele que utils.cupom reconhece o cupom
+#   ](…)           destino de link markdown [rótulo](url)
+#   https://…      URL — termina antes de `**`: a fonte que põe a URL
+#                  inteira em negrito ("**https://x**") entrega o `**`
+#                  colado, e ele é estilo, não URL.
+_RE_PROTEGIDO = re.compile(
+    r'```.*?```'
+    r'|`[^`\n]+`'
+    r'|\]\([^)\s]+\)'
+    r'|https?://(?:(?!\*\*)[^\s`])+',
+    re.S,
+)
 
-# Caracteres que já carregam significado de marcação. Presentes no
-# segmento-alvo, a linha é devolvida intacta (I-M5):
-#   *   negrito/itálico já marcado na origem, ou asterisco literal
-#       do conteúdo ("Rede 3*2m") → delimitador ímpar
-#   [   abertura de link markdown → `[texto](url)` seria partido
-#   \   escape → altera o significado do que vier depois
-#   __  itálico → entidade dentro de entidade
-_MARCAS_INSEGURAS = ("*", "[", "\\", "__")
+# Delimitadores de ÊNFASE do parser da Telethon. Um `*` sozinho não é
+# delimitador lá (é caractere comum) e por isso fica.
+_DELIM_ENFASE = ("**", "__")
 
 
-def negrito(linha: str, elegivel: bool) -> str:
-    """Aplica negrito ao segmento semântico da linha.
+def _sem_enfase(trecho: str) -> str:
+    for d in _DELIM_ENFASE:
+        trecho = trecho.replace(d, "")
+    return trecho
 
-    ELEGIBILIDADE NÃO É DECIDIDA AQUI (I-M7). Este módulo não lê o texto
-    para adivinhar o que a linha é: recebe o veredito de quem classificou.
-    A autoridade é pipeline.montagem, que no mesmo passo decidiu se a
-    linha é título e qual emoji semântico ela carrega. Quando aquele
-    classificador melhorar, o negrito acompanha sem tocar neste módulo.
 
-    RECORTE — o negrito vai do início da linha até o primeiro ponto de
-    escape: a primeira crase OU a primeira URL, o que vier antes. Não
-    havendo nenhum, vai até o fim da linha. É o que produz
-    `**🎟 Cupom:**` + código monoespaçado e `**⭐ Lista:**` + link.
+def sem_estilo(texto: str) -> str:
+    """Remove o negrito e o itálico que a FONTE aplicou, preservando
+    byte a byte o código (crases), as URLs e o destino de links.
 
-    APARA — espaço entre o fim do texto e o delimitador fica FORA do
-    negrito.
+    É o que impede o "negrito pela metade" (a fonte marcava "**15% OFF**
+    acima de **R$ 500**") e o negrito que atravessava linhas. Opera no
+    texto INTEIRO, não por linha: o negrito da fonte pode abrir numa linha
+    e fechar em outra ("**🔥 Novos Cupons Shopee\n\n🎟 R$100 OFF**").
 
-    VETO — segmento com marcação preexistente é devolvido intacto (I-M5).
+    Remove TODO `**`/`__` fora dos trechos protegidos — não só os que
+    formam par. Um delimitador ímpar que sobrasse casaria com outro
+    adiante no parser da Telethon (I-M5). O tachado `~~` fica (I-M6).
 
-    Idempotente: a segunda passada encontra `*` no segmento e recua.
+    Pura, determinística e idempotente.
     """
-    if not elegivel or not linha:
-        return linha
-
-    cortes = []
-    pos_crase = linha.find("`")
-    if pos_crase != -1:
-        cortes.append(pos_crase)
-    m_url = _RE_URL_CORTE.search(linha)
-    if m_url:
-        cortes.append(m_url.start())
-    corte = min(cortes) if cortes else len(linha)
-
-    alvo, resto = linha[:corte], linha[corte:]
-
-    texto = alvo.rstrip()
     if not texto:
-        return linha
-
-    if any(marca in texto for marca in _MARCAS_INSEGURAS):
-        return linha
-
-    espaco = alvo[len(texto):]
-    return f"**{texto}**{espaco}{resto}"
-
+        return texto or ""
+    partes = []
+    pos = 0
+    for m in _RE_PROTEGIDO.finditer(texto):
+        partes.append(_sem_enfase(texto[pos:m.start()]))
+        partes.append(m.group(0))
+        pos = m.end()
+    partes.append(_sem_enfase(texto[pos:]))
+    return "".join(partes)

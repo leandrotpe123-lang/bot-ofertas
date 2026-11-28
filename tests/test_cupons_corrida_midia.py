@@ -627,8 +627,13 @@ def _principal(s):
 def test_05_copia_fiel_por_referencia(r):
     srv = Servidor()
 
+    # Desde o padrão visual sem negrito (28/11/2026) a formatação que a
+    # cópia precisa reproduzir é o CÓDIGO do cupom (entidade de código, que
+    # o leitor copia com um toque) — o RICO_17525 não tem código, e sem o
+    # negrito antigo a lista de entidades dele é vazia: "entidades iguais"
+    # viraria uma comparação de duas listas vazias. Cupom com código e foto.
     async def corpo(c, s):
-        await pub(cupom_com_foto())
+        await pub(_com_foto())
         await drenar()
         return db_espelho_get(_principal(s))
     vinculo = cenario(corpo, srv)

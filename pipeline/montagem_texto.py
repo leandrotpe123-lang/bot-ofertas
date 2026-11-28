@@ -2,7 +2,18 @@
 
 Responsabilidade ÚNICA: transformar o texto normalizado no texto
 publicável — paleta papel→emoji, atribuição de emoji, dedup visual de
-cupom, render de URL e marcação terminal.
+cupom, render de URL, remoção do estilo da fonte e layout dos links.
+
+PADRÃO VISUAL (decisão do dono, 28/11/2026 — referência: Samuel Felipe
+Promoções; medido sobre o corpus real dos canais monitorados):
+  · SEM negrito. O estilo (negrito/itálico) da fonte é removido; código
+    (crase) e URL ficam intactos (utils.marcacao.sem_estilo).
+  · Emoji é da PALETA, nunca da fonte: o emoji que abre ou fecha a linha
+    na origem sai, e a linha recebe o da paleta pelo papel. O emoji da
+    fonte só serve de evidência quando o papel não decide (papel I-P9).
+  · Link colado: o link logo abaixo da linha a que pertence, sem linha
+    em branco — EXCETO quando colar mudaria de quem o link parece ser
+    (ver `_colar_links`).
 
 NÃO obtém imagem, NÃO faz download, NÃO conhece o cliente Telethon:
 isso é pipeline.montagem_imagem. Não importa aquele módulo, nem é
@@ -24,10 +35,7 @@ import re
 from typing import Dict, List, Optional
 
 from logger import log_enr
-from pipeline.normalizacao import (
-    MensagemNormalizada,
-    _tem_emoji,
-)
+from pipeline.normalizacao import MensagemNormalizada
 from utils.cupom import _KW_CUPOM
 from utils import marcacao
 from pipeline import papel
@@ -61,15 +69,15 @@ from pipeline import papel
 #
 # Ratificada contra o corpus do canal de referência. Trocar um emoji
 # é editar esta tabela: a classificação vive em pipeline.papel e não
-# é tocada. Papel sem entrada aqui não recebe emoji nem negrito.
+# é tocada. Papel sem entrada aqui não recebe emoji.
 # ─────────────────────────────────────────────────────────────────
 _EMOJI_POR_PAPEL: Dict[str, str] = {
     papel.TITULO:   "🔥",
-    papel.PRECO:    "✅",
+    papel.PRECO:    "💵",
     papel.CUPOM:    "🎟",
-    papel.RESGATE:  "📌",
-    papel.PARCELA:  "⭐",
-    papel.LINK:     "🎯",
+    papel.RESGATE:  "✅",
+    papel.PARCELA:  "💳",
+    papel.LINK:     "🛍",
     papel.VARIANTE: "🔹",
     papel.CARRINHO: "🛒",
     papel.FRETE:    "🚚",
@@ -104,15 +112,51 @@ _RE_ANUNCIO = re.compile(
 # e specs ("-i5 1334U...") preservam o traço.
 _RE_BULLET_PREFIXO = re.compile(r'^\s*[-–—•·]\s*')
 
-# Bullet colado logo APÓS um emoji vindo da origem ("🎟 -Shopee").
-# A F-P1 só limpa quando o bot atribui o emoji; quando o emoji já veio
-# da origem, a linha é preservada por _tem_emoji e o traço sobra. Aqui
-# o traço é removido só quando está imediatamente após o emoji — traço
-# de conteúdo ("🔹 Item - R$ 110", faixa de preço) não é tocado.
-_RE_EMOJI_BULLET = re.compile(
-    r'^([\U0001F300-\U0001FAFF\U00002600-\U000027BF'
-    r'\U0001F900-\U0001F9FF\u2B50\u2B55]\uFE0F?)\s*[-–—•·]\s*' 
+# ─────────────────────────────────────────────────────────────────
+# EMOJI DA ORIGEM
+#
+# O emoji que o divulgador pôs no INÍCIO ou no FIM da linha é
+# decoração dele e sai: a linha recebe o emoji da paleta pelo papel.
+# Emoji no MEIO da linha é conteúdo e fica ("vá na guia 🇧🇷 Do Brasil").
+#
+# Faixas = pictogramas de apresentação emoji. Ficam DE FORA, de
+# propósito:
+#   · dígitos, # e * — o Unicode os classifica como "Emoji" (base de
+#     keycap), e removê-los apagaria "R$ 279"; por isso o keycap
+#     "1️⃣" também fica (a base é o dígito);
+#   · letras de bandeira (U+1F1E6–U+1F1FF) — bandeira é conteúdo;
+#   · © ® ™ ° • – — são texto.
+# ─────────────────────────────────────────────────────────────────
+_EMOJI_BASE = (
+    "\U0001F000-\U0001F1E5"   # peças, cartas e alfanuméricos fechados (🆕)
+    "\U0001F200-\U0001FAFF"   # pictogramas, rostos, transporte, tons de pele
+    "\u2600-\u27BF"           # símbolos e dingbats (⚠ ✅ ❌ ➡ ➕)
+    "\u2B00-\u2BFF"           # setas e estrelas (⬇ ⭐ ⭕)
+    "\u2190-\u21FF"           # setas (↓ ↪)
+    "\u25A0-\u25FF"           # formas geométricas (▪ ◾ ●) — marcadores
+    "\u231A\u231B\u2328\u23CF\u23E9-\u23F3\u23F8-\u23FA"  # ⌚ ⏰ ⏳
+    "\u203C\u2049\u2139\u3030\u303D\u3297\u3299"           # ‼ ⁉ ℹ
 )
+_EMOJI_UNIDADE = f"[{_EMOJI_BASE}][\uFE0E\uFE0F]?"
+_RE_EMOJI_INICIO = re.compile(f"^\\s*(?:{_EMOJI_UNIDADE}\\s*)+")
+_RE_EMOJI_FIM = re.compile(f"(?:\\s*{_EMOJI_UNIDADE})+\\s*$")
+_RE_EMOJI_UM = re.compile(_EMOJI_UNIDADE)
+
+
+def _separar_emoji_origem(linha: str):
+    """(linha sem o emoji de início/fim da origem, emoji que a abria).
+
+    O emoji devolvido é o PRIMEIRO da sequência de abertura — é ele que
+    declara o papel quando o divulgador o escolheu (papel I-P9)."""
+    m = _RE_EMOJI_INICIO.match(linha)
+    emoji = ""
+    if m:
+        primeiro = _RE_EMOJI_UM.search(m.group(0))
+        emoji = primeiro.group(0) if primeiro else ""
+        linha = linha[m.end():]
+    linha = _RE_EMOJI_FIM.sub("", linha)
+    return linha.strip(), emoji
+
 
 _RE_URL_RENDER = re.compile(
     r'https?://[^\s\)\]>,"\'<\u200b\u200c]+'
@@ -137,41 +181,47 @@ def _proteger_url_md(url: str) -> str:
 # MOTOR SEMÂNTICO PROFISSIONAL
 # ─────────────────────────────────────────────────────────────────
 
-def _emoji_linha(
+def _papel_linha(
     linha: str,
     eh_titulo: bool,
     is_multi: bool = False,
-    idx_bloco: int = 0,
-    total_bloco: int = 0,
-    linha_anterior: str = "",
     proxima_linha: str = "",
     proxima_conteudo: str = "",
+    emoji_origem: str = "",
+    em_lista: bool = False,
 ) -> Optional[str]:
-    """
-    Adaptador puro: consulta o papel e devolve o emoji da paleta.
+    """Adaptador puro: o papel da linha JÁ SEM o emoji da origem.
 
     NÃO classifica. A autoridade sobre o que a linha é pertence a
-    pipeline.papel. Aqui só existe a tradução papel → desenho.
-    """
-
+    pipeline.papel; aqui só se repassa o que ela precisa."""
     l = (linha or "").strip()
-
     if not l:
         return None
-
-    # Emoji posto pelo divulgador na origem é preservado.
-    if _tem_emoji(l):
-        return None
-
-    p = papel.classificar(
+    return papel.classificar(
         l,
         eh_titulo=eh_titulo,
         is_multi=is_multi,
         proxima_linha=proxima_linha,
         proxima_conteudo=proxima_conteudo,
+        emoji_origem=emoji_origem,
+        em_lista=em_lista,
     )
 
-    return _EMOJI_POR_PAPEL.get(p) or None
+
+def _em_lista(linhas: List[str]) -> bool:
+    """O post é uma LISTA de opções? Dois ou mais rótulos curtos, cada um
+    com o link na linha de baixo ("Cinza ⏎ link ⏎ Amarelo ⏎ link"). É a
+    prova estrutural que habilita o papel de variante para rótulo curto
+    (papel.eh_rotulo_curto) — um rótulo solto antes de link não é."""
+    pares = 0
+    for i in range(len(linhas) - 1):
+        atual, _ = _conteudo(linhas[i])
+        prox = linhas[i + 1].strip()
+        if (atual and papel.eh_rotulo_curto(atual)
+                and _RE_URL_RENDER.match(prox)
+                and not _RE_URL_RENDER.sub("", prox).strip()):
+            pares += 1
+    return pares >= 2
 
 
 def _crases(
@@ -197,8 +247,92 @@ def _crases(
     return marcacao.codigo(linha, cupons)
 
 # ─────────────────────────────────────────────────────────────────
+# LAYOUT — LINK COLADO (padrão Samuel Felipe Promoções)
+# ─────────────────────────────────────────────────────────────────
+# Uma linha publicada: texto, papel (None = sem papel) e o tipo de URL.
+_VAZIA = "vazia"
+_SO_URL = "so_url"
+
+# Papéis que são RÓTULO de um link: o link que vem logo depois deles é
+# DELES (o resgate, o carrinho, a variante). Linha que termina em ":"
+# também é rótulo ("🎟 Resgate todos os cupons desta página:").
+_PAPEIS_ROTULO = frozenset({
+    papel.RESGATE, papel.CARRINHO, papel.LINK, papel.VARIANTE, papel.AVISO,
+})
+
+
+def _eh_rotulo(item) -> bool:
+    texto, p, _ = item
+    return p in _PAPEIS_ROTULO or texto.rstrip().endswith(":")
+
+
+def _aceita_link_solto(bloco) -> bool:
+    """O bloco de cima pode receber, sem linha em branco, um bloco que é
+    SÓ de links?
+
+    A linha em branco só sai quando colar NÃO muda de quem o link parece
+    ser. O caso que governa (Fada Promoções, Shopee):
+
+        🎟 Resgate todos os cupons desta página:
+        https://…  ← o link do RESGATE
+                   ← esta linha é a única coisa que separa os dois
+        https://…  ← o link do PRODUTO, sem rótulo
+
+    Regras (sobre a ÚLTIMA linha do bloco de cima):
+      · título (ou gatilho)       → não: o post abre com título + linha
+      · texto com URL na linha    → não: aquele link é da linha
+      · URL sozinha               → só se o dono dela for o produto: a
+        linha de texto mais próxima acima não é rótulo (preço, cupom).
+        Bloco só de links não tem dono provado → não.
+      · texto (preço, cupom, rótulo, livre) → sim: o link solto é dele.
+    """
+    texto, p, url = bloco[-1]
+    if p in (papel.TITULO, papel.GATILHO):
+        return False
+    if url == _SO_URL:
+        dono = next((it for it in reversed(bloco) if it[2] != _SO_URL), None)
+        return dono is not None and not _eh_rotulo(dono) \
+            and dono[1] not in (papel.TITULO, papel.GATILHO)
+    if url:
+        return False
+    return True
+
+
+def _colar_links(itens) -> str:
+    """Junta as linhas em blocos (separados por UMA linha em branco) e
+    cola no bloco de cima o bloco que é só de links, quando
+    `_aceita_link_solto` permite. Nunca reordena nem apaga linha de
+    conteúdo: só remove linha em branco."""
+    blocos, atual = [], []
+    for it in itens:
+        if it[2] == _VAZIA:
+            if atual:
+                blocos.append(atual)
+                atual = []
+            continue
+        atual.append(it)
+    if atual:
+        blocos.append(atual)
+
+    saida = []
+    for bloco in blocos:
+        so_links = all(it[2] == _SO_URL for it in bloco)
+        if so_links and saida and _aceita_link_solto(saida[-1]):
+            saida[-1] = saida[-1] + bloco
+        else:
+            saida.append(bloco)
+    return "\n\n".join("\n".join(it[0] for it in b) for b in saida)
+
+
+# ─────────────────────────────────────────────────────────────────
 # MONTAGEM DE TEXTO
 # ─────────────────────────────────────────────────────────────────
+
+def _conteudo(linha: str) -> tuple:
+    """A linha como a classificação a vê: sem estilo e sem o emoji de
+    início/fim da origem."""
+    return _separar_emoji_origem(marcacao.sem_estilo(linha or "").strip())
+
 
 def montar_texto(norm: MensagemNormalizada) -> str:
 
@@ -211,7 +345,10 @@ def montar_texto(norm: MensagemNormalizada) -> str:
 
     is_multi = _contar_produtos(norm.texto_limpo) >= 2
 
-    saida: List[str] = []
+    em_lista = _em_lista(linhas)
+
+    # (texto publicado, papel, url) — url: _VAZIA, _SO_URL, "inline" ou ""
+    saida: List[tuple] = []
 
     primeiro = True
 
@@ -223,21 +360,13 @@ def montar_texto(norm: MensagemNormalizada) -> str:
 
         l = linha.strip()
 
-        linha_anterior = linhas[idx - 1] if idx > 0 else ""
         proxima_linha  = linhas[idx + 1] if idx + 1 < total_linhas else ""
 
-        proxima_conteudo = next(
-            (x.strip() for x in linhas[idx + 1:] if x.strip()),
-            "",
-        )
-
         if not l:
-            saida.append("")
+            saida.append(("", None, _VAZIA))
             continue
 
-        if _RE_ANUNCIO.match(l):
-            if saida and saida[-1] == "":
-                saida.pop()
+        if _RE_ANUNCIO.match(marcacao.sem_estilo(l)):
             continue
 
         l = _RE_LIXO_PREF.sub("", l).strip()
@@ -260,7 +389,7 @@ def montar_texto(norm: MensagemNormalizada) -> str:
 
                 url_final = mapa.get(uc, uc)
 
-                saida.append(_proteger_url_md(url_final))
+                saida.append((_proteger_url_md(url_final), None, _SO_URL))
 
             continue
 
@@ -277,7 +406,18 @@ def montar_texto(norm: MensagemNormalizada) -> str:
 
         l = _RE_URL_RENDER.sub(_sub_url, l).strip()
 
+        # Estilo da fonte sai DEPOIS da troca de URL: a busca no mapa usa
+        # a URL exatamente como a ingestão a capturou (mesma conversão de
+        # sempre) e o link publicado já é o convertido, protegido aqui.
+        l = marcacao.sem_estilo(l).strip()
+
         if not l:
+            continue
+
+        # Linha que, sem estilo, ficou só URL (fonte com "**https://…**").
+        so_url = not _RE_URL_RENDER.sub("", l).strip()
+        if so_url:
+            saida.append((l, None, _SO_URL))
             continue
 
         # ─────────────────────────────────────────────
@@ -319,40 +459,51 @@ def montar_texto(norm: MensagemNormalizada) -> str:
             cupons=norm.cupons,
         )
 
-        # Item semântico: a linha carrega classificação — emoji posto
-        # pelo divulgador na origem, ou atribuído pelo motor semântico.
-        # É este fato, e não a forma do texto, que habilita o negrito.
-        eh_item = _tem_emoji(l)
+        # Emoji da origem sai; a linha recebe o da paleta pelo papel.
+        l, emoji_origem = _separar_emoji_origem(l)
+        if not emoji_origem and l.startswith("•"):
+            # "•" é marcador de lista da fonte (o "-" não: a Promotom o
+            # usa em tudo). Vale como evidência de item (papel I-P9).
+            emoji_origem = "•"
 
-        if not eh_item:
+        if not l:
+            # Linha que era só decoração ("🔥🔥🔥", "➖➖➖").
+            continue
 
-            emoji = _emoji_linha(
-                l,
-                eh_titulo=eh_titulo,
-                is_multi=is_multi,
-                idx_bloco=idx,
-                total_bloco=total_linhas,
-                linha_anterior=linha_anterior,
-                proxima_linha=proxima_linha,
-                proxima_conteudo=proxima_conteudo,
-            )
+        # GATILHO (papel) só existe quando a linha de cima do título NÃO
+        # tinha emoji e a seguinte, sim, mas esta não tem papel próprio:
+        # "-PREÇÃO, ainda tem!" ⏎ "🔥 Produto". Se a seguinte tem papel
+        # ("💵 R$ 99"), ela não é título — esta é.
+        proxima_conteudo = ""
+        if eh_titulo and not emoji_origem:
+            proxima_conteudo = next(
+                (x.strip() for x in linhas[idx + 1:] if x.strip()), "")
+            prox_l, prox_emoji = _conteudo(proxima_conteudo)
+            if not prox_emoji or _papel_linha(
+                    prox_l, eh_titulo=False, is_multi=is_multi,
+                    emoji_origem=prox_emoji) is not None:
+                proxima_conteudo = ""
 
-            if emoji:
-                l = _RE_BULLET_PREFIXO.sub("", l)
-                l = f"{emoji} {l}"
-                eh_item = True
+        p = _papel_linha(
+            l,
+            eh_titulo=eh_titulo,
+            is_multi=is_multi,
+            proxima_linha=proxima_linha,
+            proxima_conteudo=proxima_conteudo,
+            emoji_origem=emoji_origem,
+            em_lista=em_lista,
+        )
 
-        else:
-            # Emoji veio da origem: limpa bullet colado logo após ele.
-            l = _RE_EMOJI_BULLET.sub(r"\1 ", l)
+        emoji = _EMOJI_POR_PAPEL.get(p) or None
 
-        primeiro = False
+        if emoji:
+            l = _RE_BULLET_PREFIXO.sub("", l)
+            l = f"{emoji} {l}"
 
-        # Marcação terminal: nenhuma camada semântica lê o texto depois
-        # daqui (I-M1). A elegibilidade é o veredito acima (I-M7).
-        l = marcacao.negrito(l, eh_item)
+        # Depois do gatilho, o título é a próxima linha de conteúdo.
+        primeiro = (p == papel.GATILHO)
 
-        saida.append(l)
+        tem_url = "inline" if _RE_URL_RENDER.search(l) else ""
+        saida.append((l, p, tem_url))
 
-    return "\n".join(saida).strip()
-
+    return _colar_links(saida).strip()
