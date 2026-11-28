@@ -8,7 +8,7 @@ nunca desenha nada.
 Separação deliberada:
     papel.py     → o que a linha É        (semântica)
     montagem.py  → como a linha aparece   (paleta PAPEL → emoji)
-    marcacao.py  → dialeto do Telegram    (negrito, código, escape)
+    marcacao.py  → dialeto do Telegram    (código, escape, estilo)
 
 Trocar um emoji da paleta não toca este módulo. Corrigir uma
 classificação errada não toca a paleta. É essa fronteira que impede
@@ -37,12 +37,19 @@ I-P4  Âncora forte, nunca verbo solto. Vocabulário só admite termo
       "clique", "ative") classifica descrição livre como se fosse
       estrutura — é a origem histórica dos falsos positivos.
 
-I-P5  Em dúvida, NENHUM. Linha não classificada não recebe emoji e
-      não recebe negrito. Ausência é reversível; marca errada não.
+I-P5  Em dúvida, NENHUM. Linha não classificada não recebe emoji.
+      Ausência é reversível; marca errada não.
 
 I-P6  Não reconhece cupom. Vocabulário de identificação de código é
       soberania de utils.cupom. Aqui só existe o vocabulário que
       distingue o PAPEL da linha.
+
+I-P9  Emoji da fonte é evidência de ÚLTIMO recurso. A montagem troca o
+      emoji que o divulgador pôs pelo da paleta; para isso passa aqui o
+      emoji que abria a linha (`emoji_origem`). Ele só decide quando
+      NENHUMA regra textual decidiu, e só para as famílias declaradas em
+      `_PAPEL_DO_EMOJI_ORIGEM` — o próprio divulgador marcou a linha como
+      item de lista, aviso, cupom ou carrinho. Fora delas, I-P5 vale.
 """
 from __future__ import annotations
 
@@ -52,7 +59,7 @@ from typing import Optional
 __all__ = [
     "TITULO", "PRECO", "CUPOM", "RESGATE", "LINK", "VARIANTE",
     "CARRINHO", "FRETE", "PARCELA", "AVISO", "GATILHO",
-    "classificar",
+    "classificar", "eh_rotulo_curto",
 ]
 
 
@@ -76,8 +83,10 @@ GATILHO  = "gatilho"
 # VOCABULÁRIO
 # ─────────────────────────────────────────────────────────────────
 
-# Linha monetária: começa com valor.
-_RE_PRECO = re.compile(r'^\s*r\$\s*[\d.,]+', re.I)
+# Linha monetária: começa com valor — ou com o rótulo explícito dele
+# ("Preço: R$ 44,85", "Por R$ 99").
+_RE_PRECO = re.compile(
+    r'^\s*(?:pre[çc]o\s*:?\s*|por\s*:?\s*)?r\$\s*[\d.,]+', re.I)
 
 # Âncora FORTE de cupom: identifica o papel sozinha.
 _RE_CUPOM_FORTE = re.compile(
@@ -122,7 +131,7 @@ _RE_RESGATE_APONTA = re.compile(r'\bresgat\w*\b.*\baqui\b', re.I)
 # (Cupom:, código, benefício "X% OFF"/"R$ Y OFF") ou com uma ação
 # (Resgate...). Frase descritiva que apenas MENCIONA cupom no meio
 # ("Shopee está dando cupom de 15% OFF...") começa com um sujeito e
-# NÃO casa — deixa de ser cupom e vira texto livre (sem emoji/negrito,
+# NÃO casa — deixa de ser cupom e vira texto livre (sem emoji,
 # traço da origem preservado), como no canal de referência.
 _RE_INICIO_ESTRUTURAL = re.compile(
     r'^[\s\-–—•·]*('
@@ -137,13 +146,18 @@ _RE_INICIO_ESTRUTURAL = re.compile(
 _RE_PARCELA = re.compile(r'\b\d+\s*x\s*sem\s+juros\b', re.I)
 
 _RE_FRETE = re.compile(
-    r'\b(frete\s+gr[aá]t(?:is)?|entrega\s+gr[aá]tis|sem\s+frete|frete\s+0)\b',
+    r'\b(frete\s+gr[aá]t(?:is)?|entrega\s+gr[aá]tis|sem\s+frete|frete\s+0'
+    r'|frete\s+sem\s+m[ií]nimo)\b',
     re.I,
 )
 
-# Carrinho é RÓTULO, não palavra. "Carrinho: https://..." é carrinho.
-# "Carrinho de Bebê Galzerano - R$ 199" é produto.
-_RE_CARRINHO = re.compile(r'^\s*carrinho\s*:?\s*(?:https?://|$)', re.I)
+# Carrinho é RÓTULO, não palavra. "Carrinho: https://..." é carrinho, e
+# também "-Link carrinho:" e "Prepare seu carrinho:". "Carrinho de Bebê
+# Galzerano - R$ 199" é produto: depois do rótulo só pode vir ":", URL
+# ou o fim da linha.
+_RE_CARRINHO = re.compile(
+    r'^[\s\-–—•·]*(?:link\s+(?:do\s+|de\s+)?|prepare\s+(?:o\s+|seu\s+)?)?'
+    r'carrinho\s*:?\s*(?:https?://|$)', re.I)
 
 _RE_RESGATE = re.compile(
     r'\b(resgate|resgatar|lista|teste\s+aqui|pegue\s+aqui|use\s+o\s+cupom)\b',
@@ -151,11 +165,27 @@ _RE_RESGATE = re.compile(
 )
 
 _RE_LINK = re.compile(
-    r'\b(link\s+(?:produto|oferta|do\s+produto|da\s+oferta)|veja\s+aqui)\b',
+    r'\b(link\s+(?:produto|oferta|do\s+produto|da\s+oferta)|veja\s+aqui)\b'
+    r'|^[\s\-–—•·]*link\s*:',
     re.I,
 )
 
 _RE_AVISO = re.compile(r'^\s*(importante|aten[çc][ãa]o|aviso)\b', re.I)
+
+# Condição de uso / instrução — o que o canal de referência marca com ⚠️
+# ("⚠️ Após entrar no link no APP, vá na guia..."). Âncora de INÍCIO
+# (traço de origem aceito) e linha SEM benefício próprio: "Só no app:
+# 10% OFF em Construção" é cupom de uma lista, não aviso.
+_RE_CONDICAO = re.compile(
+    r'^[\s\-–—•·]*(?:'
+    r'(?:somente|apenas|s[óo])\s+(?:no|na|nos|pelo|pela|para|com|via|em)\s'
+    r'|exclusivo\s+(?:no|na|para|pelo|pela|com|via|em)\s'
+    r'|ap[óo]s\s+(?:entrar|acessar|abrir)\b'
+    r'|v[áa]lido\s+(?:para|somente|apenas|s[óo]|at[ée])\b'
+    r'|tutorial\b|passo\s+a\s+passo\b'
+    r')',
+    re.I,
+)
 
 # Variante de um mesmo produto. Separadores aceitos entre rótulo e
 # preço: "-", "–", "=", ":". A âncora r\$ após o separador impede
@@ -167,12 +197,60 @@ _RE_VARIANTE = re.compile(
 
 _RE_URL = re.compile(r'https?://')
 
+# Prazo: ação com hora-limite ("Resgate até às 23h59 e use após
+# meia-noite", "Válido até 14h"). É condição (⚠️), não o ponteiro de
+# resgate — o verbo "resgate" sozinho levava ao ✅.
+_RE_PRAZO = re.compile(
+    r'^[\s\-–—•·]*(?:resgat\w*|v[áa]lid\w*|use|aproveit\w*)\b.*?'
+    r'\bat[ée]\s+(?:[àa]s\s+)?\d{1,2}\s*h',
+    re.I,
+)
+
+# Passo numerado da fonte ("1. Entre no APP", "4) Resgate o cupom"). A
+# numeração É a estrutura que o divulgador escolheu: o passo fica texto,
+# igual aos outros passos — o vocabulário de dentro ("Resgate") não pode
+# dar emoji a um passo e não aos demais. Exige "." ou ")" logo após o
+# número: "2 Pacotes de fralda" e "10x sem juros" não são passo.
+_RE_PASSO = re.compile(r'^\s*\d{1,2}[.)]\s+\S')
+
+# Item de lista com preço, rótulo livre: "Panela Midea 6L 127V = R$ 287
+# (PIX)", "Monitor 27" Fhd - R$ 551". Mesma guarda de contexto da
+# _RE_VARIANTE (lista de preços ou link logo abaixo); o separador exige
+# espaço antes, para "R$" colado em palavra não casar.
+_RE_ITEM_COM_PRECO = re.compile(r'^.{2,160}?\s[=–-]\s*r\$\s*\d', re.I)
+
+# Rótulo CURTO de opção ("Cinza", "-Monitor", "Tam. 40") — 1 a 3
+# palavras, sem ":" final, sem valor. Só é variante quando a montagem
+# provou que o post é uma LISTA desses rótulos (`em_lista`: dois ou mais
+# rótulos curtos, cada um com o link logo abaixo).
+_RE_ROTULO_CURTO = re.compile(
+    r'^[\-–—•·]?\s*[a-zà-ÿ][\wà-ÿ.+/]*(?:\s+[\wà-ÿ.+/]+){0,2}$', re.I)
+
+# I-P9 — famílias de emoji da ORIGEM que declaram o papel da linha.
+# Chave sem seletor de variação (U+FE0F/U+FE0E).
+_PAPEL_DO_EMOJI_ORIGEM = {
+    **dict.fromkeys("🔹🔸🔷🔶▪▫◾◽◼◻⬛⬜●○◆◇➖•", "variante"),
+    **dict.fromkeys("⚠ℹ❗❕‼🚨📢📣🔔⛔🚫", "aviso"),
+    **dict.fromkeys("🎟🎫🏷", "cupom"),
+    "🛒": "carrinho",
+    "🚚": "frete",
+    "💳": "parcela",
+    **dict.fromkeys("💵💰💲", "preco"),
+    **dict.fromkeys("🛍🔗", "link"),
+}
+
 # Vocabulário de emoji da ORIGEM — usado só para detectar que o
 # divulgador já marcou o título ele mesmo (ver GATILHO).
 _RE_EMOJI = re.compile(
     r"[\U0001F300-\U0001FAFF\U00002600-\U000027BF"
     r"\U0001F900-\U0001F9FF\u2B50\u2B55]"
 )
+
+
+def eh_rotulo_curto(linha: str) -> bool:
+    """A linha tem a FORMA de rótulo curto de opção (ver _RE_ROTULO_CURTO).
+    A montagem conta esses rótulos para provar `em_lista`."""
+    return bool(_RE_ROTULO_CURTO.match((linha or "").strip()))
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -184,6 +262,8 @@ def classificar(
     is_multi: bool = False,
     proxima_linha: str = "",
     proxima_conteudo: str = "",
+    emoji_origem: str = "",
+    em_lista: bool = False,
 ) -> Optional[str]:
     """Devolve o papel da linha, ou None quando não há classificação.
 
@@ -209,6 +289,11 @@ def classificar(
     if eh_titulo:
         return TITULO
 
+    # ── PASSO NUMERADO ─────────────────────────────────────────
+    # Antes de tudo: o vocabulário de dentro do passo não classifica.
+    if _RE_PASSO.match(l):
+        return None
+
     # ── AVISO ──────────────────────────────────────────────────
     # Antes de CUPOM: "Importante! Aplique os Cupons..." é aviso,
     # apesar de conter âncora de cupom. A âncora é o INÍCIO da
@@ -216,13 +301,22 @@ def classificar(
     if _RE_AVISO.match(l):
         return AVISO
 
+    if _RE_CONDICAO.match(l) and not _RE_BENEFICIO.search(l):
+        return AVISO
+
+    if _RE_PRAZO.match(l) and not _RE_BENEFICIO.search(l):
+        return AVISO
+
     # ── CARRINHO ───────────────────────────────────────────────
     if _RE_CARRINHO.match(l):
         return CARRINHO
 
     # ── PARCELAMENTO ───────────────────────────────────────────
-    # Antes de PREÇO: "R$ 3171 em 12x sem juros" é parcela.
-    if _RE_PARCELA.search(l):
+    # Só a linha do PARCELAMENTO ("10x sem juros", "ou 12x de R$ 99 sem
+    # juros"). A que COMEÇA com o valor é o preço do produto, mesmo
+    # parcelado ("R$ 3171 em 12x sem juros") — no canal de referência ela
+    # leva o emoji de preço. Por isso a guarda de _RE_PRECO.
+    if _RE_PARCELA.search(l) and not _RE_PRECO.match(l):
         return PARCELA
 
     # ── FRETE ──────────────────────────────────────────────────
@@ -272,4 +366,14 @@ def classificar(
     if _RE_VARIANTE.search(l) and _RE_URL.search(proxima_linha or ""):
         return VARIANTE
 
-    return None
+    if (is_multi or _RE_URL.match((proxima_linha or "").strip())) \
+            and _RE_ITEM_COM_PRECO.search(l):
+        return VARIANTE
+
+    if em_lista and _RE_ROTULO_CURTO.match(l) \
+            and _RE_URL.match((proxima_linha or "").strip()):
+        return VARIANTE
+
+    # ── EMOJI DA ORIGEM (I-P9) — último recurso ────────────────
+    base = (emoji_origem or "").replace("\ufe0f", "").replace("\ufe0e", "")[:1]
+    return _PAPEL_DO_EMOJI_ORIGEM.get(base)

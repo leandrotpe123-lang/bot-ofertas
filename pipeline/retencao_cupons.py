@@ -38,7 +38,6 @@ from dataclasses import dataclass
 from typing import Iterable, List, Optional
 
 from pipeline.normalizacao_texto import sem_marcacao
-from utils import marcacao
 
 __all__ = ["MARCA", "LIMITE_LEGENDA", "LIMITE_TEXTO", "Retencao",
            "reter", "manter"]
@@ -149,7 +148,7 @@ def _selecionar(linhas: List[str], codigos: List[str], urls_candidato: set):
 
 def _compor(base: str, bloco: List[str], retidas: tuple,
             limite: int) -> Optional[Retencao]:
-    texto = (f"{(base or '').rstrip()}\n\n{marcacao.negrito(MARCA, True)}\n"
+    texto = (f"{(base or '').rstrip()}\n\n{MARCA}\n"
              + "\n".join(bloco))
     if len(texto) > limite:
         return None
