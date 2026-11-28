@@ -574,6 +574,150 @@ def remontar_com_mapa(texto, mapa):
     return montar_texto(norm)
 
 
+# Pontuação de frase colada depois do link (revisão do 65af052: a montagem
+# tirava só ".,;)>" e a ingestão ".,;)>]}!?" — "**https://x**!" convertia na
+# ingestão e publicava a URL de ORIGEM na montagem).
+_PONTUACOES = ("", ".", ",", ";", "!", "?", "}", "!?", "...")
+
+
+def _urls_publicadas(final):
+    from utils.marcacao import RE_URL_TEXTO, url_do_texto
+    return [url_do_texto(t)[0] for t in RE_URL_TEXTO.findall(final)]
+
+
+def test_20_pontuacao_depois_do_link_caminho_completo(r):
+    """message.text REAL → links_de → normalizar → resolvedor ESTRITO →
+    montagem → parser REAL: o resolvedor recebe a URL original exata e o
+    post usa o afiliado, com a pontuação do conteúdo logo depois dele."""
+    estilos = {
+        "sem_estilo": lambda ia, il: [],
+        "negrito": lambda ia, il: [MessageEntityBold(ia, _ln(ORIG_A))],
+        "italico": lambda ia, il: [MessageEntityItalic(ia, _ln(ORIG_A))],
+        "tachado": lambda ia, il: [MessageEntityStrike(ia, _ln(ORIG_A))],
+        "negrito_rotulo_e_url": lambda ia, il: [MessageEntityBold(il, _ln("Lista: " + ORIG_A))],
+        "negrito_so_no_esquema": lambda ia, il: [MessageEntityBold(ia, 5)],
+        "codigo": lambda ia, il: [MessageEntityCode(ia, _ln(ORIG_A))],
+        # negrito que fecha DENTRO do link: "**https://meli.la**/abc"
+        "negrito_so_no_dominio": lambda ia, il: [MessageEntityBold(ia, _ln("https://meli.la"))],
+    }
+    for p in _PONTUACOES:
+        raw = (f"🔥 Cupons Mercado Livre\n\n🎟 15% OFF acima de R$ 249: CASA2211\n"
+               f"👉 Lista: {ORIG_A}{p}\n\n🛒 Carrinho: {ORIG_B}")
+        ia, ib = _off(raw, ORIG_A), _off(raw, ORIG_B)
+        base = [MessageEntityCode(_off(raw, "CASA2211"), 8),
+                MessageEntityUrl(ia, _ln(ORIG_A)), MessageEntityUrl(ib, _ln(ORIG_B))]
+        for nome, estilo in estilos.items():
+            caso = f"20.{nome}.{p or 'nada'}"
+            texto, recebeu, norm, saida = _caminho_completo(
+                raw, base + estilo(ia, _off(raw, "Lista")))
+            r.check(links_de(texto) == [ORIG_A, ORIG_B], f"{caso}.ingestao",
+                    f"{links_de(texto)} <- {texto!r}")
+            r.check(recebeu == [ORIG_A, ORIG_B], f"{caso}.resolvedor_recebeu_url_original",
+                    str(recebeu))
+            r.check(norm is not None, f"{caso}.publica")
+            if norm is None:
+                continue
+            r.check(sorted(norm.mapa) == sorted([ORIG_A, ORIG_B]), f"{caso}.mapa",
+                    str(norm.mapa))
+            final, ents, pega = telegram(saida)
+            r.check(_urls_publicadas(final) == [AFF_A, AFF_B], f"{caso}.afiliado_na_ordem",
+                    repr(final))
+            r.check(f"Lista: {AFF_A}{p}\n" in final, f"{caso}.pontuacao_do_conteudo",
+                    repr(final))
+            r.check(ORIG_A not in final and ORIG_B not in final,
+                    f"{caso}.nunca_o_endereco_de_origem", repr(final))
+            r.check(not any(x in final for x in ("**", "__", "\\")),
+                    f"{caso}.sem_delimitador", repr(final))
+            codigos = [pega(e) for e in ents if isinstance(e, MessageEntityCode)]
+            r.check(codigos == (["CASA2211", AFF_A] if nome == "codigo" else ["CASA2211"]),
+                    f"{caso}.cupom_em_codigo", str(codigos))
+            r.check(not any(isinstance(e, (MessageEntityBold, MessageEntityItalic))
+                            for e in ents), f"{caso}.sem_negrito")
+            tachados = [pega(e) for e in ents if isinstance(e, MessageEntityStrike)]
+            r.check(tachados == ([AFF_A] if nome == "tachado" else []),
+                    f"{caso}.tachado_so_no_link", str(tachados))
+
+
+def test_22_filtro_de_blocos_decide_igual_com_link_formatado(r):
+    """O filtro de blocos (o que fica e o que sai do post) decide IGUAL com
+    o link formatado pela fonte e com o link limpo — inclusive quando o
+    link NÃO converteu e a seção dele tem que sair."""
+    from pipeline.filtros import filtrar_blocos
+    from utils.marcacao import sem_estilo as _sem_estilo
+    conv, nao = "https://meli.la/abc", "https://kabum.com.br/produto/1"
+    posts = {
+        "rotulo_e_link": (f"Cupons Shopee\n\n-Resgate aqui:\n{conv}\n\n-Link carrinho:\n{nao}"),
+        "secao_de_loja": (f"Ainda ativo! Fone JBL\n\nR$ 333\n\n-Kabum\n-CUPOM: VIPOFWAR\n{nao}\n\n"
+                          f"-ML\n-CUPOM: CASA2211\n{conv}"),
+        "resgate_e_produto": (f"🔥 Panettone Lindt\n\n✅ R$ 34\n🎟 Resgate todos os cupons:\n"
+                              f"{conv}\n\n{nao}"),
+        "link_na_linha": f"🔥 Cupom ML\n\n🎟 10% OFF: `CASA2211`\nLista: {conv}\n\nLoja: {nao}",
+        # lista numerada: o "linha tem link?" do filtro precisa ver o esquema
+        # partido, senão o link NÃO convertido ficava no post
+        "lista_numerada": f"Cupons\n\n1) {conv}\n2) {nao}",
+    }
+    estilos = {"negrito": "**{u}**", "italico": "__{u}__", "tachado": "~~{u}~~",
+               "negrito_so_no_esquema": "**https**{resto}", "codigo": "`{u}`",
+               "negrito_so_no_dominio": "**{dom}**{caminho}"}
+    mapa = {conv: "https://meli.la/AFILIADO"}
+    for nome_post, limpo in posts.items():
+        esperado = filtrar_blocos(limpo, mapa, [])
+        for nome, molde in estilos.items():
+            for p in ("", "!", "."):
+                def formata(u):
+                    dom = u[:u.index("/", len("https://"))]
+                    return molde.format(u=u, resto=u[len("https"):], dom=dom,
+                                        caminho=u[len(dom):]) + p
+                formatado = limpo.replace(conv, formata(conv)).replace(nao, formata(nao))
+                base = limpo.replace(conv, conv + p).replace(nao, nao + p)
+                obtido = filtrar_blocos(formatado, mapa, [])
+                caso = f"22.{nome_post}.{nome}.{p or 'nada'}"
+                # mesma decisão: o mesmo texto, a menos do estilo da fonte
+                r.check(_sem_estilo(obtido).replace("`", "").replace("~~", "")
+                        == _sem_estilo(filtrar_blocos(base, mapa, [])).replace("`", ""),
+                        f"{caso}.mesma_decisao", f"{obtido!r} x {filtrar_blocos(base, mapa, [])!r}")
+                visivel = _sem_estilo(obtido).replace("`", "").replace("~~", "")
+                r.check(conv in visivel, f"{caso}.convertido_fica", repr(obtido))
+                r.check("kabum" not in visivel, f"{caso}.nao_convertido_sai", repr(obtido))
+        # controle: no texto LIMPO, o convertido fica e o não convertido sai
+        r.check(conv in esperado and nao not in esperado, f"22.{nome_post}.controle",
+                repr(esperado))
+
+
+def test_21_as_tres_pontas_veem_a_mesma_url(r):
+    """Ingestão (o que o resolvedor recebe), filtro de blocos e montagem (a
+    chave do mapa) identificam a MESMA URL real — e preservam o que é da
+    URL: parâmetros, "__" no meio, barra final, fragmento."""
+    urls = ("https://x.com/a", "https://x.com/a?b=1&c=2", "https://x.com/a__b",
+            "https://x.com/p/", "https://x.com/a#frag")
+    estilos = {"sem_estilo": "{u}", "negrito": "**{u}**", "italico": "__{u}__",
+               "tachado": "~~{u}~~", "negrito_so_no_esquema": "**https**{resto}",
+               "codigo": "`{u}`",
+               # negrito que fecha DENTRO do link ("**https://x.com**/a")
+               "negrito_so_no_dominio": "**https://x.com**{caminho}"}
+    aff = "https://aff.exemplo/LEO"
+    for u in urls:
+        for nome, molde in estilos.items():
+            for p in _PONTUACOES:
+                trecho = molde.format(u=u, resto=u[len("https"):],
+                                      caminho=u[len("https://x.com"):])
+                linha = f"Corre: {trecho}{p} fim"
+                caso = f"21.{u[14:] or 'raiz'}.{nome}.{p or 'nada'}"
+                r.check(links_de(linha) == [u], f"{caso}.ingestao", str(links_de(linha)))
+                r.check(urls_do_bloco(linha) == [u], f"{caso}.filtro_de_blocos",
+                        str(urls_do_bloco(linha)))
+                saida = remontar_com_mapa(f"🔥 Produto\n\n💵 R$ 10\n{linha}", {u: aff})
+                final, ents, pega = telegram(saida)
+                r.check(f"Corre: {aff}{p} fim" in final, f"{caso}.montagem", repr(final))
+                r.check(u not in final, f"{caso}.sem_origem", repr(final))
+                tachados = [pega(e) for e in ents if isinstance(e, MessageEntityStrike)]
+                r.check(tachados == ([aff] if nome == "tachado" else []),
+                        f"{caso}.tachado", str(tachados))
+                codigos = [pega(e) for e in ents if isinstance(e, MessageEntityCode)]
+                r.check(codigos == ([aff] if nome == "codigo" else []),
+                        f"{caso}.codigo", str(codigos))
+
+
 # ══════════════════════════════════════════════════════════════════
 # PARTE 6 — o parser real da Telethon
 # ══════════════════════════════════════════════════════════════════

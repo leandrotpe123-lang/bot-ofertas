@@ -67,7 +67,8 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
-__all__ = ["proteger_url", "codigo", "sem_estilo", "juntar_esquema", "separar_url"]
+__all__ = ["proteger_url", "codigo", "sem_estilo", "RE_URL_TEXTO",
+           "INICIO_URL", "juntar_esquema", "url_do_texto"]
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -116,42 +117,76 @@ def codigo(linha: str, codigos: Iterable[str]) -> str:
 
 
 # ─────────────────────────────────────────────────────────────────
-# URL FORMATADA PELA FONTE
+# URL NO TEXTO — REGRA ÚNICA
 # ─────────────────────────────────────────────────────────────────
-# `message.text` (Telethon) devolve o texto em markdown: quando a FONTE
-# formata o link, o delimitador cola na URL —
-#     "**https://x**"  "__https://x__"  "~~https://x~~"  "**https**://x"
-# Toda ponta que EXTRAI URL desse texto (ingestão → resolvedor de
-# afiliado, filtro de blocos, montagem → mapa de conversão) precisa ver
-# a MESMA URL real, sem o delimitador; senão o resolvedor recebe
-# "https://x**", nada converte e o post é descartado. A regra vive aqui
-# — o único módulo que conhece o dialeto — e as pontas a consomem.
+# `message.text` (Telethon) é markdown. Toda ponta que EXTRAI URL desse
+# texto precisa ver a MESMA URL real:
+#   · ingestão (links_de)        → é ela que o resolvedor de afiliado recebe
+#   · filtro de blocos           → decide se o bloco tem link convertido
+#   · montagem                   → troca a URL pela do afiliado (mapa)
+#   · sem_estilo                 → protege a URL ao tirar o estilo
+# Por isso o trecho de URL (RE_URL_TEXTO) e o que dele NÃO é URL
+# (url_do_texto) vivem só aqui. Divergir uma ponta da outra publica a
+# URL de ORIGEM: a ingestão converte "https://x", a montagem procura
+# "https://x**!" no mapa, não acha e cai no link da fonte.
+
+# O trecho de URL. Padrão IDÊNTICO ao histórico de pipeline/ingestao.py
+# (tests/test_eventos_entrada.py R02 compara o texto do padrão).
+RE_URL_TEXTO = re.compile(r'https?://[^\s\)\]>,"\'<\u200b\u200c\u200d\u2060]+')
+
+# Pontuação que fecha a frase, não a URL — a mesma que a ingestão sempre
+# tirou (F1.2-A2-E). "?" e "!" no MEIO ficam ("?b=1", "/a!b").
+_PONTUACAO_FIM_URL = '.,;)>]}!?'
+
+# Delimitadores do parser md da Telethon que COLAM na URL quando a fonte
+# formata o link: "**https://x**", "__https://x__", "~~https://x~~" e o
+# de código "`https://x`" (a crase nunca é caractere de URL: RFC 3986).
 _DELIM_COLADO = r'(?:\*\*|__|~~)'
+_RE_DELIM_NO_FIM = re.compile(r'(?:\*\*|__|~~|`)+$')
+
+# Início de URL, inclusive com o esquema partido pela formatação
+# ("https**://"): para quem só pergunta "esta linha tem link?" (filtro de
+# blocos) responder igual a quem extrai a URL.
+INICIO_URL = rf'https?{_DELIM_COLADO}*://'
+
 # Delimitador dentro do esquema: "**https**://x" → "**https://x" (o de
 # abertura fica: é estilo, e quem limpa estilo é `sem_estilo`).
 _RE_ESQUEMA_PARTIDO = re.compile(
     rf'(?<![\w/])(https?){_DELIM_COLADO}+(?=://)', re.I)
-# Delimitadores colados no FIM da URL capturada.
-_RE_DELIM_NO_FIM = re.compile(rf'{_DELIM_COLADO}+$')
 
 
 def juntar_esquema(texto: str) -> str:
     """Tira o delimitador que parte o esquema da URL ("https**://"),
-    para que as regex de URL a enxerguem. Não toca mais nada."""
+    para que RE_URL_TEXTO a enxergue. Não toca mais nada."""
     return _RE_ESQUEMA_PARTIDO.sub(r'\1', texto or "")
 
 
-def separar_url(token: str):
-    """(URL real, delimitadores colados no fim) de uma URL capturada no
-    texto markdown: "https://x**" → ("https://x", "**").
+def url_do_texto(trecho: str):
+    """(URL real, resto) de um trecho que RE_URL_TEXTO capturou.
 
-    Só o FIM: "__" no meio é parte de URL ("https://x.com/a__b"). O custo
-    conhecido é uma URL real terminada em "__", "**" ou "~~" — que o
-    parser da Telethon já não publicaria intacta."""
-    m = _RE_DELIM_NO_FIM.search(token or "")
-    if not m:
-        return token or "", ""
-    return token[:m.start()], token[m.start():]
+    `resto` é o que o trecho trazia DEPOIS da URL e não é dela — a
+    pontuação da frase e o delimitador do estilo, em qualquer ordem e
+    mistura ("**!", "__!", "~~}", "`.", ".**", "!?"). Quem publica devolve
+    o resto atrás da URL convertida: a pontuação é do conteúdo e o estilo
+    segue a regra de `sem_estilo` (ênfase sai; tachado e código ficam).
+
+    Regras, e só elas:
+      · do FIM, enquanto houver: pontuação de fim de frase, "**", "__",
+        "~~" e a crase de código — isso é o `resto`;
+      · "**" nunca é caractere de URL: sai também do MEIO, onde o negrito
+        da fonte abre ou fecha dentro do link ("**https://meli.la**/abc"
+        é https://meli.la/abc — cortar ali entregaria o domínio).
+    "__", "~~" e "?"/"!" no MEIO são URL ("/a__b", "?b=1", "/~user"). O
+    custo conhecido é uma URL real que TERMINE em "__", "~~" ou na
+    pontuação acima — a ingestão já não a entregava inteira."""
+    t = trecho or ""
+    nucleo = t
+    while True:
+        anterior = nucleo
+        nucleo = _RE_DELIM_NO_FIM.sub("", nucleo.rstrip(_PONTUACAO_FIM_URL))
+        if nucleo == anterior:
+            break
+    return nucleo.replace("**", ""), t[len(nucleo):]
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -161,14 +196,14 @@ def separar_url(token: str):
 #   ```…```        bloco monoespaçado
 #   `…`            código — é por ele que utils.cupom reconhece o cupom
 #   ](…)           destino de link markdown [rótulo](url)
-#   https://…      URL — termina antes de `**`: a fonte que põe a URL
-#                  inteira em negrito ("**https://x**") entrega o `**`
-#                  colado, e ele é estilo, não URL.
+#   https://…      URL — o MESMO trecho que a ingestão extrai
+#                  (RE_URL_TEXTO); o que vem colado depois dela e não é
+#                  URL (url_do_texto) é tratado como texto.
 _RE_PROTEGIDO = re.compile(
     r'```.*?```'
     r'|`[^`\n]+`'
     r'|\]\([^)\s]+\)'
-    r'|https?://(?:(?!\*\*)[^\s`])+',
+    r'|' + RE_URL_TEXTO.pattern,
     re.S,
 )
 
@@ -185,7 +220,8 @@ def _sem_enfase(trecho: str) -> str:
 
 def sem_estilo(texto: str) -> str:
     """Remove o negrito e o itálico que a FONTE aplicou, preservando
-    byte a byte o código (crases), as URLs e o destino de links.
+    byte a byte o código (crases) e o destino de links, e a URL real
+    (url_do_texto: "**" nunca é caractere de URL e sai também de dentro).
 
     É o que impede o "negrito pela metade" (a fonte marcava "**15% OFF**
     acima de **R$ 500**") e o negrito que atravessava linhas. Opera no
@@ -206,10 +242,11 @@ def sem_estilo(texto: str) -> str:
         partes.append(_sem_enfase(texto[pos:m.start()]))
         trecho = m.group(0)
         if trecho.lower().startswith(("http://", "https://")):
-            # "__"/"~~" colados no fim são estilo, não URL (separar_url).
-            url, cola = separar_url(trecho)
+            # O que colou depois da URL e não é dela (pontuação, "**",
+            # "__", "~~") é texto: a ênfase sai, o resto fica.
+            url, resto = url_do_texto(trecho)
             partes.append(url)
-            partes.append(_sem_enfase(cola))
+            partes.append(_sem_enfase(resto))
         else:
             partes.append(trecho)
         pos = m.end()

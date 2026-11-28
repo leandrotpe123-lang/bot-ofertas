@@ -158,9 +158,9 @@ def _separar_emoji_origem(linha: str):
     return linha.strip(), emoji
 
 
-_RE_URL_RENDER = re.compile(
-    r'https?://[^\s\)\]>,"\'<\u200b\u200c]+'
-)
+# Trecho de URL: o da regra única (utils.marcacao), o mesmo da ingestão e
+# do filtro de blocos — é a mesma URL que o mapa de conversão indexa.
+_RE_URL_RENDER = marcacao.RE_URL_TEXTO
 
 # ─────────────────────────────────────────────────────────────────
 # HELPERS
@@ -176,6 +176,19 @@ def _proteger_url_md(url: str) -> str:
     """
 
     return marcacao.proteger_url(url)
+
+
+def _url_publicada(trecho: str, mapa: Dict[str, str], so_url: bool = False) -> str:
+    """O trecho de URL como vai ao ar: a URL REAL (utils.marcacao — a mesma
+    que a ingestão entregou ao resolvedor, logo a chave do mapa) trocada
+    pela convertida, e o resto atrás dela — pontuação da frase e estilo da
+    fonte. Sem conversão no mapa, a URL real fica (não há outra).
+
+    Linha que é SÓ link não passa por `sem_estilo` depois: o resto é
+    limpo aqui ("**" sai, "!" e "~~" ficam)."""
+    url, resto = marcacao.url_do_texto(trecho)
+    publicada = _proteger_url_md(mapa.get(url, url))
+    return publicada + (marcacao.sem_estilo(resto) if so_url else resto)
 
 # ─────────────────────────────────────────────────────────────────
 # MOTOR SEMÂNTICO PROFISSIONAL
@@ -216,7 +229,7 @@ def _em_lista(linhas: List[str]) -> bool:
     pares = 0
     for i in range(len(linhas) - 1):
         atual, _ = _conteudo(linhas[i])
-        prox = linhas[i + 1].strip()
+        prox = _vista(linhas[i + 1])
         if (atual and papel.eh_rotulo_curto(atual)
                 and _RE_URL_RENDER.match(prox)
                 and not _RE_URL_RENDER.sub("", prox).strip()):
@@ -328,6 +341,12 @@ def _colar_links(itens) -> str:
 # MONTAGEM DE TEXTO
 # ─────────────────────────────────────────────────────────────────
 
+def _vista(linha: str) -> str:
+    """A linha como as perguntas de FORMA a veem ("é só um link?"): esquema
+    junto e sem estilo — a URL é a mesma da ingestão (utils.marcacao)."""
+    return marcacao.sem_estilo(marcacao.juntar_esquema(linha or "")).strip()
+
+
 def _conteudo(linha: str) -> tuple:
     """A linha como a classificação a vê: sem estilo e sem o emoji de
     início/fim da origem."""
@@ -360,7 +379,7 @@ def montar_texto(norm: MensagemNormalizada) -> str:
 
         l = linha.strip()
 
-        proxima_linha  = linhas[idx + 1] if idx + 1 < total_linhas else ""
+        proxima_linha  = _vista(linhas[idx + 1]) if idx + 1 < total_linhas else ""
 
         if not l:
             saida.append(("", None, _VAZIA))
@@ -389,33 +408,15 @@ def montar_texto(norm: MensagemNormalizada) -> str:
 
             for u in urls_na_linha:
 
-                uc = u.rstrip('.,;)>')
-
-                url_final = mapa.get(uc, uc)
-
-                saida.append((_proteger_url_md(url_final), None, _SO_URL))
+                saida.append((_url_publicada(u, mapa, so_url=True), None, _SO_URL))
 
             continue
 
         # ─────────────────────────────────────────────
         # URL inline
         # ─────────────────────────────────────────────
-        def _sub_url(m: re.Match) -> str:
-
-            u = m.group(0).rstrip('.,;)>')
-
-            # Delimitador da fonte colado na URL ("https://x**"): o mapa é
-            # indexado pela URL REAL (ingestão: links_de); o delimitador
-            # volta depois do link convertido e sai com o estilo.
-            real, cola = marcacao.separar_url(u)
-            if u not in mapa and cola and real in mapa:
-                return _proteger_url_md(mapa[real]) + cola
-
-            url_final = mapa.get(u, m.group(0))
-
-            return _proteger_url_md(url_final)
-
-        l = _RE_URL_RENDER.sub(_sub_url, l).strip()
+        l = _RE_URL_RENDER.sub(
+            lambda m: _url_publicada(m.group(0), mapa), l).strip()
 
         # Estilo da fonte sai DEPOIS da troca de URL: a busca no mapa usa
         # a URL exatamente como a ingestão a capturou (mesma conversão de
