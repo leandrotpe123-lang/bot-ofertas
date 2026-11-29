@@ -84,9 +84,8 @@ _DB_PATH         = os.environ.get("DB_PATH", "foguetao.db")
 _DB_MONTAGENS_PERSISTENTES = tuple(dict.fromkeys(
     p for p in (os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", ""), "/data") if p
 ))
-# Link convertido sem uso há 30 dias sai do cache (cada uso renova o
-# prazo). Medido: 100 mil links = 22 MB e 0,03 ms por consulta.
-TTL_LINK_INATIVO = 30 * 86400
+# Link convertido (links_cache) NÃO expira: fica no banco até o dono
+# limpar (29/11/2026). Ver database_manutencao.
 
 # ── Pillow ────────────────────────────────────────────────────────
 try:

@@ -68,6 +68,12 @@ def registrar_link(url_original: str, afiliacao: Afiliacao | str,
     fins de organização e observabilidade.
 
     Reproduz o comportamento de gravação atual das plataformas.
+
+    SÓ CONVERTIDO (regra do dono, 29/11/2026): o banco guarda sem prazo
+    (database_manutencao), então só se registra o que é do dono — a
+    conversão, ou o link fixo dele. Quem sabe o que é conversão é a
+    plataforma; os pontos que gravam são um inventário fechado
+    (tests/test_links_convertidos_permanentes.py, teste 03).
     """
     if not url_original or not afiliacao:
         return
