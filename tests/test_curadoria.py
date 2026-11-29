@@ -1165,7 +1165,10 @@ def test_20_catalogo(r):
             and {"curadoria.portao.retida", "curadoria.aval.registrado"} <= catalogo.LOCAIS,
             "20.via_e_locais")
     tipos = {k: v for k, v in catalogo.TIPOS.items() if not k.startswith("curadoria.")}
-    enums = {k: (v - {"CURADORIA"} if k == "via" else v) for k, v in catalogo.ENUMS.items()}
+    # sem o delta da curadoria nem o das frentes posteriores (via TRANSITORIA,
+    # lista própria ML, 29/11/2026 — o teste dela pina o próprio delta)
+    enums = {k: (v - {"CURADORIA", "TRANSITORIA"} if k == "via" else v)
+             for k, v in catalogo.ENUMS.items()}
     locais = {x for x in catalogo.LOCAIS if not x.startswith("curadoria.")}
     r.check(catalogo._hash(tipos, enums, locais) == "cc6d521b1ee65714",
             "20.sem_o_delta_e_o_catalogo_anterior")

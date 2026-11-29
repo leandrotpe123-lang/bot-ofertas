@@ -668,7 +668,9 @@ ARQ_CURADORIA = "pipeline/curadoria.py"
 
 def _sem_curadoria():
     tipos = {k: v for k, v in catalogo.TIPOS.items() if k not in TIPOS_CURADORIA}
-    enums = {k: (v - {"CURADORIA"} if k == "via" else v) for k, v in catalogo.ENUMS.items()}
+    # e a via TRANSITORIA (lista própria ML, 29/11/2026), frente posterior
+    enums = {k: (v - {"CURADORIA", "TRANSITORIA"} if k == "via" else v)
+             for k, v in catalogo.ENUMS.items()}
     return tipos, enums, catalogo.LOCAIS - LOCAIS_CURADORIA
 
 

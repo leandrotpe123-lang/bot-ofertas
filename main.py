@@ -69,6 +69,7 @@ from pipeline import convergencia
 from pipeline import curadoria
 from pipeline import origem_apagada
 from pipeline import post_apagado
+from pipeline import reinjecao
 from pipeline import sucessao
 
 import plataformas
@@ -484,6 +485,9 @@ async def _preparar_processo() -> bool:
     origem_apagada.instalar(client, fontes)
     sucessao.instalar(client, fontes, processar,
                       functools.partial(origem_apagada.apagadas, via="SUCESSAO"))
+    # [Lista própria ML] Conversão que falhou por atraso do Mercado Livre
+    # ganha UMA nova passagem pelo MESMO ponto de entrada (via TRANSITORIA).
+    reinjecao.instalar(client, fontes, processar)
     # [Frente M] O DONO apagou um post do canal → a campanha segue no post
     # que ficou (fusão) e o espelho sai junto; sem post que ficou, o
     # apagado fica apagado até o fim da vida. Handler só sobre o destino;

@@ -160,8 +160,15 @@ _MARCA = contextvars.ContextVar("bancada_a2o_marca", default=None)
 # Variável NÃO registrada (L09): a trava tem de acusá-la.
 _ESTRANHA = contextvars.ContextVar("bancada_a2o_estranha", default=None)
 # As ÚNICAS ContextVar que o contexto vazio pode descartar — por IDENTIDADE:
-# a execução e o adiamento da coleta, e a marca desta bancada.
-_CONHECIDAS = frozenset({coleta._EXEC, coleta._ADIAMENTO, _MARCA})
+# a execução e o adiamento da coleta, a marca desta bancada e o pedido de
+# conversão transitória.
+# REAVALIAÇÃO A2-O (lista própria ML, 29/11/2026): `transitorio._ATUAL` é o
+# pedido de UMA mensagem — a plataforma o preenche durante a conversão e a
+# pipeline o lê logo depois, na mesma task. Tarefa independente não o usa e
+# NÃO pode herdá-lo (um pedido alheio, de uma mensagem já descartada):
+# o contexto vazio continua certo para todas.
+import transitorio                                              # noqa: E402
+_CONHECIDAS = frozenset({coleta._EXEC, coleta._ADIAMENTO, _MARCA, transitorio._ATUAL})
 _REAVALIAR = "reavaliar o contexto vazio das tarefas independentes (A2-O)"
 
 
@@ -774,9 +781,11 @@ def _estranhas(c):
 
 def _criador_esperado(modo, cen):
     """O contexto EXATO de quem cria a task independente na task da fila:
-    a marca; ligado, a execução; com adiar() aberto (ligado ou sabotado,
-    em que o anel existe), o adiamento."""
-    e = {_MARCA}
+    a marca; o pedido de conversão transitória (a pipeline o abre em toda
+    passagem de mensagem, antes de normalizar — em qualquer modo);
+    ligado, a execução; com adiar() aberto (ligado ou sabotado, em que o
+    anel existe), o adiamento."""
+    e = {_MARCA, transitorio._ATUAL}
     if modo == "ligado":
         e.add(coleta._EXEC)
     if cen == "ADIA" and modo != "desligado":
@@ -891,6 +900,10 @@ _INVENTARIO = {
     ("pipeline/curadoria.py", "encerrar", "gather"): "shutdown: varredura e liberações canceladas (aguardado)",
     ("pipeline/curadoria.py", "_identificar", "gather"): "AGUARDADA dentro da observação do aval (contexto vazio)",
     ("pipeline/post_apagado.py", "encerrar", "gather"): "shutdown: tasks da frente M canceladas (aguardado)",
+    # [Lista própria ML] UMA nova passagem da mensagem cuja conversão falhou
+    # por atraso do ML: nasce DENTRO da execução da MENSAGEM e vive mais que ela
+    ("pipeline/reinjecao.py", "agendar", "create_task"): "INDEPENDENTE: contexto vazio (reinjeção transitória)",
+    ("pipeline/reinjecao.py", "agendar", "add_done_callback"): "CALLBACK: _TAREFAS.discard",
 }
 
 
@@ -981,14 +994,18 @@ def test_e03_as_unicas_contextvar_sao_as_da_coleta(r):
             if isinstance(n, ast.Call) and id(n.func) in ids:
                 criadas.append((rel, ast.unparse(n.args[0]) if n.args else "?"))
     r.check(sorted(criadas) == [("eventos/coleta.py", "'eventos_adiamento'"),
-                                ("eventos/coleta.py", "'eventos_execucao'")],
+                                ("eventos/coleta.py", "'eventos_execucao'"),
+                                # reavaliada (A2-O): ver _CONHECIDAS
+                                ("transitorio.py", "'conversao_transitoria'")],
             "E03.so_execucao_e_adiamento", f"ContextVar nova: {_REAVALIAR} — {sorted(criadas)}")
-    r.check(citacoes == {"eventos/coleta.py"}, "E03.contextvar_so_citada_na_coleta",
+    r.check(citacoes == {"eventos/coleta.py", "transitorio.py"}, "E03.contextvar_so_citada_na_coleta",
             f"ContextVar citada fora da coleta: {_REAVALIAR} — {sorted(citacoes)}")
     r.check(importadores == {"eventos/coleta.py", "main.py", "pipeline/comentarios.py",
                              "pipeline/convergencia.py",
                              "pipeline/curadoria.py", "pipeline/espelho_cupons.py",
-                             "pipeline/post_apagado.py"},
+                             "pipeline/post_apagado.py",
+                             # contexto vazio da reinjeção e a ContextVar reavaliada
+                             "pipeline/reinjecao.py", "transitorio.py"},
             "E03.importadores_de_contextvars_lista_fechada",
             f"importador novo de contextvars: {_REAVALIAR} — {sorted(importadores)}")
 
@@ -1076,7 +1093,7 @@ def test_e05_callbacks_de_termino_so_limpam_estrutura(r):
                 ok = _so_limpa_estrutura(arg)
             if not ok:
                 ruins.append((rel, dono, ast.unparse(arg)[:80] if arg is not None else "?"))
-    r.check(len(sitios) == 11 and ruins == [], "E05.callbacks_so_limpam_estrutura",
+    r.check(len(sitios) == 12 and ruins == [], "E05.callbacks_so_limpam_estrutura",
             f"sitios={len(sitios)} ruins={ruins}")
 
 

@@ -34,15 +34,20 @@ LK = "plataformas/mercadolivre/links.py"
 NL = "pipeline/normalizacao_links.py"
 NZ = "pipeline/normalizacao.py"
 DB = "database_lista_ml.py"
+TR = "transitorio.py"
+RJ = "pipeline/reinjecao.py"
+OP = "pipeline/orchestrator_pipeline.py"
 
 # (arquivo, trecho original, sabotagem, garantia que cai)
 MUTACOES = [
     # a NOSSA lista tem de ser PÚBLICA (produção, 27/11/2026)
     (LP, '            if not reg.get("publica"):', "            if False:",
      "nunca torna pública (o defeito de 27/11)"),
-    (LP, "                if not await _tornar_publica(origem, lista, credencial, geracao, validar):\n"
+    (LP, "                if not await _tornar_publica(origem, lista, credencial, geracao, validar,\n"
+         "                                             recem=bool(pre.aceitos)):\n"
          "                    return AUSENTE",
-         "                await _tornar_publica(origem, lista, credencial, geracao, validar)",
+         "                await _tornar_publica(origem, lista, credencial, geracao, validar,\n"
+         "                                      recem=bool(pre.aceitos))",
      "segue (compartilha e publica) mesmo sem ficar pública"),
     (LP, "    if not banco.db_lista_marcar_publica(origem, lista):\n        log_nrm.warning(\"🛒 ML lista própria: tornada pública",
          "    if False:\n        log_nrm.warning(\"🛒 ML lista própria: tornada pública",
@@ -293,6 +298,58 @@ MUTACOES = [
     (LP, "    confirmados = [i for i in esperados if vistos is not None and i in vistos]",
          "    confirmados = list(esperados)", "validação completa sem ver os itens"),
     (LP, "_PROVA_TENTATIVAS = 2", "_PROVA_TENTATIVAS = 1", "prova sem segunda leitura"),
+    # atraso do Mercado Livre (produção, 27–28/11)
+    (LP, '_PUBLICA_ESPERAS = _esperas_crescentes(0.5, ajustes.numero("ML_LISTA_PUBLICA_TETO_S", 10))',
+         "_PUBLICA_ESPERAS = ()", "desiste da 'pública' atrasada sem esperar (19:16:14)"),
+    (LP, "    if recem:\n        det = await _aguardar_publica(lista, det, credencial, geracao)",
+         "    if False:\n        det = await _aguardar_publica(lista, det, credencial, geracao)",
+     "não espera a 'pública' depois de incluir"),
+    (LP, "                                             recem=bool(pre.aceitos)):",
+         "                                             recem=True):", "espera a 'pública' sem ter incluído"),
+    (LP, "        if not _publica_bloqueada(det):\n            break",
+         "        if False:\n            break", "continua esperando depois de liberar"),
+    (LP, "    return valor is not None and desabilitada",
+         "    return valor is not None", "espera com a 'pública' habilitada"),
+    (LP, '_CONFIRMA_ESPERAS = _esperas_crescentes(1, ajustes.numero("ML_LISTA_CONFIRMA_TETO_S", 30))',
+         "_CONFIRMA_ESPERAS = (2, 2)", "recém-aceito volta a 3 leituras de 2 s (00:17:06)"),
+    (LP, "    esperas = (_CONFIRMA_ESPERAS if esperar\n"
+         "               else (_CONFIRMA_ESPERA_S,) * (_CONFIRMA_TENTATIVAS - 1))",
+         "    esperas = _CONFIRMA_ESPERAS", "lista que não abre espera 30 s"),
+    (LP, '    if vistos is not None and esperar:\n        transitorio.pedir("nao_visto")',
+         '    if False:\n        transitorio.pedir("nao_visto")', "não visto não pede reinjeção"),
+    (LP, '        if atrasada:\n            transitorio.pedir("publica_desabilitada")',
+         '        if False:\n            transitorio.pedir("publica_desabilitada")',
+     "'pública' atrasada não pede reinjeção"),
+    (LP, "                    parou = True                # o ML pediu para esperar: nada mais agora\n"
+         '                    transitorio.pedir("http_transitorio")',
+         "                    parou = True                # o ML pediu para esperar: nada mais agora",
+     "429 na inclusão não pede reinjeção"),
+    (LP, '        elif (falha_status or exc.status) in cliente_listas.TRANSITORIOS:\n'
+         '            transitorio.pedir("http_transitorio")',
+         '        elif False:\n            transitorio.pedir("http_transitorio")',
+     "429 nos detalhes não pede reinjeção"),
+    (TR, "        if pedido is not None and pedido.motivo is None and motivo in MOTIVOS:",
+         "        if pedido is not None and pedido.motivo is None:",
+     "motivo fora da lista fechada pede reinjeção"),
+    (RJ, "    if chave in _FEITAS:", "    if False:", "reinjeta a mesma mensagem mais de uma vez"),
+    (RJ, '        await _estado["despachar"](EventoRecuperado(m, via=VIA), is_edit=True)',
+         '        await _estado["despachar"](EventoRecuperado(m, via=VIA), is_edit=False)',
+     "reinjeta como mensagem nova (a idempotência barra)"),
+    (RJ, '        await _estado["despachar"](EventoRecuperado(m, via=VIA), is_edit=True)',
+         '        await _estado["despachar"](EventoRecuperado(m), is_edit=True)',
+     "reinjeção com a via da recuperação"),
+    (RJ, '        if m is None or getattr(m, "action", None) is not None:',
+         "        if False:", "reinjeta mensagem apagada na fonte"),
+    (RJ, '    if _estado["cliente"] is None or g._encerrando:',
+         '    if _estado["cliente"] is None:', "reinjeta durante o encerramento"),
+    (RJ, "    while len(_FEITAS) > _MAX_LEMBRADAS:", "    while False:", "memória da reinjeção sem limite"),
+    (RJ, "        _reinjetar(chave, motivo), context=contextvars.Context())",
+         "        _reinjetar(chave, motivo))", "a reinjetada herda o contexto da que falhou"),
+    (OP, "        if pedido.motivo:\n            reinjecao.agendar(bruta.chat, msg_id, pedido.motivo)",
+         "        reinjecao.agendar(bruta.chat, msg_id, pedido.motivo)",
+     "agenda reinjeção sem pedido transitório"),
+    (OP, "    pedido = transitorio.abrir()", "    pedido = transitorio.Pedido()",
+     "o pedido não chega à plataforma"),
 ]
 
 

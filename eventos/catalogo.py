@@ -84,7 +84,8 @@ TIPOS: Dict[str, Optional[str]] = {
 }
 
 ENUMS: Dict[str, FrozenSet[str]] = {
-    "via": frozenset({"TELEGRAM", "RECUPERACAO", "SUCESSAO", "CURADORIA"}),
+    "via": frozenset({"TELEGRAM", "RECUPERACAO", "SUCESSAO", "CURADORIA",
+                      "TRANSITORIA"}),
     "tipo_execucao": frozenset({"MENSAGEM", "EXCLUSAO", "MANUTENCAO"}),
     "resultado_execucao": frozenset({
         "DESCARTADA", "PUBLICADA", "RENASCIDA", "EVOLUIDA", "SINCRONIZADA",
