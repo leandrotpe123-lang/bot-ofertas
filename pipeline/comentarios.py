@@ -88,7 +88,7 @@ from database_curadoria import ERRO as CURADORIA_ERRO
 from database_curadoria import LIBERANDO, REAVALIANDO, RETIDA
 from logger import log_out
 from pipeline import comentario_sinal as sinal
-from pipeline import curadoria, origem, saida
+from pipeline import curadoria, espelho_cupons, origem, saida
 from pipeline.exclusao import lock_post
 from pipeline.filtros_linha import sem_convites
 from pipeline.ingestao import links_de
@@ -478,8 +478,12 @@ async def _repassar_um(chat: str, msg_id: int, alvos, texto: str, familias,
                           f"sem prova do envio")
             return "falhou"
         db_comentario_desfecho(chat, msg_id, ENVIADO, int(rid), time.time())
+        # A cópia do post no canal de cupons recebe a mesma resposta (na
+        # fila do post de lá; nunca aguardada — espelho_cupons.responder).
+        cupons = espelho_cupons.responder(dest, texto) is not None
         log_out.info(f"💬 [COMENTARIO_OK] {nome} id={msg_id} → lote={publicados} "
-                     f"post:{dest} ({como}) resposta={rid} texto={texto!r}")
+                     f"post:{dest} ({como}) resposta={rid} texto={texto!r}"
+                     + (" +cupons" if cupons else ""))
         return "enviado"
 
 
