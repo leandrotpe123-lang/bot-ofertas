@@ -383,10 +383,10 @@ async def afilia(url: str, sessao: aiohttp.ClientSession) -> object:
     netloc = _netloc(url)
     _perf_entrada(url)
 
-    # Domínio de repasse direto: devolvido sem afiliação.
+    # Domínio de repasse direto: devolvido sem afiliação — e sem cache:
+    # não é conversão (só convertido é guardado; utils.cache_links).
     if _bate_dominio(netloc, _REPASSE_DIRETO):
         log_nrm.info(f"↩️ SHP repasse direto: {url[:60]}")
-        registrar_link(url, url, _IDENTIFICADOR)
         _perf_marca("repasse")
         return url
 

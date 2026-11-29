@@ -1,7 +1,14 @@
 """Camada 7 — Banco / Manutenção e diagnóstico.
 
-Responsabilidade ÚNICA: retenção (varredura por TTL sobre TODAS as
-tabelas) e contagem para diagnóstico.
+Responsabilidade ÚNICA: retenção (varredura por TTL sobre as tabelas de
+estado) e contagem para diagnóstico.
+
+FICAM SEM PRAZO as duas tabelas de URL: `short_links` (link publicado
+continua valendo) e `links_cache` — o link CONVERTIDO para o dono é
+guardado para sempre e reaproveitado sem chamar a API de novo; limpar é
+decisão dele (pedido de 29/11/2026; antes: 30 dias sem uso → saía).
+Medido: 100 mil links = 22 MB e 0,03 ms por consulta; em 29/11 eram
+16.939.
 
 É o único módulo do banco que atravessa domínios de propósito: a
 limpeza é transversal por natureza. Por isso NÃO mora na conexão —
@@ -14,7 +21,6 @@ Extraído de database sem qualquer alteração de comportamento.
 from __future__ import annotations
 import time
 
-from config import TTL_LINK_INATIVO
 from logger import log_db
 
 # Contrato INTERNO da camada — ver cabeçalho de database_conexao.
@@ -26,7 +32,7 @@ def db_limpar():
     try:
         agora = time.time()
         with _db() as db:
-            db.execute("DELETE FROM links_cache  WHERE ts<?", (agora - TTL_LINK_INATIVO,))
+            # links_cache e short_links: sem prazo (ver o cabeçalho).
             db.execute("DELETE FROM post_estado  WHERE ts<?", (agora - 30 * 86400,))
             db.execute("DELETE FROM oferta_index WHERE ts<?", (agora - 30 * 86400,))
             db.execute("DELETE FROM cupom_idx    WHERE ts<?", (agora - 30 * 86400,))

@@ -1,6 +1,6 @@
 """
 SHOPEE — carteira e carrinho com o NOSSO link fixo, na hora; cache por
-destino; teto de tempo da API; cache de links por 30 dias.
+destino; teto de tempo da API; cache de links sem prazo.
 
 Pedido do operador (02/10): os links "Resgate aqui" e "Carrinho" da Fada
 e do Promotom levam sempre às mesmas páginas (carteira de cupons e
@@ -31,7 +31,8 @@ verdade (aiohttp).
   09  cache por destino só reusa link feito pela API
   10  recuperação não grava destino
   11  teto: tentativa travada abandonada; prazos crescentes; pior caso
-  12  cache de links: 30 dias sem uso → sai; com uso → fica
+  12  cache de links SEM PRAZO (dono, 29/11; antes 30 dias sem uso → saía):
+      8, 29, 31 e 400 dias sem uso ficam; o uso renova o último uso
 
     python tests/test_shopee_fixos.py
 """
@@ -503,10 +504,11 @@ def test_11_teto_da_api(r):
     r.check(link == "https://s.shopee.com.br/OK1" and len(chegadas) == 1, "11.normal")
 
 
-def test_12_cache_30_dias(r):
-    r.check(config.TTL_LINK_INATIVO == 30 * 86400, "12.ttl_30_dias", str(config.TTL_LINK_INATIVO))
-    from database_manutencao import TTL_LINK_INATIVO
-    r.check(TTL_LINK_INATIVO == 30 * 86400, "12.limpeza_usa_30_dias")
+def test_12_cache_sem_prazo(r):
+    # Regra do dono (29/11/2026): link convertido fica no banco para sempre
+    # — sai só pela limpeza dele. Antes: 30 dias sem uso → saía (os checks
+    # 12.ttl_30_dias / 12.mais_de_30_sai pinavam a regra antiga).
+    r.check(not hasattr(config, "TTL_LINK_INATIVO"), "12.sem_ttl_no_config")
     agora = time.time()
 
     def gravar(url, idade_dias):
@@ -524,16 +526,18 @@ def test_12_cache_30_dias(r):
         gravar(S + "D8", 8)            # morreria com 7 dias
         gravar(S + "D29", 29)
         gravar(S + "D31", 31)
+        gravar(S + "D400", 400)
         gravar(S + "USO", 40)
         _limpar_memoria()
         consultar_link(S + "USO")      # usado hoje: renova
         db_limpar()
-        return existe(S + "D8"), existe(S + "D29"), existe(S + "D31"), existe(S + "USO")
-    d8, d29, d31, uso = _com_rede(_Rede(_proibida, api=_proibida), fluxo)
+        return (existe(S + "D8"), existe(S + "D29"), existe(S + "D31"),
+                existe(S + "D400"), existe(S + "USO"))
+    d8, d29, d31, d400, uso = _com_rede(_Rede(_proibida, api=_proibida), fluxo)
     r.check(d8 is not None and d29 is not None, "12.ate_30_dias_fica", f"{d8} {d29}")
-    r.check(d31 is None, "12.mais_de_30_sai", str(d31))
+    r.check(d31 is not None and d400 is not None, "12.mais_de_30_fica", f"{d31} {d400}")
     r.check(uso is not None and uso[0] > agora - 60, "12.uso_renova", str(uso))
 
 
 if __name__ == "__main__":
-    sys.exit(rodar(globals(), "SHOPEE · carteira/carrinho fixos, destino, teto, 30 dias"))
+    sys.exit(rodar(globals(), "SHOPEE · carteira/carrinho fixos, destino, teto, cache sem prazo"))
