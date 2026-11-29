@@ -2,8 +2,9 @@
 CANAL DE CUPONS — o post de CUPOM sai no principal e no
 @FullPromotionCupons.
 
-Regra: o post cuja composição é de cupom (cupom com ou sem código,
-nenhum produto) sai nos dois canais sem um esperar o outro: SEM mídia,
+Regra: o post que não é produto (cupom com ou sem código, campanha,
+lista, cashback — a linha da Fada dos Cupons, dono em 29/11/2026; ver
+tests/test_cupons_campanhas.py) sai nos dois canais sem um esperar o outro: SEM mídia,
 os dois envios começam no mesmo instante; COM mídia, o principal sai
 sozinho e a cópia começa logo depois, com a foto já publicada por
 referência (nunca dois envios de mídia do mesmo post ao mesmo tempo —
@@ -24,7 +25,8 @@ Links curtos são bloqueados aqui: URLs longas de produto/lista sintéticas.
   02  cupom com foto publicado → o principal sai sozinho (caminho de
       sempre) e a cópia logo depois: a mesma foto por referência, texto
       cru e entidades, sem upload nem preparo à parte, vínculo gravado
-  03  produto → nenhuma operação no canal de cupons
+  03  produto → nenhuma operação no canal de cupons; a página Amazon PSP
+      (campanha) → uma mensagem lá (até 29/11/2026: nenhuma)
   04  desligado (sem CANAL_CUPONS) → zero operação, zero task
   05  VELOCIDADE: canal de cupons lento (1,5 s): a cópia sai logo depois
       do principal e o principal não atrasa
@@ -419,10 +421,17 @@ def test_02_cupom_publicado_vai_aos_dois_canais(r):
 def test_03_produto_nao_vai_ao_canal_de_cupons(r):
     async def corpo(c):
         await pub(foto(msg(SAMUEL, AOC32, urls_longas=[PRODUTO_URL, LIVE_URL])), score=5)
-        await pub(msg(SAMUEL, PSP, urls_longas=[PSP_URL], plat="amazon"), score=5)
     c = cenario(corpo)
-    r.check(len(c.no_canal(GRUPO_DESTINO)) == 2 and not c.ops_em(CANAL),
+    r.check(len(c.no_canal(GRUPO_DESTINO)) == 1 and not c.ops_em(CANAL),
             "03.zero_operacao_no_canal_de_cupons", str(c.ops_em(CANAL)))
+
+    # Regra do dono (29/11/2026): campanha vai ao canal de cupons. Antes
+    # este teste exigia zero operação também para a página PSP.
+    async def corpo_psp(c):
+        await pub(msg(SAMUEL, PSP, urls_longas=[PSP_URL], plat="amazon"), score=5)
+    c = cenario(corpo_psp)
+    r.check(len(c.no_canal(GRUPO_DESTINO)) == 1 and len(c.no_canal(CANAL)) == 1,
+            "03.campanha_psp_vai_ao_canal_de_cupons", str(c.ops_em(CANAL)))
 
 
 def test_04_desligado_e_inerte(r):

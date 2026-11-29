@@ -1,10 +1,14 @@
 """
-Canal de cupons — o post de CUPOM sai nos DOIS canais.
+Canal de cupons — o post que NÃO é produto sai nos DOIS canais.
 
 Responsabilidade ÚNICA: publicar no canal de cupons (CANAL_CUPONS),
-junto com o canal principal, todo post cuja composição é de
-cupom (resolucao_identidade.eh_identidade_cupom: cupom com ou sem código
-e nenhum produto), e manter as duas mensagens iguais depois.
+junto com o canal principal, todo post que não exibe produto — cupom com
+ou sem código, campanha, lista, cashback, url e texto (`_eh_do_canal`) —,
+e manter as duas mensagens iguais depois. É a linha dos posts da Fada dos
+Cupons (pedido do dono, 29/11/2026): cupom E campanha passam (a da Amazon,
+o PSP, principalmente); produto não passa, nem produto com cupom. Antes:
+só composição de CUPOM (resolucao_identidade.eh_identidade_cupom), e a
+campanha ficava só no principal (Fada dos Cupons 19170, PSP, 29/11).
   - não decide nada: texto, mídia, família e score continuam decididos
     UMA vez, sob os locks de sempre; o canal de cupons recebe a MESMA
     operação, com o mesmo texto e a mesma imagem;
@@ -176,10 +180,43 @@ async def encerrar() -> None:
         await asyncio.gather(*pendentes, return_exceptions=True)
 
 
+# ── O que vai ao canal de cupons ─────────────────────────────────────
+# Tudo o que NÃO é produto. Duas listas FECHADAS, ambas conferidas pelo
+# teste contra o núcleo (espécie ou fato novo não entra calado):
+#   · espécies de âncora (resolucao_identidade): cupom com código (`cup`) e
+#     sem código (`cupb`), destino/lista (`dest`), campanha (`camp`),
+#     cashback (`cash`), `url` e `txt`;
+#   · fatos que o post EXIBE sem serem âncora (familia): a página do cupom
+#     sem código (`link`) e o código escrito sem crase (`cupt`) — descrevem
+#     o texto, não decidem nada aqui.
+# A composição de CUPOM vai como sempre (eh_identidade_cupom, intocada);
+# além dela, vai a composição sem produto cujas âncoras são TODAS de
+# espécie conhecida — âncora fora da lista deixa o post só no principal
+# (na dúvida, não publica).
+_ESPECIES_DO_CANAL = frozenset({"cup", "cupb", "dest", "camp", "cash", "url", "txt"})
+_FATOS_EXIBIDOS = frozenset({"link", "cupt"})
+
+
+def _segmento(chave: str):
+    partes = (chave or "").split("|", 2)
+    return partes[1] if len(partes) == 3 and partes[2] else None
+
+
+def _eh_do_canal(chaves) -> bool:
+    """Estas chaves exibidas são de um post do canal de cupons?"""
+    chaves = list(chaves or ())
+    if eh_identidade_cupom(chaves):
+        return True                       # composição de cupom: o de sempre
+    ancoras = [k for k in chaves if _segmento(k) not in _FATOS_EXIBIDOS]
+    # Produto (`<plat>|<id>`) não tem espécie: nunca está na lista e deixa o
+    # post fora, sozinho ou junto de campanha. Sem âncora (só fato): fora.
+    return bool(ancoras) and all(_segmento(k) in _ESPECIES_DO_CANAL for k in ancoras)
+
+
 # ── Simultâneo (chamado pelos aplicadores ANTES do I/O do principal) ──
 def vai_para_cupons(chaves) -> bool:
     """O post (por estas âncoras exibidas) sai também no canal de cupons?"""
-    return _aberto and eh_identidade_cupom(chaves)
+    return _aberto and _eh_do_canal(chaves)
 
 
 def _copia(img):
@@ -281,8 +318,8 @@ def conteudo(msg_id_dest: int, midia: bool = False, *, rastro=None) -> None:
     obsoleto (ver A MAIS NOVA VALE no cabeçalho)."""
     if not _aberto or db_espelho_get(msg_id_dest) == _AUSENTE:
         return            # cópia AUSENTE: apagado fica apagado (ver FALHA)
-    if not (_tem_mensagem(msg_id_dest) or eh_identidade_cupom(db_exibida(msg_id_dest))):
-        return            # nem é cupom, nem tem mensagem lá (produto): nada a fazer
+    if not (_tem_mensagem(msg_id_dest) or _eh_do_canal(db_exibida(msg_id_dest))):
+        return            # nem é do canal, nem tem mensagem lá (produto): nada a fazer
     versao = next(_versoes)
     _pedidos[msg_id_dest] = (versao, _pedidos.get(msg_id_dest, (0, False))[1] or bool(midia))
     med = _medida(msg_id_dest, rastro, midia)
@@ -469,7 +506,7 @@ async def _reconciliar(mid: int, midia: bool, principal=None) -> str:
     esp = db_espelho_get(mid)
     if esp == _AUSENTE:
         return "ausente"                  # sumiu sem ter sido o worker: não recria
-    cupom = eh_identidade_cupom(db_exibida(mid))
+    cupom = _eh_do_canal(db_exibida(mid))
     if esp is None and not cupom:
         return "nao_cupom"
     if esp is not None and not cupom:
