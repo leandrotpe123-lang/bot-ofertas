@@ -54,11 +54,17 @@ FLUXO (sob o lock da lista de origem)
      incluídos depois). Uma vez por lista: o fato só é gravado depois de
      o servidor aceitar, e o bot nunca desfaz uma escolha posterior do
      dono (lista que voltou a ser privada não abre → não publica). Não
-     ficou pública → não compartilha nem publica (validar: INCOMPLETA)
+     ficou pública → não compartilha nem publica (validar: INCOMPLETA).
+     ATRASO (produção, 27/11 19:16:14 → 19:16:16): logo depois de incluir,
+     o ML ainda diz "Pública: disabled" e habilita segundos depois. Com
+     itens incluídos NESTA passagem, "disabled" é relido com espera
+     CRESCENTE até ~10 s (_PUBLICA_ESPERAS) antes de desistir
   3b. link: o do registro, ou o do Compartilhar (falha ao GRAVAR o link
      não impede publicar — o Compartilhar devolve o mesmo depois)
   4. itens: a VERDADE é a NOSSA lista pública. Lê; inclui só o que não
-     aparece; o que a API aceitou é relido (até 3 vezes) até aparecer.
+     aparece; o que a API aceitou é relido com espera CRESCENTE até ~30 s
+     (_CONFIRMA_ESPERAS) até aparecer — meli.la/1AoXPNh (28/11 00:17:01 →
+     00:17:06): três releituras de 2 s não bastavam.
      Lista pública ilegível → não inclui nem publica. Relatório: COMPLETA
      n/n ou INCOMPLETA com recusados pelo ML, pendentes e não vistos.
   5. POLÍTICA: publica só quando TODO item esperado aparece na lista
@@ -69,6 +75,20 @@ FLUXO (sob o lock da lista de origem)
   6. PROVA antes de publicar (anônima): o link curto leva a
      `/social/<NOSSA tag>/lists/<NOSSA lista>`, e a página confirma a
      lista, o perfil e pelo menos um item. Sem prova, AUSENTE.
+
+TRANSITÓRIO: quando a passagem não publica por um motivo que passa
+sozinho — aceito e ainda não visto, "Pública" ainda desabilitada depois
+de incluir, ou o ML pedindo espera (408/425/429) — ela o declara
+(`transitorio.pedir`); a mensagem que terminar sem link ganha UMA nova
+passagem pelo ponto de entrada (pipeline.reinjecao). Nada aqui publica
+por conta disso: a passagem seguinte exige as mesmas provas.
+
+ESPERA × LANE: estas esperas acontecem DENTRO da passagem, e a lane é
+sequencial por fonte — enquanto uma mensagem espera, a fonte dela
+espera junto (as outras fontes não). Por isso as esperas só acontecem
+logo depois de uma inclusão desta passagem, param no primeiro sinal do
+servidor e têm teto (ML_LISTA_PUBLICA_TETO_S, ML_LISTA_CONFIRMA_TETO_S);
+o atraso maior que o teto é da reinjeção, fora da lane.
 
 Lista nossa nunca é apagada: post antigo com link morto é pior que lista
 velha no perfil. Um processo só (o worker é uma réplica — CLAUDE.md §1);
@@ -115,10 +135,37 @@ from plataformas.contrato import AUSENTE, Afiliacao
 from . import afiliado, ajustes, cliente_listas, links, lista_origem, sessao
 
 import database_lista_ml as banco
+import transitorio
 
 
 _NOME_MAX = 50
 _ESPERAS_GRAVAR = (0.2, 0.5)
+
+# Toda espera do ATRASO do Mercado Livre passa por aqui (os testes a
+# registram sem dormir).
+_dormir = asyncio.sleep
+
+
+def _esperas_crescentes(primeira: float, teto: float) -> tuple:
+    """Esperas que dobram a partir de `primeira` e somam exatamente
+    `teto`; a sobra menor que a última espera entra nela (a sequência
+    nunca decresce). primeira ou teto ≤ 0 → nenhuma espera."""
+    esperas, proxima = [], float(primeira)
+    while proxima > 0 and sum(esperas) + proxima < teto:
+        esperas.append(proxima)
+        proxima *= 2
+    resto = teto - sum(esperas)
+    if proxima > 0 and resto > 0:
+        if esperas and resto < esperas[-1]:
+            esperas[-1] += resto
+        else:
+            esperas.append(resto)
+    return tuple(round(e, 3) for e in esperas)
+
+
+# "Pública" desabilitada logo depois de incluir (27/11 19:16:14 → 19:16:16):
+# 0,5 + 1 + 2 + 6,5 = 10 s.
+_PUBLICA_ESPERAS = _esperas_crescentes(0.5, ajustes.numero("ML_LISTA_PUBLICA_TETO_S", 10))
 
 # origem → id da lista criada NESTE processo cujo registro o banco
 # recusou. A reserva no banco impede outra criação; isto completa o
@@ -231,6 +278,7 @@ async def _incluir_todos(faltam, lista_id: str, credencial, geracao: int) -> Inc
                 pendentes.add(item.item_id)
                 if exc.status in cliente_listas.TRANSITORIOS:
                     parou = True                # o ML pediu para esperar: nada mais agora
+                    transitorio.pedir("http_transitorio")
             log_nrm.info(f"🛒 ML lista própria: item {item.item_id} não entrou ({exc})")
     return Inclusao(frozenset(aceitos), frozenset(recusados), frozenset(pendentes))
 
@@ -297,8 +345,48 @@ async def converter(alvo: str, texto: str, sessao_http: aiohttp.ClientSession,
     return resultado
 
 
+def _publica_bloqueada(det) -> bool:
+    """O servidor declara a opção "pública" e a DESABILITA (e a lista
+    ainda não é pública)."""
+    if det is None or cliente_listas.ja_publica(det):
+        return False
+    valor, desabilitada, _ = cliente_listas.opcao_publica(det)
+    return valor is not None and desabilitada
+
+
+async def _aguardar_publica(lista: str, det, credencial, geracao: int):
+    """Itens incluídos AGORA e "Pública" desabilitada: o ML ainda não
+    refletiu a inclusão (27/11: 19:16:14 disabled, 19:16:16 enabled).
+    Relê os detalhes com espera CRESCENTE até o teto; para no primeiro
+    sinal de que habilitou (ou de que já é pública). Devolve os últimos
+    detalhes lidos. Erro de leitura para de esperar e fica com os que
+    havia; disjuntor e credencial recusada sobem."""
+    esperou = 0.0
+    for espera in _PUBLICA_ESPERAS:
+        if not _publica_bloqueada(det):
+            break
+        await _dormir(espera)
+        esperou += espera
+        try:
+            det = await cliente_listas.detalhes(lista, credencial, geracao)
+        except (cliente_listas.DisjuntorListas, cliente_listas.ListasRecusadas):
+            raise
+        except cliente_listas.ErroListas as exc:
+            log_nrm.warning(f"🛒 ML lista própria: releitura dos detalhes falhou ({exc}) "
+                            f"— fica a leitura anterior")
+            if exc.status in cliente_listas.TRANSITORIOS:
+                transitorio.pedir("http_transitorio")
+            break
+    if esperou:
+        estado = "continua desabilitada" if _publica_bloqueada(det) else "liberou"
+        log_nrm.info(f"🛒 ML lista própria: 'Pública' desabilitada logo depois de incluir — "
+                     f"esperou {esperou:.1f}s: {estado} | "
+                     f"{cliente_listas.resumo_privacidade(det)}")
+    return det
+
+
 async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
-                          validar: bool) -> bool:
+                          validar: bool, recem: bool = False) -> bool:
     """Torna a NOSSA lista pública e registra o fato. False = não ficou
     pública (já registrado no log); disjuntor e credencial recusada sobem
     para o tratamento comum.
@@ -307,8 +395,9 @@ async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
     opções de privacidade), registra tudo no log ([SONDA]) e manda o
     valor da opção "pública" que o servidor declarou. Já pública → só
     registra o fato. Opção desabilitada → nem tenta: registra o motivo
-    dado pelo servidor."""
-    det, falha = None, ""
+    dado pelo servidor — exceto logo depois de incluir (`recem`): aí é
+    atraso do ML e se espera (`_aguardar_publica`) antes de desistir."""
+    det, falha, falha_status = None, "", 0
     try:
         det = await cliente_listas.detalhes(lista, credencial, geracao)
         log_nrm.info(f"🛒 ML lista própria [SONDA] privacidade da nossa lista: "
@@ -317,8 +406,11 @@ async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
         raise
     except cliente_listas.ErroListas as exc:
         log_nrm.warning(f"🛒 ML lista própria [SONDA] detalhes da nossa lista falharam ({exc})")
+        falha_status = exc.status
         falha = ("a nossa lista não existe mais no Mercado Livre (HTTP 404)" if exc.status == 404
                  else f"detalhes da nossa lista indisponíveis ({exc})")
+    if recem:
+        det = await _aguardar_publica(lista, det, credencial, geracao)
     if det is not None and cliente_listas.ja_publica(det):
         # Já pública (ex.: o dono compartilhou no app): o servidor confirma
         # — não se pede de novo; só se registra o fato.
@@ -328,6 +420,9 @@ async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
         log_nrm.info("🛒 ML lista própria: nossa lista JÁ é PÚBLICA (detalhes do servidor)")
         return True
     valor, desabilitada, motivo = cliente_listas.opcao_publica(det or {})
+    # Desabilitada mesmo depois de esperar o atraso: passa sozinho (a
+    # próxima passagem a encontra habilitada) — o pedido é transitório.
+    atrasada = recem and _publica_bloqueada(det)
     try:
         # Como o site: só se pede a opção que o servidor DECLARA e
         # habilita. Sem detalhes, ou sem a opção, nada é pedido.
@@ -343,6 +438,10 @@ async def _tornar_publica(origem: str, lista: str, credencial, geracao: int,
     except (cliente_listas.DisjuntorListas, cliente_listas.ListasRecusadas):
         raise
     except cliente_listas.ErroListas as exc:
+        if atrasada:
+            transitorio.pedir("publica_desabilitada")
+        elif (falha_status or exc.status) in cliente_listas.TRANSITORIOS:
+            transitorio.pedir("http_transitorio")
         if validar:
             log_nrm.info(f"🛒 ML lista própria [VALIDAÇÃO] INCOMPLETA | a nossa lista não ficou "
                          f"pública ({exc}) | nada compartilhado nem publicado")
@@ -547,6 +646,9 @@ async def _recriar_se_sumiu(origem: str, reg: dict, lida, anunciado, credencial,
 _CONFIRMA_TENTATIVAS = 3
 _FATOR_TETO_NOSSA = 3
 _CONFIRMA_ESPERA_S = ajustes.numero("ML_LISTA_CONFIRMA_ESPERA_S", 2)
+# Item aceito pela API e ainda fora da página pública (meli.la/1AoXPNh,
+# 28/11 00:17:01 → 00:17:06 INCOMPLETA): 1 + 2 + 4 + 8 + 15 = 30 s.
+_CONFIRMA_ESPERAS = _esperas_crescentes(1, ajustes.numero("ML_LISTA_CONFIRMA_TETO_S", 30))
 
 
 async def _ler_vistos(tag: str, lista: str, sessao_http, esperar=frozenset()) -> Optional[set]:
@@ -560,12 +662,18 @@ async def _ler_vistos(tag: str, lista: str, sessao_http, esperar=frozenset()) ->
     não se publica. Não se confunde com produto recusado pelo ML: antes de
     falar em recusa, a lista tem de ter sido lida inteira.
 
-    Relê até _CONFIRMA_TENTATIVAS vezes (atraso do ML): enquanto a leitura
-    não for integral, ou enquanto algum item de `esperar` (recém-aceito
-    pela API) não aparecer. Vale a ÚLTIMA leitura: se ela não é integral, a
-    lista é ilegível — mesmo que uma anterior tenha sido."""
+    Relê (atraso do ML) enquanto a leitura não for integral, ou enquanto
+    algum item de `esperar` (recém-aceito pela API) não aparecer:
+      · sem `esperar` → até _CONFIRMA_TENTATIVAS leituras, espera fixa;
+      · com `esperar` → espera CRESCENTE até o teto (_CONFIRMA_ESPERAS) —
+        a página pública demora a mostrar o que acabou de entrar.
+    Vale a ÚLTIMA leitura: se ela não é integral, a lista é ilegível —
+    mesmo que uma anterior tenha sido. Recém-aceito que não apareceu na
+    lista lida inteira → pedido transitório "nao_visto"."""
+    esperas = (_CONFIRMA_ESPERAS if esperar
+               else (_CONFIRMA_ESPERA_S,) * (_CONFIRMA_TENTATIVAS - 1))
     vistos, motivo = None, "não abriu"
-    for tentativa in range(1, _CONFIRMA_TENTATIVAS + 1):
+    for tentativa in range(1, len(esperas) + 2):
         # A nossa lista só cresce (nunca se tira item): o teto de leitura
         # dela é maior que o da origem.
         nossa = await lista_origem.ler(tag, lista, sessao_http,
@@ -578,8 +686,10 @@ async def _ler_vistos(tag: str, lista: str, sessao_http, esperar=frozenset()) ->
             vistos = {i.item_id for i in nossa.itens}
             if set(esperar) <= vistos:
                 return vistos
-        if tentativa < _CONFIRMA_TENTATIVAS:
-            await asyncio.sleep(_CONFIRMA_ESPERA_S)
+        if tentativa <= len(esperas):
+            await _dormir(esperas[tentativa - 1])
+    if vistos is not None and esperar:
+        transitorio.pedir("nao_visto")
     if vistos is None:
         # Na releitura (`esperar`), os itens já foram aceitos: não se diz
         # "nada incluído" — só que não se publica.
@@ -771,7 +881,8 @@ async def _converter(alvo: str, texto: str, sessao_http, produto=None) -> object
                             medicao_desempenho.motivo("lista_sem_anunciado")
                             return AUSENTE
                         return await _produto_unico(unico, produto, validar)
-                if not await _tornar_publica(origem, lista, credencial, geracao, validar):
+                if not await _tornar_publica(origem, lista, credencial, geracao, validar,
+                                             recem=bool(pre.aceitos)):
                     return AUSENTE
 
             # Link: o do registro, ou o do Compartilhar. Falha ao GRAVAR
@@ -817,6 +928,8 @@ async def _converter(alvo: str, texto: str, sessao_http, produto=None) -> object
             medicao_desempenho.motivo("credencial_recusada")
             return AUSENTE
         except cliente_listas.ErroListas as exc:
+            if exc.status in cliente_listas.TRANSITORIOS:
+                transitorio.pedir("http_transitorio")
             log_nrm.warning(f"🛒 ML lista própria: falhou ({exc})")
             medicao_desempenho.motivo("falha_afiliado")
             return AUSENTE

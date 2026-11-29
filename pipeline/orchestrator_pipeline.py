@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import eventos
 import globals as g
+import transitorio
 from logger import log_sys
 from pipeline.deduplicacao import deve_enviar_async
 from pipeline.enriquecimento import enriquecer_edicao, enriquecer
@@ -29,7 +30,7 @@ from pipeline.identidade import checar_e_marcar
 from pipeline.ingestao import ingerir
 from pipeline.montagem import montar
 from pipeline.normalizacao import normalizar
-from pipeline import curadoria, origem_apagada
+from pipeline import curadoria, origem_apagada, reinjecao
 from pipeline.publicacao import destino_vivo_de_origem, enviar
 
 
@@ -109,6 +110,9 @@ async def _pipeline(event, is_edit: bool = False) -> None:
     )
 
     # ── Camada 2: Normalização ────────────────────────────────────
+    # Pedido de conversão TRANSITÓRIA desta mensagem (transitorio): a
+    # plataforma o preenche lá no fundo da conversão.
+    pedido = transitorio.abrir()
     try:
         norm = await normalizar(bruta)
     except Exception as e:
@@ -124,6 +128,11 @@ async def _pipeline(event, is_edit: bool = False) -> None:
         log_sys.info(
             f"🧭 TL | id={msg_id} chat={bruta.chat} | DESCARTE | "
             f"motivo=NORMALIZACAO_VAZIA")
+        # Nenhum link convertido e a conversão disse que o motivo passa
+        # sozinho (atraso do ML): UMA nova passagem pelo ponto de entrada
+        # (pipeline.reinjecao). Sem pedido, o descarte é o de sempre.
+        if pedido.motivo:
+            reinjecao.agendar(bruta.chat, msg_id, pedido.motivo)
         eventos.emitir_de("origem.descartada", lambda: (
             {"chat": bruta.chat, "msg": msg_id},
             {"motivo": "NORMALIZACAO_VAZIA", "etapa": "PIPELINE", "ponto": "PRE",

@@ -205,6 +205,28 @@ respostas falsas abaixo têm a FORMA das capturadas.
       na lista, publica
   97  aceito ANTES de torná-la pública e ainda não visível na leitura
       pública: relê (espera), nunca reenvia
+  --- atraso do Mercado Livre (produção, 27–28/11)
+  98  27/11 19:16:14: incluídos os itens, os detalhes dizem "Pública:
+      disabled" e às 19:16:16 "enabled" → relê com espera e torna pública
+      na MESMA passagem; publica
+  99  "disabled" sem inclusão nesta passagem não é atraso: nenhuma espera
+ 100  desabilitada além do teto: esperas crescentes somando ~10 s, não
+      publica, validar diz por quê, pedido transitório publica_desabilitada
+ 101  meli.la/1AoXPNh 28/11 00:17:01 → 00:17:06: o item aceito só aparece
+      na 5ª releitura → espera crescente (1, 2, 4, 8 s) e publica
+ 102  não aparece no teto (~30 s) → não publica; pedido transitório nao_visto
+ 103  sem item recém-aceito a esperar, a leitura segue como sempre: até 3
+      leituras de espera fixa (lista que não abre não espera 30 s)
+ 104  pedido transitório só para atraso e 408/425/429 (inclusão, detalhes);
+      nunca para lista pública que não abre, 5xx, origem ilegível,
+      credencial recusada
+ 105  reinjeção: UMA por mensagem, buscada de novo na fonte, entregue ao
+      ponto de entrada como EventoRecuperado(via TRANSITORIA) e EDIÇÃO;
+      apagada na fonte → nada; não instalado/encerrando → nada; memória
+      limitada; a reinjetada não herda o contexto da que falhou
+ 106  pipeline: NORMALIZACAO_VAZIA com pedido transitório agenda; sem pedido,
+      ou com motivo fora da lista fechada, não
+ 107  catálogo de eventos: só a via TRANSITORIA a mais; sem ela, o da main
 
     python tests/test_ml_lista_propria.py
 """
@@ -500,11 +522,19 @@ class _Registro:
         return [m for n, m in self.linhas if trecho in m and (nivel is None or n == nivel)]
 
 
+_FALTAVA = object()     # atributo que o módulo ainda não tem (a main, antes da frente)
+
+
 class _Ambiente:
     def __init__(self, mundo, ligado=True):
         self.mundo, self.ligado = mundo, ligado
         self.expirou = []
         self.registro = _Registro()
+        self.esperas = []    # esperas (s) pedidas à lista própria — registradas, não dormidas
+
+    async def _dormir(self, segundos):
+        self.esperas.append(segundos)
+        await asyncio.sleep(0)
 
     async def _produto_da_lista(self, url, sessao_http):
         self.mundo.produtos.append(url)
@@ -529,8 +559,9 @@ class _Ambiente:
             (lp, "_PROVA_ESPERA_S", 0), (lp, "_CONFIRMA_ESPERA_S", 0), (lp, "_SUMIU_ESPERA_S", 0),
             (lp, "log_nrm", self.registro),
             (ml, "_produto_da_lista", self._produto_da_lista),
+            (lp, "_dormir", self._dormir),
         ]
-        self.antes = [(m, n, getattr(m, n)) for m, n, _ in self.trocas]
+        self.antes = [(m, n, getattr(m, n, _FALTAVA)) for m, n, _ in self.trocas]
         for m, n, v in self.trocas:
             setattr(m, n, v)
         self.env_antes = os.environ.get("ML_LISTA_PROPRIA")
@@ -542,7 +573,10 @@ class _Ambiente:
 
     def __exit__(self, *exc):
         for m, n, v in reversed(self.antes):
-            setattr(m, n, v)
+            if v is _FALTAVA:
+                delattr(m, n)
+            else:
+                setattr(m, n, v)
         if self.env_antes is None:
             os.environ.pop("ML_LISTA_PROPRIA", None)
         else:
@@ -2613,6 +2647,369 @@ def test_97_aceito_nao_visto_e_relido(r):
     r.check(isinstance(res, Afiliacao) and len(_tentativas(m, "MLB5281521849")) == 1
             and m.leituras_nossa >= 2, "97.rele_sem_reenviar",
             (res, len(_tentativas(m, "MLB5281521849")), m.leituras_nossa))
+
+
+# ══════════════════════════════════════════════════════════════════
+# ATRASO DO MERCADO LIVRE (produção, 27–28/11/2026)
+# ══════════════════════════════════════════════════════════════════
+def _detalhes_desabilitados(m, vezes):
+    """Os detalhes da nossa lista dizem "Pública: disabled" nas `vezes`
+    primeiras leituras e habilitam depois (o atraso de 27/11 19:16:14 →
+    19:16:16). Devolve a lista de leituras dos detalhes."""
+    leituras = []
+    original = m.enviar
+
+    async def enviar(sessao, metodo, url, cabecalhos, corpo):
+        if metodo == "GET" and "wishlist/list/details/" in url:
+            leituras.append(url)
+            m.publica_desabilitada = len(leituras) <= vezes
+        return await original(sessao, metodo, url, cabecalhos, corpo)
+    m.enviar = enviar
+    return leituras
+
+
+def _pedido():
+    """O canal de pedido transitório da conversão corrente (frente de
+    27–28/11); None na main (o módulo não existe)."""
+    try:
+        import transitorio
+    except ImportError:
+        return None
+    return transitorio.abrir()
+
+
+def test_98_publica_desabilitada_logo_apos_incluir_espera_e_torna_publica(r):
+    # 27/11 19:16:13 cria (3 na origem); 19:16:14 +2/2 e os detalhes dizem
+    # "Pública: disabled"; 19:16:16 a MESMA lista já vem "enabled".
+    _limpar()
+    m = _Mundo(cards=[S25, PUDIM, _card(1)])
+    leituras = _detalhes_desabilitados(m, vezes=1)
+    with _Ambiente(m) as amb:
+        res = _afilia(TEXTO_PUDIM)
+    r.check(isinstance(res, Afiliacao) and res.publicada == NOSSO_LINK and len(_puts(m)) == 1,
+            "98.torna_publica_na_mesma_passagem", (res, len(_puts(m)), len(leituras)))
+    r.check(len(leituras) == 2 and len(amb.esperas) >= 1 and 0 < amb.esperas[0] <= 10,
+            "98.releu_uma_vez_com_espera", (len(leituras), amb.esperas))
+    r.check(sorted(m.nossos) == ["MLB4394747756", "MLB5281521849", "MLB9000000001"]
+            and m.criadas == 1, "98.os_3_na_lista_uma_criada", (m.nossos, m.criadas))
+
+
+def test_99_publica_desabilitada_sem_inclusao_agora_nao_espera(r):
+    # Nada foi incluído NESTA passagem: "disabled" não é atraso — vale o
+    # de sempre (uma leitura, nenhuma espera, nenhum PUT).
+    _limpar()
+    m = _Mundo(cards=[S25, PUDIM])
+    m.publica_desabilitada = True
+    with _Ambiente(m) as amb:
+        primeira = _afilia(TEXTO_PUDIM)          # inclui o S25 e espera (sempre disabled)
+        inicio, n_esperas = len(m.conta), len(amb.esperas)
+        segunda = _afilia(TEXTO_PUDIM)           # registro já confirma os 2: nada incluído
+    det = [c for c in m.conta[inicio:] if c[0] == "GET" and c[1].startswith("wishlist/list/details/")]
+    r.check(primeira is AUSENTE and segunda is AUSENTE and _puts(m) == [],
+            "99.nao_torna_publica", (primeira, segunda, _puts(m)))
+    # 2 leituras como sempre (a de "sumiu?" e a de tornar pública) e
+    # nenhuma releitura de espera
+    r.check(len(det) == 2 and len(amb.esperas) == n_esperas,
+            "99.sem_releitura_sem_espera", (len(det), amb.esperas[n_esperas:]))
+
+
+def test_100_publica_desabilitada_alem_do_teto(r):
+    _limpar()
+    m = _Mundo(cards=[S25, PUDIM, _card(1)])
+    leituras = _detalhes_desabilitados(m, vezes=10 ** 6)
+    pedido = _pedido()
+    with _Ambiente(m) as amb:
+        os.environ["ML_LISTA_PROPRIA"] = "validar"
+        res = _afilia(TEXTO_PUDIM)
+    esperas = list(amb.esperas)
+    r.check(res is AUSENTE and _puts(m) == [] and NOSSO_LINK not in m.anonimos,
+            "100.nao_torna_publica_nem_compartilha", (res, _puts(m)))
+    r.check(len(leituras) == 1 + len(esperas) and len(esperas) >= 3
+            and all(a <= b for a, b in zip(esperas, esperas[1:]))
+            and 8 <= sum(esperas) <= 10.5, "100.espera_crescente_ate_10s", (len(leituras), esperas))
+    inc = amb.registro.tem("[VALIDAÇÃO] INCOMPLETA")
+    r.check(len(inc) == 1 and "não ficou pública" in inc[0], "100.validar_diz_por_que", inc)
+    r.check(pedido is not None and pedido.motivo == "publica_desabilitada",
+            "100.pede_reinjecao_transitoria", getattr(pedido, "motivo", None))
+
+
+def _lista_publica_com_item_novo(m, amb, aparece_na):
+    """1ª passagem publica a lista (S25 + forminha); a origem ganha o card1;
+    na 2ª passagem ele é incluído e a página pública só o mostra a partir
+    da `aparece_na`-ésima leitura DEPOIS da inclusão (meli.la/1AoXPNh,
+    28/11 00:17:01 → 00:17:06)."""
+    primeira = _afilia(TEXTO_PUDIM)
+    m.cards.append(_card(1))
+    base, esperas_antes = m.leituras_nossa, len(amb.esperas)
+
+    def ao_ler(mundo, n):
+        # leitura base+1: a inicial (o card1 ainda nem foi incluído);
+        # base+2 em diante: as releituras depois da inclusão
+        depois = n - (base + 1)
+        mundo.ocultos = {"MLB9000000001"} if depois < aparece_na else set()
+    m.ao_ler_nossa = ao_ler
+    segunda = _afilia(TEXTO_PUDIM)
+    return primeira, segunda, m.leituras_nossa - base - 1, amb.esperas[esperas_antes:]
+
+
+def test_101_pagina_publica_atrasada_espera_crescente_e_publica(r):
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m) as amb:
+        a, b, releituras, esperas = _lista_publica_com_item_novo(m, amb, aparece_na=5)
+    r.check(isinstance(a, Afiliacao) and isinstance(b, Afiliacao) and b.publicada == NOSSO_LINK,
+            "101.publica_na_mesma_passagem", (a, b))
+    r.check(releituras == 5 and len(esperas) == 4
+            and all(x < y for x, y in zip(esperas, esperas[1:])) and sum(esperas) <= 30,
+            "101.cinco_releituras_espera_crescente", (releituras, esperas))
+    r.check(len(_tentativas(m, "MLB9000000001")) == 1, "101.incluido_uma_vez_so",
+            len(_tentativas(m, "MLB9000000001")))
+
+
+def test_102_pagina_publica_atrasada_alem_do_teto(r):
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m) as amb:
+        primeira = _afilia(TEXTO_PUDIM)
+        pedido = _pedido()
+        m.cards.append(_card(1))
+        m.ocultos = {"MLB9000000001"}             # nunca aparece nesta passagem
+        antes = len(amb.esperas)
+        res = _afilia(TEXTO_PUDIM)
+    esperas = amb.esperas[antes:]
+    r.check(isinstance(primeira, Afiliacao) and res is AUSENTE, "102.nao_publica", res)
+    r.check(len(esperas) >= 4 and all(x < y for x, y in zip(esperas, esperas[1:]))
+            and 25 <= sum(esperas) <= 30, "102.espera_crescente_ate_30s", esperas)
+    r.check(pedido is not None and pedido.motivo == "nao_visto",
+            "102.pede_reinjecao_transitoria", getattr(pedido, "motivo", None))
+
+
+def test_103_leitura_inicial_continua_com_espera_fixa(r):
+    # Nada recém-aceito a esperar: a leitura da lista pública segue como
+    # sempre — até 3 leituras, espera fixa (nada de 30 s numa lista que não abre).
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m) as amb:
+        _afilia(TEXTO_PUDIM)                       # publica a lista
+        m.nossa_privada = True                     # a página não abre mais
+        base, antes, fixa = m.leituras_nossa, len(amb.esperas), lp._CONFIRMA_ESPERA_S
+        res = _afilia(TEXTO_PUDIM)
+    leituras = m.leituras_nossa - base
+    r.check(res is AUSENTE and leituras == 3 and amb.esperas[antes:] == [fixa, fixa],
+            "103.tres_leituras_espera_fixa", (res, leituras, amb.esperas[antes:]))
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m):
+        _afilia(TEXTO_PUDIM)
+        base = m.leituras_nossa
+        m.ao_ler_nossa = lambda mundo, n: setattr(mundo, "nossa_privada", n == base + 1)
+        res = _afilia(TEXTO_S25)                   # 1ª leitura não abre, a 2ª abre
+    r.check(isinstance(res, Afiliacao) and m.leituras_nossa - base == 2,
+            "103.segunda_leitura_salva", (res, m.leituras_nossa - base))
+
+
+def test_104_pedido_transitorio_so_para_atraso_e_http_transitorio(r):
+    casos = []
+    # 429 na inclusão (pendente transitório)
+    _limpar()
+    m = _Mundo(cards=[PUDIM, S25])
+    m.status_item = {"MLB5281521849": [429]}
+    pedido = _pedido()
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM)
+    casos.append(("429_na_inclusao", res, pedido, "http_transitorio"))
+    # 429 nos detalhes da lista (depois de incluir)
+    _limpar()
+    m = _Mundo()
+    m.status = {("GET", "wishlist/list/details/"): 429}
+    pedido = _pedido()
+    with _Ambiente(m):
+        res = _afilia(TEXTO_PUDIM)
+    casos.append(("429_nos_detalhes", res, pedido, "http_transitorio"))
+    for nome, res, ped, esperado in casos:
+        r.check(res is AUSENTE and ped is not None and ped.motivo == esperado,
+                f"104.{nome}", (res, getattr(ped, "motivo", None)))
+    # NÃO transitórios (fora do que o dono pediu): lista pública que não
+    # abre, 5xx na inclusão, origem ilegível, credencial recusada
+    nao = []
+    _limpar()
+    m = _Mundo()
+    with _Ambiente(m):
+        _afilia(TEXTO_PUDIM)
+        m.nossa_privada = True
+        pedido = _pedido()
+        nao.append(("lista_publica_nao_abre", _afilia(TEXTO_PUDIM), pedido))
+    _limpar()
+    m = _Mundo(cards=[PUDIM, S25])
+    m.falha_item = {"MLB5281521849"}
+    pedido = _pedido()
+    with _Ambiente(m):
+        nao.append(("5xx_na_inclusao", _afilia(TEXTO_PUDIM), pedido))
+    _limpar()
+    m = _Mundo()
+    m.origem_apagada = True
+    pedido = _pedido()
+    with _Ambiente(m):
+        nao.append(("origem_ilegivel", _afilia(TEXTO_PUDIM), pedido))
+    _limpar()
+    m = _Mundo()
+    m.status = {("POST", "wishlist/list/create"): 401}
+    pedido = _pedido()
+    with _Ambiente(m):
+        nao.append(("credencial_recusada", _afilia(TEXTO_PUDIM), pedido))
+    for nome, res, ped in nao:
+        r.check(res is AUSENTE and ped is not None and ped.motivo is None,
+                f"104.nao_{nome}", (res, getattr(ped, "motivo", None)))
+
+
+class _MsgFonte:
+    def __init__(self, chat_id, mid, apagada=False):
+        self.chat_id, self.id, self.action = chat_id, mid, None
+        self.apagada = apagada
+
+
+class _ClienteFonte:
+    def __init__(self, mensagens):
+        self.mensagens, self.pedidos = mensagens, []
+
+    async def get_messages(self, ent, ids):
+        self.pedidos.append(list(ids))
+        await asyncio.sleep(0)
+        return [self.mensagens.get(i) for i in ids]
+
+
+def _reinjecao():
+    try:
+        from pipeline import reinjecao
+    except ImportError:
+        return None
+    return reinjecao
+
+
+def test_105_reinjecao_uma_por_mensagem_pelo_ponto_de_entrada(r):
+    rj = _reinjecao()
+    if not r.check(rj is not None, "105.modulo_existe"):
+        return
+    chat = "-1001825680721"
+    msg = _MsgFonte(int(chat), 116418)
+    cli = _ClienteFonte({116418: msg})
+    entregues = []
+
+    import transitorio
+    herdado = []
+
+    async def despachar(evento, is_edit=False):
+        entregues.append((evento, is_edit))
+        herdado.append(transitorio._ATUAL.get())
+
+    async def rodar():
+        transitorio.abrir().motivo = "nao_visto"     # o contexto da passagem que falhou
+        rj._resetar_para_teste()
+        rj.instalar(cli, {int(chat): object()}, despachar)
+        antes = rj._ESPERA_S
+        rj._ESPERA_S = 0
+        try:
+            a = rj.agendar(chat, 116418, "nao_visto")
+            await asyncio.sleep(0.05)
+            b = rj.agendar(chat, 116418, "nao_visto")     # a reinjetada falhou de novo
+            await asyncio.sleep(0.05)
+            c = rj.agendar(chat, 999, "nao_visto")         # apagada na fonte
+            await asyncio.sleep(0.05)
+        finally:
+            rj._ESPERA_S = antes
+        return a, b, c
+    a, b, c = asyncio.run(rodar())
+    ev = entregues[0][0] if entregues else None
+    r.check(a is True and b is False and c is True and len(entregues) == 1,
+            "105.uma_reinjecao_so", (a, b, c, len(entregues)))
+    r.check(ev is not None and type(ev).__name__ == "EventoRecuperado"
+            and ev.message is msg and ev.via == "TRANSITORIA" and entregues[0][1] is True,
+            "105.evento_recuperado_como_edicao", (ev, entregues[:1]))
+    r.check(cli.pedidos == [[116418], [999]], "105.busca_a_mensagem_na_fonte", cli.pedidos)
+    r.check(herdado == [None], "105.nao_herda_o_contexto_da_que_falhou", herdado)
+    # não instalado / encerrando → nada
+    rj._resetar_para_teste()
+    r.check(rj.agendar(chat, 1, "nao_visto") is False, "105.sem_instalar_nada")
+    rj.instalar(cli, {int(chat): object()}, despachar)
+    g._encerrando = True
+    try:
+        r.check(rj.agendar(chat, 2, "nao_visto") is False, "105.encerrando_nada")
+    finally:
+        g._encerrando = False
+        rj._resetar_para_teste()
+    # memória limitada
+    rj.instalar(cli, {int(chat): object()}, despachar)
+    for i in range(rj._MAX_LEMBRADAS + 10):
+        rj._lembrar((chat, i))
+    r.check(len(rj._FEITAS) == rj._MAX_LEMBRADAS, "105.memoria_limitada", len(rj._FEITAS))
+    rj._resetar_para_teste()
+
+
+def test_106_pipeline_agenda_so_com_pedido_transitorio(r):
+    rj = _reinjecao()
+    try:
+        import transitorio
+    except ImportError:
+        transitorio = None
+    if not r.check(rj is not None and transitorio is not None, "106.modulos_existem"):
+        return
+    from pipeline import orchestrator_pipeline as op
+    agendados = []
+    bruta = type("B", (), {"chat": "-1001825680721", "msg_id": 116418, "links": ["x"],
+                           "texto": ""})()
+
+    def normalizar_com(motivo):
+        async def normalizar(_b):
+            if motivo:
+                transitorio.pedir(motivo)
+            await asyncio.sleep(0)
+            return None
+        return normalizar
+
+    async def ingerir(_ev):
+        return bruta
+
+    async def nunca(*_a, **_k):
+        return False
+    evento = type("E", (), {"chat_id": -1001825680721,
+                            "message": type("M", (), {"id": 116418})()})()
+    trocas = [(op, "ingerir", ingerir), (op, "checar_e_marcar", nunca),
+              (op.origem_apagada, "apagada", lambda *a: False),
+              (op, "destino_vivo_de_origem", lambda *a: None),
+              (rj, "agendar", lambda chat, mid, motivo: agendados.append((chat, mid, motivo)))]
+    antes = [(m, n, getattr(m, n)) for m, n, _ in trocas]
+    try:
+        for m, n, v in trocas:
+            setattr(m, n, v)
+        # motivo fora da lista fechada ("qualquer") não conta
+        for motivo in ("nao_visto", None, "qualquer", "http_transitorio"):
+            op.normalizar = normalizar_com(motivo)
+            asyncio.run(op._pipeline(evento))
+    finally:
+        for m, n, v in antes:
+            setattr(m, n, v)
+        op.normalizar = normalizacao_real
+    r.check(agendados == [("-1001825680721", 116418, "nao_visto"),
+                          ("-1001825680721", 116418, "http_transitorio")],
+            "106.agenda_so_com_pedido", agendados)
+
+
+def test_107_catalogo_so_a_via_transitoria(r):
+    """O contrato de eventos ganha UM valor: a via TRANSITORIA (por onde a
+    mensagem reinjetada volta ao ponto de entrada). Sem esse delta, o
+    catálogo é o da main bf7f738 — nenhum tipo, local ou enum mudou além
+    dele; a versão segue 1 (precedente: a via CURADORIA)."""
+    from eventos import catalogo
+    rj = _reinjecao()
+    r.check(rj is not None and rj.VIA == "TRANSITORIA" and "TRANSITORIA" in catalogo.ENUMS["via"],
+            "107.via_no_catalogo")
+    enums = {k: (v - {"TRANSITORIA"} if k == "via" else v) for k, v in catalogo.ENUMS.items()}
+    r.check(catalogo._hash(catalogo.TIPOS, enums, catalogo.LOCAIS) == "942b662d8f4995f5",
+            "107.sem_o_delta_e_o_catalogo_anterior")
+    r.check(catalogo.VERSAO == 1, "107.versao")
+
+
+from pipeline.normalizacao import normalizar as normalizacao_real   # noqa: E402
 
 
 if __name__ == "__main__":
