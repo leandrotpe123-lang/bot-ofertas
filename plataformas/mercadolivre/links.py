@@ -315,8 +315,21 @@ def precisa_descobrir(url: str) -> bool:
 # cadeia OPACA, e é essa cadeia — não a query — que atravessa o
 # núcleo. O núcleo compara; não interpreta.
 #
+# A CAMPANHA É O DESTINO; o container é só a página que a mostra (a da
+# própria campanha, ou uma categoria filtrada por ela). Duplicação real
+# quando a chave levava o container (familia._acolhe: "destinos
+# distintos não colapsam, mesmo com cupom em comum"):
+#   30/11/2026  Fada 19210 `_Container_14868114-400781003` × Samuel 131535
+#               `_Container_cel-tv-cons-77`, campanha 14868114, os mesmos
+#               7HCMELI/KEKMELI → posts 44319 e 44321;
+#   27/11/2026  Fada 18977 `_Container_14898044` × Samuel 130235
+#               `_Container_killers-home-electronics`, campanha 14898044, o
+#               mesmo L40EL300BF150 → posts 42269 e 42270.
+# Campanhas diferentes — no mesmo container ou não — seguem destinos
+# diferentes (Frente 7B).
+#
 # Degradação explícita, jamais invenção:
-#     container + campanha  →  "<plat>:lista:<container>:<campanha>"
+#     com campanha          →  "<plat>:lista:campanha:<campanha>"
 #     container sem campanha→  "<plat>:lista:<container>"
 #     sem container         →  ""  (o chamador devolve None)
 _RE_CONTAINER = re.compile(r"/(_Container_[A-Za-z0-9_.-]+)", re.I)
@@ -341,7 +354,7 @@ def _identidade_da_listagem(url: str) -> str:
         campanha = ""
 
     if campanha:
-        return f"{IDENTIFICADOR}:lista:{container}:{campanha}"
+        return f"{IDENTIFICADOR}:lista:campanha:{campanha}"
     return f"{IDENTIFICADOR}:lista:{container}"
 
 

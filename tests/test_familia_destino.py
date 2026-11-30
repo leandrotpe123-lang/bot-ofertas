@@ -244,7 +244,10 @@ def test_A_ordem_de_producao_um_post(r):
 
     async def corpo(c):
         enr_f, _ = await publicar(fada)
-        r.check("mercadolivre|dest|mercadolivre:lista:" + CT + ":13655781" in enr_f.ofertas,
+        # A âncora é a CAMPANHA (30/11/2026, tests/test_lista_ml_mesma_campanha):
+        # até então `lista:<container>:<campanha>` — página diferente da mesma
+        # campanha virava outro destino e duplicava (posts 44319/44321).
+        r.check("mercadolivre|dest|mercadolivre:lista:campanha:13655781" in enr_f.ofertas,
                 "A.lista_ancora_no_destino", str(enr_f.ofertas))
         r.check(f"mercadolivre|cup|{c1}" in enr_f.ofertas and f"mercadolivre|cup|{c2}" in enr_f.ofertas,
                 "A.lista_expoe_codigos_de_encontro", str(enr_f.ofertas))
