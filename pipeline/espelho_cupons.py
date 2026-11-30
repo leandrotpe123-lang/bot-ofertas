@@ -117,7 +117,7 @@ from pipeline.resolucao_identidade import eh_identidade_cupom
 __all__ = ["canal_configurado", "iniciar", "encerrar", "vai_para_cupons",
            "publicar_junto", "publicar_depois", "vincular",
            "abortar", "edicao_junto", "conferir", "conteudo", "substituido",
-           "removido"]
+           "removido", "responder"]
 
 _VARIAVEL = "CANAL_CUPONS"
 _TENTATIVAS = 3           # por operação, só para falha transitória
@@ -400,6 +400,32 @@ def removido(msg_id_dest: int) -> None:
     """O post saiu do canal principal (fusão): sai do de cupons também."""
     if _aberto:
         _encadear(msg_id_dest, lambda: _remover(msg_id_dest))
+
+
+# ── Comentários (pipeline.comentarios) ────────────────────────────
+def responder(msg_id_dest: int, texto: str) -> Optional[asyncio.Task]:
+    """O principal RESPONDEU o post `msg_id_dest` (comentário da fonte
+    repassado, já com prova): a mesma resposta sai no canal de cupons,
+    marcando a cópia de lá (pedido do dono, 29/11/2026). Entra na fila do
+    post — depois do que estiver pendente nele (a cópia ainda sendo
+    criada, uma edição) — e lê o vínculo QUANDO roda: sem cópia (produto,
+    AUSENTE, apagada) nada sai. Nunca aguardada; falha nunca afeta o
+    principal nem o registro do comentário."""
+    if not _aberto or not _tem_mensagem(msg_id_dest):
+        return None
+    return _encadear(msg_id_dest, lambda: _responder(msg_id_dest, texto))
+
+
+async def _responder(mid: int, texto: str) -> None:
+    esp = db_espelho_get(mid)
+    if esp is None or esp == _AUSENTE:
+        return
+    # Como a do principal (saida.responder): texto puro, sem prévia, NÃO
+    # silenciosa. Falha de conexão não repete — o envio pode ter entrado, e
+    # duas respostas iguais é pior que nenhuma; FloodWait repete (não enviou).
+    await _medido("resposta", _io(lambda c: c.send_message(
+        _canal, texto, reply_to=int(esp), parse_mode=None, link_preview=False,
+        silent=False), conexao=False))
 
 
 # ── Fila por post ─────────────────────────────────────────────────
@@ -691,10 +717,11 @@ async def _copiar(c, principal):
         link_preview=True)
 
 
-async def _io(op):
+async def _io(op, conexao: bool = True):
     """Uma operação no Telegram sob o orçamento global de envio
     (_SEM_ENVIO). FloodWait e falha de conexão: espera FORA do semáforo
-    e tenta de novo (até _TENTATIVAS); o resto sobe."""
+    e tenta de novo (até _TENTATIVAS); o resto sobe. `conexao=False`: a
+    falha de conexão sobe na hora (operação que não pode sair duas vezes)."""
     from client import client
     for tentativa in range(1, _TENTATIVAS + 1):
         sem = config._SEM_ENVIO or contextlib.nullcontext()
@@ -707,7 +734,7 @@ async def _io(op):
                 raise
             espera = e.seconds
         except (ConnectionError, OSError, asyncio.TimeoutError):
-            if tentativa == _TENTATIVAS:
+            if tentativa == _TENTATIVAS or not conexao:
                 raise
             espera = 2 ** tentativa
         await asyncio.sleep(espera)
