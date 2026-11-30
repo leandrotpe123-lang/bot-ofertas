@@ -28,8 +28,9 @@ entra como URL longa, como chega depois de expandida.
   01  o retrato: naturezas e âncoras diferentes, perfil de lançamento IGUAL
       nas seis formas; o lado de cada mensagem, o fato exibido e o mutex;
       fora da regra: produto, código, live (e cupom da live), destino
-  02  real de 10/11 (Fada → Promotom): UM post, origens no mesmo post, nada
-      no canal de cupons
+  02  real de 10/11 (Fada → Promotom): UM post, origens no mesmo post, UMA
+      cópia no canal de cupons (campanha vai ao canal desde 29/11/2026 —
+      regra do dono, tests/test_cupons_campanhas.py; antes: nada lá)
   03  ordem inversa, 08/11 (Promotom → Fada): UM post — o do cupom, que
       continua indo ao canal de cupons (uma cópia só)
   04  as seis formas na mesma noite: UM post
@@ -200,7 +201,7 @@ def _um_post(r, rot, c, out, ns, cupons=0):
 def test_02_real_10_11_fada_depois_promotom(r):
     ns = [real(FADA, FADA_18368), real(PROMOTOM, PROMOTOM_113683)]
     c, out = _rodar(ns)
-    _um_post(r, "02", c, out, ns, cupons=0)
+    _um_post(r, "02", c, out, ns, cupons=1)       # até 29/11/2026: 0 (campanha fora)
 
 
 def test_03_ordem_inversa_08_11(r):
@@ -215,7 +216,7 @@ def test_03_ordem_inversa_08_11(r):
 def test_04_todas_as_formas(r):
     ns = [real(chat, t) for _rot, chat, t in FORMAS]
     c, out = _rodar(ns)
-    _um_post(r, "04", c, out, ns, cupons=0)
+    _um_post(r, "04", c, out, ns, cupons=1)       # até 29/11/2026: 0 (campanha fora)
 
 
 def test_05_generica_amazon_e_mercado_livre(r):
@@ -375,8 +376,8 @@ def test_09_cupom_sem_nome_adota_sem_laco(r):
         r.check(identidades(ns[1 if ordem == "evento_antes" else 0])
                 == ["shopee|cupb|v:100"], f"09.{ordem}.cupom_so_assinatura")
         c, out = _rodar(ns)
-        _um_post(r, f"09.{ordem}", c, out, ns,
-                 cupons=0 if ordem == "evento_antes" else 1)
+        # até 29/11/2026, evento_antes dava 0: a campanha ficava fora do canal
+        _um_post(r, f"09.{ordem}", c, out, ns, cupons=1)
 
 
 def test_10_nova_da_frente_m_nao_fecha_a_pagina(r):
