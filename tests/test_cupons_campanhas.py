@@ -35,6 +35,24 @@ no núcleo não entra calada (teste 01).
   04  produto (e produto com cupom) → zero operação no canal de cupons
   05  campanha que passa a exibir produto → sai do canal; volta → entra
   06  reconciliação de campanha sem cópia → cria (não é "não cupom")
+  07  A LINHA DA FADA (dono, 30/11/2026: "se a Fada não solta, não é legal pra
+      grupo de cupom"). Fada dos Cupons, 500 posts de 16 a 30/11 (t.me/s) e as
+      266 mensagens processadas de 23 a 30/11: cupom 243, Shopee /m/ 6, PSP 5,
+      Amazon /blackfriday 2, cashback 2, lista ML 1, texto 1, produto 6 —
+      LIVE ZERO (a única menção é o 19000, cupom de cashback resgatado NA
+      live → shopee|cash|100). Com as chaves REAIS da produção (22–30/11):
+        vai   — o que a Fada solta (e página de evento da Amazon futura,
+                /primeday: um nome só no caminho, sem filtro); cashback sem
+                percentual (`<plat>|cash`, chave de duas partes do núcleo);
+                cupom, cashback (19000) ou campanha resgatados NA live (a
+                live é só o container: junto de outra âncora, não decide)
+        não   — live SOZINHA (Fumotom 52622 e Promotom 115973 são PRODUTO na
+                live: "R$ 298", "R$ 1407", só o link da live; Promotom 115427,
+                "Live de Ofertas Shopee"), vitrine/busca da Amazon (/b?node=,
+                /s?i=), site fora de loja (Epic Games, Promotom 115660), /sec/
+                do ML (Samuel 131004); produto junto de live
+  08  ponta a ponta: o post real do Promotom 115973 (TV na live) → zero
+      operação no canal de cupons; o 19000 real → nos dois canais
 
     python tests/test_cupons_campanhas.py
 """
@@ -96,8 +114,10 @@ def test_01_classificacao(r):
                                       "_Container_promotions-77-full"], plat="mercadolivre"), True),
         ("shopee_m", msg(FADA_CUPONS, "🔥 Especial Black Friday Shopee\n\nhttps://s.shopee.com.br/x",
                          urls_longas=["https://shopee.com.br/m/especial-black-friday"]), True),
+        # até 30/11/2026 (1ª versão deste MR) a live sozinha ia; o dono decidiu
+        # pela linha da Fada, que não solta live (teste 07)
         ("live_shopee", msg(FADA_CUPONS, "🔴 Live Shopee agora\n\nhttps://s.shopee.com.br/y",
-                            urls_longas=[LIVE_URL]), True),
+                            urls_longas=[LIVE_URL]), False),
         ("texto_sem_link", msg(FADA_CUPONS, "🔥 Começou a Black Friday da Amazon! Corre",
                                plat="amazon"), True),
         ("cupom_com_codigo", msg(FADA_CUPONS, "🎟 Cupom Shopee: FRETE10\nhttps://s.shopee.com.br/z",
@@ -221,6 +241,82 @@ def test_06_reconciliacao_cria_a_copia_da_campanha(r):
     c = cenario(corpo)
     r.check(out["recriada"] is not None and len(c.no_canal(CANAL)) == 1,
             "06.reconciliacao_cria", f"{out} {c.ops_em(CANAL)}")
+
+
+# ── A linha da Fada dos Cupons (dono, 30/11/2026) ─────────────────────
+AMZ = "amazon|url|https://www.amazon.com.br/"
+TAG = "tag=fullpromotion02-20"
+LINHA_DA_FADA = [                          # (rótulo, chaves exibidas — reais)
+    ("psp_18816", [AMZ + "promotion/psp/A15K8T0ESFG2W8?" + TAG]),
+    ("blackfriday_18887", [AMZ + "blackfriday?" + TAG]),
+    ("evento_futuro_primeday", [AMZ + "primeday?" + TAG]),
+    ("shopee_m_18904", ["shopee|url|https://shopee.com.br/m/especial-black-friday"]),
+    ("shopee_m_18959", ["shopee|url|https://shopee.com.br/m/cupom-de-desconto"]),
+    ("figurinhas_rastreio", ["shopee|url|https://shopee.com.br/m/figurinhas?mmp_pid=an_1"]),
+    ("cashback_live_19000", ["shopee|cash|100"]),
+    ("cashback_19172", ["shopee|cash|50"]),
+    ("cashback_sem_percentual", ["shopee|cash"]),
+    ("texto_19087", ["amazon|txt|1804e269925c7f32a9c6167232d91837"]),
+    ("lista_ml_18957", ["mercadolivre|dest|mercadolivre:lista:_Container_14223011-409859003:14223011"]),
+    ("cupom_da_live", ["shopee|cupb|v:10-50", "shopee|url|https://live.shopee.com.br/live/7199917"]),
+    ("cashback_na_live_19000_exibido", ["shopee|cash|100",
+                                        "shopee|url|https://live.shopee.com.br/live/8388256"]),
+    ("campanha_resgatada_na_live", ["shopee|url|https://shopee.com.br/m/especial-black-friday",
+                                    "shopee|url|https://live.shopee.com.br/live/8388256"]),
+]
+FORA_DA_LINHA = [
+    ("live_8347349_fumotom_52622", ["shopee|url|https://live.shopee.com.br/live/8347349"]),
+    ("live_8357939_promotom_115427", ["shopee|url|https://live.shopee.com.br/live/8357939"]),
+    ("live_8388256_promotom_115973", ["shopee|url|https://live.shopee.com.br/live/8388256"]),
+    ("vitrine_b_node_samuel_129336", [AMZ + "b?node=220551648011&" + TAG]),
+    ("busca_s_fadapromos_15365", [AMZ + "s?i=specialty-aps&" + TAG]),
+    ("busca_s_promotom_116571", [AMZ + "s?i=merchant-items&" + TAG]),
+    ("epic_games_promotom_115660", ["amazon|url|https://store.epicgames.com/pt-BR/free-games"]),
+    ("sec_ml_samuel_131004", ["mercadolivre|url|https://mercadolivre.com/sec/2QHVXjk"]),
+    ("produto_na_live", ["shopee|338371559.22593482107",
+                         "shopee|url|https://live.shopee.com.br/live/8388256"]),
+    ("duas_lives", ["shopee|url|https://live.shopee.com.br/live/8388256",
+                    "shopee|url|https://live.shopee.com.br/live/8347349"]),
+    ("amazon_produto_dp_sem_id", [AMZ + "dp?" + TAG]),
+    ("amazon_evento_com_filtro", [AMZ + "blackfriday?node=123&" + TAG]),
+    ("shopee_raiz", ["shopee|url|https://shopee.com.br/"]),
+    ("amazon_outro_host", ["amazon|url|https://amazon.com/blackfriday?" + TAG]),
+]
+TV_115973 = ('(Pelo App) Smart Tv 50" Philco Qled Uhd P50cra\n\nR$ 1407\n'
+             "-Resgate todos os cupons na Live (sacola laranja) no APP e adicione pela "
+             "sacola aqui:\nhttps://s.shopee.com.br/3Vm97FCOqP\n\n-Anúncio")
+CASH_19000 = ("🚨 CUPOM 100% DE CASHBACK \n\n👉 Resgate na live: \n"
+              "https://s.shopee.com.br/7KyrlehbTy\n\nVálido para todo APP! Resgate na "
+              "sacola laranja no canto inferior esquerdo.")
+LIVE_8388256 = "https://live.shopee.com.br/live/8388256"
+
+
+def test_07_a_linha_da_fada(r):
+    for rot, chaves in LINHA_DA_FADA:
+        r.check(_vai(chaves) is True, f"07.vai.{rot}", str(chaves))
+    for rot, chaves in FORA_DA_LINHA:
+        r.check(_vai(chaves) is False, f"07.nao_vai.{rot}", str(chaves))
+
+
+def test_08_ponta_a_ponta_live_e_19000(r):
+    promotom = config.GRUPO_ID["promotom"]
+    tv = msg(promotom, TV_115973, urls_longas=[LIVE_8388256])
+    cash = msg(FADA_CUPONS, CASH_19000, urls_longas=[LIVE_8388256])
+    r.check(enriquecer(tv).ofertas == ["shopee|url|" + LIVE_8388256]
+            and enriquecer(cash).ofertas == ["shopee|cash|100"], "08.chaves_reais",
+            f"{enriquecer(tv).ofertas} {enriquecer(cash).ofertas}")
+
+    async def corpo_tv(c):
+        await pub(tv, score=6)
+    c = cenario(corpo_tv)
+    r.check(len(c.no_canal(GRUPO_DESTINO)) == 1 and not c.ops_em(CANAL),
+            "08.tv_na_live_so_no_principal", str(c.ops_em(CANAL)))
+
+    async def corpo_cash(c):
+        await pub(cash, score=4)
+    c = cenario(corpo_cash)
+    r.check(len(c.no_canal(GRUPO_DESTINO)) == 1 and len(c.no_canal(CANAL)) == 1,
+            "08.cashback_19000_nos_dois", str(c.ops_em(CANAL)))
 
 
 if __name__ == "__main__":

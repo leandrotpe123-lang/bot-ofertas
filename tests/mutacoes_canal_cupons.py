@@ -2,8 +2,8 @@
 Mutações do canal de cupons "tudo menos produto" — relatório reproduzível.
 
 Cada mutação SABOTA uma garantia da frente "o canal de cupons segue a linha
-da Fada dos Cupons: cupom e campanha passam, produto não" (pedido do dono,
-29/11/2026) e roda os testes que a protegem. A mutação tem de MORRER (algum
+da Fada dos Cupons: cupom e campanha da loja passam; produto, live,
+vitrine/busca e site fora de loja não" (pedidos do dono, 29 e 30/11/2026) e roda os testes que a protegem. A mutação tem de MORRER (algum
 teste falha). Uma mutação VIVA é uma garantia que nenhum teste protege.
 
 Roda numa CÓPIA temporária do repositório: a árvore de trabalho nunca é
@@ -40,12 +40,15 @@ MUTACOES = [
     (EC, "    ancoras = [k for k in chaves if _segmento(k) not in _FATOS_EXIBIDOS]\n",
      "    ancoras = list(chaves)\n",
      "fato exibido passa a decidir"),
-    (EC, "    return bool(ancoras) and all(_segmento(k) in _ESPECIES_DO_CANAL for k in ancoras)\n",
-     "    return bool(ancoras)\n",
-     "espécie desconhecida (e produto) passa"),
-    (EC, "    return bool(ancoras) and all(_segmento(k) in _ESPECIES_DO_CANAL for k in ancoras)\n",
-     "    return all(_segmento(k) in _ESPECIES_DO_CANAL for k in ancoras)\n",
-     "post só com fato exibido passa"),
+    (EC, "    return bool(proprias) and all(_da_linha(k) for k in proprias)\n",
+     "    return bool(proprias)\n",
+     "fora da linha passa (espécie, vitrine, live…)"),
+    (EC, "    return bool(proprias) and all(_da_linha(k) for k in proprias)\n",
+     "    return all(_da_linha(k) for k in proprias)\n",
+     "post só com fato ou só com a live passa"),
+    (EC, "    proprias = [k for k in ancoras if not familia.eh_chave_container(k)]\n",
+     "    proprias = ancoras\n",
+     "a live (container) passa a decidir"),
     (EC, "    if eh_identidade_cupom(chaves):\n        return True                       # composição de cupom: o de sempre\n",
      "",
      "cupom de sempre deixa de ter prioridade"),
@@ -58,6 +61,28 @@ MUTACOES = [
     (EC, '_FATOS_EXIBIDOS = frozenset({"link", "cupt"})\n',
      '_FATOS_EXIBIDOS = frozenset({"link"})\n',
      "lista de fatos perde o código escrito"),
+    (EC, "    if len(partes) == 2 and partes[1] in _ESPECIES_DO_CANAL:\n        return partes[1]\n",
+     "",
+     "cashback sem percentual some"),
+    (EC, '            if len(partes) >= 3 and partes[0] == "promotion" and partes[1] == "psp":\n',
+     "            if False:\n",
+     "PSP da Amazon barrado"),
+    (EC, "            return (len(partes) == 1 and partes[0].lower() not in _AMAZON_NAVEGACAO\n"
+         "                    and not filtros)\n",
+     "            return len(partes) == 1 and partes[0].lower() not in _AMAZON_NAVEGACAO\n",
+     "página da Amazon com filtro passa"),
+    (EC, "            return (len(partes) == 1 and partes[0].lower() not in _AMAZON_NAVEGACAO\n",
+     "            return (len(partes) == 1\n",
+     "produto/vitrine da Amazon sem filtro passa"),
+    (EC, "        if host in _AMAZON:\n",
+     '        if "amazon" in host:\n',
+     "outro domínio da Amazon passa"),
+    (EC, '            return len(partes) >= 2 and partes[0] == "m"\n',
+     "            return True\n",
+     "qualquer página da Shopee passa"),
+    (EC, "        return False\n    except Exception:                                  # noqa: BLE001\n        return False\n",
+     "        return True\n    except Exception:                                  # noqa: BLE001\n        return False\n",
+     "site fora de loja passa"),
     (EC, "    if not (_tem_mensagem(msg_id_dest) or _eh_do_canal(db_exibida(msg_id_dest))):\n",
      "    if not (_tem_mensagem(msg_id_dest) or eh_identidade_cupom(db_exibida(msg_id_dest))):\n",
      "reconciliação pedida com a regra antiga"),

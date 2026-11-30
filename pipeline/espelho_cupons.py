@@ -1,14 +1,15 @@
 """
-Canal de cupons — o post que NÃO é produto sai nos DOIS canais.
+Canal de cupons — cupom e campanha saem nos DOIS canais (a linha da Fada).
 
 Responsabilidade ÚNICA: publicar no canal de cupons (CANAL_CUPONS),
-junto com o canal principal, todo post que não exibe produto — cupom com
-ou sem código, campanha, lista, cashback, url e texto (`_eh_do_canal`) —,
-e manter as duas mensagens iguais depois. É a linha dos posts da Fada dos
-Cupons (pedido do dono, 29/11/2026): cupom E campanha passam (a da Amazon,
-o PSP, principalmente); produto não passa, nem produto com cupom. Antes:
-só composição de CUPOM (resolucao_identidade.eh_identidade_cupom), e a
-campanha ficava só no principal (Fada dos Cupons 19170, PSP, 29/11).
+junto com o canal principal, todo post na LINHA DA FADA DOS CUPONS
+(`_eh_do_canal`) — cupom com ou sem código, campanha da loja (PSP e
+página de evento da Amazon, página /m/ da Shopee), lista, cashback e
+texto de anúncio — e manter as duas mensagens iguais depois. Produto não
+passa (nem produto com cupom), e o que a Fada não solta também não: live,
+vitrine/busca, site fora de loja (pedidos do dono, 29 e 30/11/2026).
+Antes: só composição de CUPOM (resolucao_identidade.eh_identidade_cupom),
+e a campanha ficava só no principal (Fada dos Cupons 19170, PSP, 29/11).
   - não decide nada: texto, mídia, família e score continuam decididos
     UMA vez, sob os locks de sempre; o canal de cupons recebe a MESMA
     operação, com o mesmo texto e a mesma imagem;
@@ -99,6 +100,7 @@ import itertools
 import os
 import time
 from typing import Optional
+from urllib.parse import parse_qs, urlparse
 
 from telethon.errors import (FloodWaitError, MessageIdInvalidError,
                              MessageNotModifiedError)
@@ -109,7 +111,7 @@ from config import GRUPO_DESTINO
 from logger import log_sys
 from database import (db_espelho_del, db_espelho_get, db_espelho_mover,
                       db_espelho_set, db_exibida)
-from pipeline import saida
+from pipeline import familia, saida
 from pipeline.resolucao_identidade import eh_identidade_cupom
 
 __all__ = ["canal_configurado", "iniciar", "encerrar", "vai_para_cupons",
@@ -180,26 +182,82 @@ async def encerrar() -> None:
         await asyncio.gather(*pendentes, return_exceptions=True)
 
 
-# ── O que vai ao canal de cupons ─────────────────────────────────────
-# Tudo o que NÃO é produto. Duas listas FECHADAS, ambas conferidas pelo
-# teste contra o núcleo (espécie ou fato novo não entra calado):
+# ── O que vai ao canal de cupons: a LINHA DA FADA DOS CUPONS ─────────
+# O dono (29–30/11/2026): o canal de cupons segue a Fada dos Cupons — "se a
+# Fada não solta, não é legal pra grupo de cupom". Medido nela (500 posts
+# de 16 a 30/11; 266 mensagens processadas de 23 a 30/11): cupom 243,
+# Shopee /m/ 6, PSP 5, Amazon /blackfriday 2, cashback 2, lista ML 1,
+# texto 1, produto 6 — e live ZERO.
+#
+# Listas FECHADAS, conferidas pelo teste contra o núcleo (espécie ou fato
+# novo não entra calado):
 #   · espécies de âncora (resolucao_identidade): cupom com código (`cup`) e
 #     sem código (`cupb`), destino/lista (`dest`), campanha (`camp`),
-#     cashback (`cash`), `url` e `txt`;
+#     cashback (`cash`, também `<plat>|cash` sem percentual), `url`, `txt`;
 #   · fatos que o post EXIBE sem serem âncora (familia): a página do cupom
 #     sem código (`link`) e o código escrito sem crase (`cupt`) — descrevem
-#     o texto, não decidem nada aqui.
-# A composição de CUPOM vai como sempre (eh_identidade_cupom, intocada);
-# além dela, vai a composição sem produto cujas âncoras são TODAS de
-# espécie conhecida — âncora fora da lista deixa o post só no principal
-# (na dúvida, não publica).
+#     o texto, não decidem nada aqui;
+#   · `url` só quando é CAMPANHA DA LOJA (`_url_do_canal`).
+# A composição de CUPOM vai como sempre (eh_identidade_cupom, intocada — o
+# cupom da live vai: a live é só o container dele); além dela, vai a
+# composição sem produto cujas âncoras são TODAS da linha — qualquer outra
+# deixa o post só no principal (na dúvida, não publica).
 _ESPECIES_DO_CANAL = frozenset({"cup", "cupb", "dest", "camp", "cash", "url", "txt"})
 _FATOS_EXIBIDOS = frozenset({"link", "cupt"})
 
+# `url` de campanha da loja — o que a Fada solta:
+#   Amazon: /promotion/psp/<id> (PSP) e página de EVENTO — um nome só no
+#     caminho e nenhum filtro (/blackfriday, /primeday). Vitrine e busca
+#     (/b?node=, /s?i=), produto (/dp) e o resto ficam fora;
+#   Shopee: shopee.com.br/m/<campanha>. Live (live.shopee.com.br) fica fora
+#     — real, 25–27/11: "R$ 298" e "R$ 1407" eram PRODUTO na live (Fumotom
+#     52622, Promotom 115973), com só o link da live; e "Live de Ofertas"
+#     (Promotom 115427) a Fada nunca solta;
+#   o resto (Mercado Livre /sec/, site fora de loja, outro domínio): fora.
+_AMAZON = frozenset({"amazon.com.br", "www.amazon.com.br"})
+_SHOPEE = frozenset({"shopee.com.br", "www.shopee.com.br"})
+_AMAZON_NAVEGACAO = frozenset({"b", "s", "dp", "gp", "hz", "ap", "stores", "exec"})
+_PARAMETROS_NEUTROS = frozenset({"tag", "ref", "ref_", "linkcode", "linkid", "camp",
+                                 "creative", "ascsubtag", "smid", "language"})
+
+
+def _url_do_canal(url: str) -> bool:
+    """A URL (canônica, já afiliada) é campanha da loja na linha da Fada?"""
+    try:
+        p = urlparse(url)
+        host = (p.hostname or "").lower()
+        partes = [s for s in p.path.split("/") if s]
+        if host in _AMAZON:
+            if len(partes) >= 3 and partes[0] == "promotion" and partes[1] == "psp":
+                return True
+            filtros = {k.lower() for k in parse_qs(p.query, keep_blank_values=True)
+                       if k.lower() not in _PARAMETROS_NEUTROS
+                       and not k.lower().startswith("utm_")}
+            return (len(partes) == 1 and partes[0].lower() not in _AMAZON_NAVEGACAO
+                    and not filtros)
+        if host in _SHOPEE:
+            return len(partes) >= 2 and partes[0] == "m"
+        return False
+    except Exception:                                  # noqa: BLE001
+        return False
+
 
 def _segmento(chave: str):
+    """A espécie da chave: `<plat>|<espécie>|<valor>`, ou `<plat>|<espécie>`
+    quando a espécie é do núcleo (o cashback sem percentual)."""
     partes = (chave or "").split("|", 2)
-    return partes[1] if len(partes) == 3 and partes[2] else None
+    if len(partes) == 3 and partes[2]:
+        return partes[1]
+    if len(partes) == 2 and partes[1] in _ESPECIES_DO_CANAL:
+        return partes[1]
+    return None
+
+
+def _da_linha(chave: str) -> bool:
+    segmento = _segmento(chave)
+    if segmento == "url":
+        return _url_do_canal(chave.split("|", 2)[2])
+    return segmento in _ESPECIES_DO_CANAL
 
 
 def _eh_do_canal(chaves) -> bool:
@@ -208,9 +266,15 @@ def _eh_do_canal(chaves) -> bool:
     if eh_identidade_cupom(chaves):
         return True                       # composição de cupom: o de sempre
     ancoras = [k for k in chaves if _segmento(k) not in _FATOS_EXIBIDOS]
-    # Produto (`<plat>|<id>`) não tem espécie: nunca está na lista e deixa o
+    # CONTAINER (a live — familia.eh_chave_container, pelos hosts que as
+    # plataformas declaram) é onde se resgata o que o post oferece: junto
+    # de outra âncora, não decide (Fada 19000: cashback "resgate na live").
+    # SOZINHO, o post É a live — anúncio, ou produto que só tem o link dela
+    # (Promotom 115973, "R$ 1407") —: fora.
+    proprias = [k for k in ancoras if not familia.eh_chave_container(k)]
+    # Produto (`<plat>|<id>`) não tem espécie: nunca está na linha e deixa o
     # post fora, sozinho ou junto de campanha. Sem âncora (só fato): fora.
-    return bool(ancoras) and all(_segmento(k) in _ESPECIES_DO_CANAL for k in ancoras)
+    return bool(proprias) and all(_da_linha(k) for k in proprias)
 
 
 # ── Simultâneo (chamado pelos aplicadores ANTES do I/O do principal) ──
