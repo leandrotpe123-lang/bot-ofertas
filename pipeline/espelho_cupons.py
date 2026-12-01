@@ -430,9 +430,10 @@ async def _responder(mid: int, texto: str) -> None:
 
 # ── Fila por post ─────────────────────────────────────────────────
 def _tarefa(coro) -> asyncio.Task:
-    # [F1.2-A2-O] Contexto VAZIO: o principal nunca aguarda a operação, que
-    # vive mais que a execução de quem a pediu — não leva a execução dele.
-    # ContextVar nova no processo obriga a reavaliar isto (test_eventos_tarefas).
+    # Contexto VAZIO: o principal nunca aguarda a operação, que vive mais
+    # que quem a pediu — não leva o contexto dele (o pedido de conversão
+    # transitória da mensagem, transitorio._ATUAL). ContextVar nova no
+    # processo obriga a reavaliar isto (tests/test_tarefas_de_fundo.py).
     t = asyncio.get_running_loop().create_task(_protegido(coro),
                                                context=contextvars.Context())
     _tarefas.add(t)

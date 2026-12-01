@@ -46,27 +46,16 @@ LIMITES (do Telegram, não deste módulo):
   · o aviso de exclusão não é 100% garantido (documentação do Telethon);
   · exclusão feita com o bot fora do ar (deploy, restart) não chega.
 
-PROVENIÊNCIA [F1.2, fatia da exclusão] — só observação, nunca regra. Cada id
-apagado é a RAIZ de uma execução EXCLUSAO, aberta em `apagadas` antes de
-`_uma`, nas duas vias (`via`: TELEGRAM, o aviso; SUCESSAO, a origem que a
-sucessão achou sumida — main.py injeta). origem.apagada sai logo depois de
-`_uma`, fora de todo lock e depois do log de sempre, com a situação e a
-prova do banco. A execução cobre o tratamento do aviso: `_uma` (a
-confirmação do estado no banco), o evento e o esquecimento (origem_saiu e
-post_saiu); o execucao.fim sai quando ele termina. A remoção física
-(`convergencia.agendar_remocao`) e a sucessão (`sucessao.agendar`) são tasks
-PRÓPRIAS, que vivem mais que o tratamento: são agendadas logo DEPOIS da
-execução, sem await no meio, e nascem sem exec — nunca penduradas numa
-execução já encerrada (nenhum evento delas sairia depois do fim do pai).
-Exceção inesperada em `_uma`: nenhum origem.apagada, a execução fecha em
-ERRO. Desligada, a proveniência não roda nada daqui.
+Duas vias chegam a `apagadas`: o aviso do Telegram (`agendar`) e a origem
+que a sucessão achou sumida (main.py injeta `apagadas` na sucessão). A
+remoção física (`convergencia.agendar_remocao`) e a sucessão
+(`sucessao.agendar`) são tasks PRÓPRIAS, que vivem mais que o tratamento.
 """
 from __future__ import annotations
 
 import asyncio
 import time
 
-import eventos
 import globals as g
 from database import db_desvincular_origem
 from logger import log_out
@@ -88,14 +77,6 @@ _MAX_REFAZER = 3
 
 # Tasks em voo (referência forte).
 _TAREFAS: set = set()
-
-# Prova do banco em origem.apagada, por situação (B.2): `confirmado` só onde
-# db_desvincular_origem gravou com COMMIT; sem gravação prevista,
-# `nao_aplicavel`.
-_PROVA_BANCO = {"morto": "confirmado", "mantido": "confirmado",
-                "sem_post": "confirmado", "ja_removido": "confirmado",
-                "erro": "falhou_sem_escrita", "sem_vinculo": "nao_aplicavel",
-                "mudou": "nao_aplicavel"}
 
 
 def _chave(chat, msg_id) -> str:
@@ -150,39 +131,25 @@ def agendar(chat_id, ids) -> None:
     t.add_done_callback(_TAREFAS.discard)
 
 
-async def apagadas(chat: str, ids, via: str = "TELEGRAM") -> list:
+async def apagadas(chat: str, ids) -> list:
     """Trata cada id apagado na fonte `chat`. Fora de todos os locks:
     post encerrado → esquece a oferta e agenda a remoção física na hora;
     post mantido → confere a sucessão da chefe. Devolve os posts
-    encerrados. `via` só rotula a proveniência."""
+    encerrados."""
     encerrados = []
     for msg_id in ids:
-        with eventos.execucao(lambda c=chat, m=msg_id: {"chat": c, "msg": int(m)},
-                              tipo="EXCLUSAO"):
-            try:
-                situacao, dest, restam = await _uma(chat, int(msg_id))
-            except asyncio.CancelledError:
-                raise
-            except Exception as e:                      # noqa: BLE001
-                log_out.error(f"❌ origem apagada {_nome(chat)} id={msg_id}: {e}",
-                              exc_info=True)
-                eventos.marcar_desfecho("ERRO", e)
-                continue
-            eventos.emitir_de("origem.apagada", lambda: (
-                {"chat": chat, "msg": int(msg_id)} if dest is None
-                else {"chat": chat, "msg": int(msg_id), "post": dest},
-                {"situacao": situacao.upper(),
-                 "restam": restam if situacao in ("mantido", "morto") else None,
-                 "via": via,
-                 "prova": {"telegram": "nao_tocado", "banco": _PROVA_BANCO[situacao]}}),
-                local="origem_apagada.apagadas.apagada")
-            if situacao in ("morto", "mantido"):
-                esquecimento.origem_saiu(chat, int(msg_id), dest)
-            if situacao == "morto":
-                await esquecimento.post_saiu(dest)
-        # Fora da execução (a saída do with é síncrona: nada roda no meio):
-        # a remoção física e a sucessão são tasks próprias e nascem sem exec.
+        try:
+            situacao, dest, _restam = await _uma(chat, int(msg_id))
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:                      # noqa: BLE001
+            log_out.error(f"❌ origem apagada {_nome(chat)} id={msg_id}: {e}",
+                          exc_info=True)
+            continue
+        if situacao in ("morto", "mantido"):
+            esquecimento.origem_saiu(chat, int(msg_id), dest)
         if situacao == "morto":
+            await esquecimento.post_saiu(dest)
             convergencia.agendar_remocao(dest, "ORIGEM_APAGADA")
             encerrados.append(dest)
         elif situacao == "mantido":

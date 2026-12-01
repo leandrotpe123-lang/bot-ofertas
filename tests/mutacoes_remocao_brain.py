@@ -1,0 +1,242 @@
+"""
+Mutações da REMOÇÃO DO BRAIN — relatório reproduzível.
+
+A proveniência (pacote `eventos/` e os testes test_eventos_*) saiu do
+worker. Algumas garantias de NEGÓCIO só eram conferidas por aqueles
+testes, pelos eventos; elas foram migradas para o log e para
+tests/test_tarefas_de_fundo.py. Cada mutação abaixo SABOTA uma dessas
+garantias e roda o teste que a herdou: a mutação tem de MORRER, e a
+checagem que morre tem de ser a MIGRADA (o nome dela aparece na falha).
+
+Roda numa CÓPIA temporária do repositório: a árvore de trabalho nunca é
+alterada, mesmo se o processo for interrompido. Sem cache de bytecode.
+
+Não faz parte de scripts/testes.sh (leva alguns minutos). Uso:
+
+    python tests/mutacoes_remocao_brain.py
+
+Saída 0 = âncoras únicas, base verde e todas mortas; 1 = alguma viva ou
+âncora que não existe mais (ou repete); 2 = base vermelha.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TC = "tests/test_completude_reinicio.py"
+TCU = "tests/test_curadoria.py"
+TT = "tests/test_tarefas_de_fundo.py"
+TP = "tests/test_pipeline_caminhos.py"
+TO = "tests/test_origem_apagada.py"
+TS = "tests/test_sucessao_esquecimento.py"
+TE = "tests/test_espelho_cupons.py"
+_DESCARTAR = ("async def _descartar(tarefa: asyncio.Task) -> None:\n    await _aguardar(tarefa)\n"
+              "    copia = _resultado(tarefa)\n    if copia is not None:\n"
+              "        await _apagar_mensagem(copia.id)")
+_AUSENTE = 'log_ing.info(f"🧩 [AUSENTE_NO_CANAL] {nome} id={mid} — apagada ou inexistente")'
+
+# (arquivo, trecho original, sabotagem, teste, marca da checagem migrada, garantia)
+MUTACOES = [
+    ("pipeline/completude.py",
+     "' (anterior ao início da observação)' if anterior else ''",
+     "' (anterior ao início da observação)' if not anterior else ''",
+     TC, "observação", "recuperada: anterior à observação (era evento)"),
+    ("pipeline/completude.py",
+     "'' if restaurada else ' (contagem só deste processo)'",
+     "'' if not restaurada else ' (contagem só deste processo)'",
+     TC, "restaurada", "recuperada: base restaurada (era evento)"),
+    ("pipeline/completude.py", _AUSENTE, "pass",
+     TC, "AUSENTE uma vez", "ausente: registrado (era evento)"),
+    ("pipeline/completude.py", _AUSENTE, _AUSENTE + "; " + _AUSENTE,
+     TC, "AUSENTE uma vez", "ausente: UMA vez (era evento)"),
+    ("pipeline/curadoria.py",
+     "EventoRecuperado(m, via=VIA), is_edit=edicao)",
+     "EventoRecuperado(m, via='RECUPERACAO'), is_edit=edicao)",
+     TCU, "18.", "aval reinjeta com via CURADORIA (era evento)"),
+    ("pipeline/curadoria.py",
+     'log_ded.info(f"✅ [CURADORIA_AVAL] {_nome(chat)} id={msg_id} cat={cat} "',
+     'log_ded.info(f"✅ [CURADORIA_AVAL] {_nome(chat)} id={msg_id} cat=? "',
+     TCU, "18.aval", "aval: categoria registrada (era evento)"),
+    ("pipeline/convergencia.py",
+     "_remover(msg_id_dest, motivo),\n                                               context=contextvars.Context())",
+     "_remover(msg_id_dest, motivo))",
+     TT, "T05.remocao_da_fusao_sem_o_pedido", "remoção da fusão: contexto vazio"),
+    ("pipeline/espelho_cupons.py",
+     "_protegido(coro),\n                                               context=contextvars.Context())",
+     "_protegido(coro))",
+     TT, "T05.canal_de_cupons_sem_o_pedido", "canal de cupons: contexto vazio"),
+    ("utils/marcacao.py",
+     "_PONTUACAO_FIM_URL = '.,;)>]}!?'", "_PONTUACAO_FIM_URL = '.,;)>]}?'",
+     TT, "T06.", "ingestão: '!' final sai da URL"),
+    ("main.py",
+     "        await post_apagado.encerrar()\n", "        pass\n",
+     TT, "T07.ordem", "desligamento: frente M antes dos recursos"),
+    ("pipeline/reinjecao.py",
+     "import contextvars\n", "import contextvars\n_X = contextvars.ContextVar('x')\n",
+     TT, "T03.so_o_pedido_transitorio", "ContextVar nova obriga a reavaliar"),
+    ("pipeline/orchestrator_fila.py",
+     'log_sys.warning(f"⚠️ Fila cheia | id={event.message.id}")', "pass",
+     TT, "T08.FILA_CHEIA.log_de_sempre", "fila cheia: o aviso de sempre (era evento)"),
+    ("pipeline/orchestrator_fila.py",
+     "    if g._encerrando:\n        return\n\n    if len(g._buf) >= _FILA_MAX:",
+     "    if len(g._buf) >= _FILA_MAX:",
+     TT, "T08.ENCERRANDO.nenhuma_task_nasce", "encerrando: nenhuma task nasce (era evento)"),
+    ("pipeline/completude.py",
+     "log_ing.debug(f\"🧩 [BURACO_FECHADO] {_nome(chat_id)} — chegou sozinho\")", "pass",
+     TC, "[BURACO_FECHADO] uma vez", "buraco que fecha sozinho: o log de sempre (era evento)"),
+    ("pipeline/completude.py",
+     "log_ing.error(f\"🧩 completude: recuperação abortada ({type(e).__name__})\",",
+     "log_ing.warning(f\"🧩 completude: recuperação abortada ({type(e).__name__})\",",
+     TC, "o log de erro de sempre", "rodada abortada: o erro de sempre (era evento)"),
+    ("pipeline/convergencia.py",
+     "if _EM_CURSO.get(m) is _t else None)", "if _EM_CURSO.get(m) is not _t else None)",
+     TT, "T09.", "remoção: a guarda do término (era evento)"),
+    ("pipeline/convergencia.py",
+     "    t.add_done_callback(lambda _t, m=msg_id_dest: _EM_CURSO.pop(m, None)\n"
+     "                        if _EM_CURSO.get(m) is _t else None)\n",
+     "    pass\n",
+     TT, "T09.ao_terminar_sai_de_EM_CURSO", "remoção: nada preso no _EM_CURSO (era evento)"),
+    ("pipeline/orchestrator_pipeline.py",
+     "    if not is_edit:\n        try:\n            if not await deve_enviar_async(enr):",
+     "    if is_edit:\n        try:\n            if not await deve_enviar_async(enr):",
+     TP, "DEDUP", "deduplicação só na mensagem nova (era evento)"),
+    ("pipeline/origem_apagada.py",
+     'log_out.error(f"❌ origem apagada {_nome(chat)} id={msg_id}: {e}",',
+     'log_out.warning(f"❌ origem apagada {_nome(chat)} id={msg_id}: {e}",',
+     TO, "29.excecao_o_erro_de_sempre", "origem apagada: exceção com o erro de sempre (era evento)"),
+    ("pipeline/origem_apagada.py",
+     'return "sem_vinculo", None, None', "return None",
+     TO, "29.", "origem apagada: sem vínculo calado (era evento)"),
+    ("pipeline/origem_apagada.py",
+     '            log_out.warning(\n                f"⚠️ [ORIGEM_APAGADA] {_nome(chat)} id={msg_id} — vínculo "',
+     '            log_out.info(\n                f"⚠️ [ORIGEM_APAGADA] {_nome(chat)} id={msg_id} — vínculo "',
+     TO, "29.mudou_o_aviso_de_sempre", "origem apagada: vínculo que não para, o aviso (era evento)"),
+    ("pipeline/origem_apagada.py",
+     'return "mudou", None, None', "return None",
+     TO, "29.", "origem apagada: vínculo que não para, nada removido (era evento)"),
+    ("pipeline/sucessao.py",
+     "if _EM_CURSO.get(d) is _t else None)", "if _EM_CURSO.get(d) is not _t else None)",
+     TS, "18.", "sucessão: a guarda do término (era evento)"),
+    ("pipeline/sucessao.py",
+     'log_out.error(f"❌ sucessão post:{dest}: {e}", exc_info=True)',
+     'log_out.warning(f"❌ sucessão post:{dest}: {e}", exc_info=True)',
+     TS, "18.o_erro_de_sempre_uma_vez", "sucessão: rodada que quebra, o erro de sempre (era evento)"),
+    ("pipeline/sucessao.py",
+     '        log_out.info(\n            f"👑 [SUCESSAO] post:{dest} — a chefe apagou, mas o ciclo do "',
+     '        log_out.debug(\n            f"👑 [SUCESSAO] post:{dest} — a chefe apagou, mas o ciclo do "',
+     TS, "17.ciclo_fechado", "sucessão: ciclo fechado, o log de sempre (era evento)"),
+    ("pipeline/sucessao.py",
+     '            log_out.warning(\n                f"⚠️ [SUCESSAO] post:{dest} — busca de {_nome(chat)} "',
+     '            log_out.info(\n                f"⚠️ [SUCESSAO] post:{dest} — busca de {_nome(chat)} "',
+     TS, "17.busca_falhou", "sucessão: busca que falhou, o aviso de sempre (era evento)"),
+    ("pipeline/sucessao.py",
+     '        log_out.info(\n            f"👑 [SUCESSAO] post:{dest} — a chefe apagou; {_nome(chat)} "',
+     '        log_out.debug(\n            f"👑 [SUCESSAO] post:{dest} — a chefe apagou; {_nome(chat)} "',
+     TS, "17.assume", "sucessão: a sucessora assume, o log de sempre (era evento)"),
+    ("pipeline/sucessao.py",
+     "        _DE_NOVO.add(dest)\n", "        pass\n",
+     TS, "19.pedido_no_meio_uma_rodada_a_mais", "sucessão: pedido no meio pede outra rodada (era evento)"),
+    ("pipeline/sucessao.py",
+     "    t.add_done_callback(lambda _t, d=dest: _EM_CURSO.pop(d, None)\n"
+     "                        if _EM_CURSO.get(d) is _t else None)\n",
+     "    pass\n",
+     TS, "18.nada_preso", "sucessão: nada preso no _EM_CURSO (era evento)"),
+    ("pipeline/post_apagado.py",
+     "    return asyncio.get_running_loop().create_task(_laco(),\n"
+     "                                                  context=contextvars.Context())\n",
+     "    return None\n",
+     TT, "T10.", "frente M: a conferência do destino nasce no boot (era evento)"),
+    ("pipeline/completude.py", "    canal.vistos.update(faltam)\n", "    pass\n",
+     TC, "marcado como visto", "completude: visto ANTES da busca (era evento)"),
+    ("pipeline/completude.py", "while canal is not None and canal.pendentes:",
+     "while canal is not None or canal.pendentes:",
+     TC, "[BURACO_FECHADO] uma vez", "completude: a rodada termina (era evento)"),
+    ("pipeline/completude.py",
+     'log_ing.debug(f"🧩 [SERVICO] {nome} id={mid} — mensagem de serviço, ignorada")', "pass",
+     TC, "[SERVICO] de sempre", "completude: mensagem de serviço, o log de sempre (era evento)"),
+    ("pipeline/completude.py",
+     "            log_ing.error(\n                f\"🧩 entrega da recuperada falhou",
+     "            log_ing.warning(\n                f\"🧩 entrega da recuperada falhou",
+     TC, "o erro de sempre, uma vez", "completude: entrega que falha, o erro de sempre (era evento)"),
+    ("pipeline/espelho_cupons.py",
+     "    if tarefa is None:\n        return\n    _tarefa(_descartar(tarefa))",
+     "    if tarefa is not None:\n        return\n    _tarefa(_descartar(tarefa))",
+     TE, "25.copia_saiu_e_foi_apagada", "cupons: principal falhou, abortar age (era evento)"),
+    ("pipeline/espelho_cupons.py",
+     "    if tarefa is None:\n        return\n    _tarefa(_descartar(tarefa))",
+     "    if tarefa is None:\n        return\n    pass",
+     TE, "25.copia_saiu_e_foi_apagada", "cupons: abortar descarta a cópia (era evento)"),
+    ("pipeline/espelho_cupons.py", _DESCARTAR, _DESCARTAR.replace("    await _aguardar(tarefa)\n", "    pass\n"),
+     TE, "25.pendente_espera_a_copia_e_apaga", "cupons: descartar espera a cópia sair (era evento)"),
+    ("pipeline/espelho_cupons.py", _DESCARTAR, _DESCARTAR.replace("if copia is not None:", "if copia is None:"),
+     TE, "25.copia_saiu_e_foi_apagada", "cupons: descartar apaga a cópia que saiu (era evento)"),
+    ("pipeline/espelho_cupons.py", _DESCARTAR,
+     _DESCARTAR.replace("        await _apagar_mensagem(copia.id)", "        pass"),
+     TE, "25.copia_saiu_e_foi_apagada", "cupons: descartar chama o apagar (era evento)"),
+    ("pipeline/espelho_cupons.py", "        await _io(lambda c: c.delete_messages(_canal, msg_id))",
+     "        pass",
+     TE, "25.copia_saiu_e_foi_apagada", "cupons: apagar a mensagem apaga de fato (era evento)"),
+    ("pipeline/espelho_cupons.py", "_cadeia.pop(m, None) if _cadeia.get(m) is t else None)",
+     "_cadeia.pop(m, None) if _cadeia.get(m) is not t else None)",
+     TE, "25.fila_por_post_vazia_no_fim", "cupons: a fila por post não prende (era evento)"),
+    ("pipeline/sucessao.py",
+     "import asyncio\n",
+     "import asyncio\ndef _novo():\n    asyncio.ensure_future(asyncio.sleep(0))\n",
+     TT, "T02.inventario_exato", "ponto novo de agendamento quebra o inventário"),
+]
+
+
+def _copiar(destino: str) -> None:
+    shutil.copytree(RAIZ, destino, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
+
+
+def _roda(tmp: str, teste: str, env: dict):
+    p = subprocess.run([sys.executable, teste], cwd=tmp, capture_output=True,
+                       text=True, timeout=900, env=env)
+    return p.returncode, p.stdout + p.stderr
+
+
+def _falhas(saida: str) -> list:
+    """As linhas de falha dos dois runners da casa (`   > ...` e `-> ...`)."""
+    return [l.strip() for l in saida.splitlines() if l.strip().startswith((">", "->"))]
+
+
+def main() -> int:
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    vivas = 0
+    with tempfile.TemporaryDirectory(prefix="mutacoes_brain_") as tmp:
+        _copiar(tmp)
+        for arquivo, original, _, _, _, garantia in MUTACOES:
+            n = open(os.path.join(tmp, arquivo), encoding="utf-8").read().count(original)
+            if n != 1:
+                print(f"ÂNCORA?  {garantia} — o trecho aparece {n}x em {arquivo}")
+                return 1
+        print(f"ÂNCORAS  {len(MUTACOES)}/{len(MUTACOES)} únicas")
+        for teste in sorted({m[3] for m in MUTACOES}):
+            rc, saida = _roda(tmp, teste, env)
+            linha = next((l.strip() for l in saida.splitlines() if "TESTES:" in l), "")
+            if rc != 0:
+                print(f"BASE VERMELHA em {teste} — mutações não rodam: {linha}")
+                return 2
+            print(f"BASE VERDE  {teste}  {linha}")
+        print()
+        for arquivo, original, sabotagem, teste, marca, garantia in MUTACOES:
+            caminho = os.path.join(tmp, arquivo)
+            fonte = open(caminho, encoding="utf-8").read()
+            open(caminho, "w", encoding="utf-8").write(fonte.replace(original, sabotagem))
+            try:
+                rc, saida = _roda(tmp, teste, env)
+            finally:
+                open(caminho, "w", encoding="utf-8").write(fonte)
+            morta = rc != 0 and any(marca in l for l in _falhas(saida))
+            vivas += 0 if morta else 1
+            print(f"{'MORTA' if morta else 'VIVA!'}  {garantia:48s} rc={rc}")
+    print(f"\nMUTAÇÕES: {len(MUTACOES) - vivas}/{len(MUTACOES)} mortas")
+    return 0 if vivas == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -41,12 +41,12 @@ As regras do Léo (03/11/2026), uma por teste:
       aval velho não solta nada
   17  banco fora no portão BLOQUEIA o hardware (e só ele: outra categoria
       segue); cupom não é curado
-  18  eventos: curadoria.retida encerra a execução como DESCARTADA; a
-      reinjeção chega com via CURADORIA; o aval sai como curadoria.aval
+  18  a retida encerra como DESCARTE CURADORIA_RETIDA; a reinjeção chega ao
+      ponto de entrada com via CURADORIA; o aval é registrado uma vez, na
+      categoria, soltando a retida
   19  main.py: o canal de aval sai das fontes antes dos handlers; a
       curadoria liga depois dos handlers e encerra antes de HTTP/Telegram/
       banco
-  20  catálogo: o delta da curadoria é exatamente o declarado
   21  edição que troca o produto: o aval do produto novo solta
   22  FloodWait na leitura do canal de aval é respeitado
   23  o classificador custa menos de 2 ms por post
@@ -159,7 +159,6 @@ import ast
 import asyncio
 import dataclasses
 import datetime as dt
-import json
 import os
 import re
 import sys
@@ -182,14 +181,12 @@ from _harness_e5 import preparar, rodar, ler_fonte  # noqa: E402
 preparar()
 
 import config                                                  # noqa: E402
-import eventos                                                 # noqa: E402
 import globals as g                                            # noqa: E402
 import client as modulo_client                                 # noqa: E402
 import plataformas                                             # noqa: E402
 from database import _init_db, db_exibida, db_get_post, db_ofertas_de_post  # noqa: E402
 from database_conexao import _db                               # noqa: E402
 import database_curadoria as dbc                               # noqa: E402
-from eventos import catalogo                                   # noqa: E402
 from pipeline import (convergencia, curadoria, exclusao,  # noqa: E402
                       orchestrator, origem, origem_apagada)
 from pipeline import orchestrator_pipeline as op               # noqa: E402
@@ -952,35 +949,36 @@ def test_17_falha_de_banco_e_natureza(r):
     r.check(curadoria.portao(n, Enr(), False) is True, "17.cupom_nao_e_curado")
 
 
-def test_18_eventos(r):
-    eventos.desligar()
-    reg = eventos.instalar(200000, 512 << 20)
-    seq0 = reg.saude()["seq_ultimo"]
-    s = {}
+def test_18_retida_reinjecao_e_aval(r):
+    s, entradas = {}, []
+    orig = orchestrator.processar
+
+    async def espiao(event, is_edit=False):
+        entradas.append((event.message.id, getattr(event, "via", None)))
+        return await orig(event, is_edit=is_edit)
 
     async def corpo(mundo):
         a = "B0EVENTO01"
         s["p"] = await chega(mundo, "promotom", GPU, amz(a))
         envelhecer(mundo, "promotom", s["p"], 60)
         await chega(mundo, "fadapromos", GPU_FADA, amz(a))
+    orchestrator.processar = espiao             # também o `despachar` da curadoria
     try:
-        cenario(corpo)
-        evs = [json.loads(c) for c in reg.ler((reg.boot_id, seq0), 1000000, 1 << 30)["cargas"]]
+        with _Logs() as logs:
+            cenario(corpo)
     finally:
-        eventos.desligar()
-    da = [e for e in evs if e["corr"].get("msg") == s["p"]]
-    tipos = [e["tipo"] for e in da]
-    ex_retida = next((e["corr"]["exec"] for e in da if e["tipo"] == "curadoria.retida"), None)
-    fim = [e["dados"].get("resultado") for e in da
-           if e["tipo"] == "execucao.fim" and e["corr"].get("exec") == ex_retida]
-    r.check(ex_retida is not None and fim == ["DESCARTADA"], "18.retida_encerra_descartada",
-            str(tipos))
-    vias = [e["dados"].get("via") for e in da if e["tipo"] == "origem.recebida"]
-    r.check(vias == ["TELEGRAM", "CURADORIA"], "18.reinjecao_com_via_curadoria", str(vias))
-    aval = [e for e in evs if e["tipo"] == "curadoria.aval"]
-    r.check(len(aval) == 1 and aval[0]["dados"].get("solta_n") == 1
-            and aval[0]["dados"].get("categoria") == "placa_de_video", "18.aval",
-            str([e["dados"] for e in aval]))
+        orchestrator.processar = orig
+    p = s["p"]
+    retida = [x for x in logs.tem("DESCARTE |") if f"id={p} " in x]
+    r.check(len(retida) == 1 and "motivo=CURADORIA_RETIDA" in retida[0],
+            "18.retida_encerra_descartada", str(retida))
+    vias = [via for mid, via in entradas if mid == p]
+    r.check(vias == [None, curadoria.VIA], "18.reinjecao_com_via_curadoria", str(vias))
+    aval = logs.tem("[CURADORIA_AVAL]")
+    solta = re.search(r"solta=\[([^\]]*)\]", aval[0]) if len(aval) == 1 else None
+    soltas = [x for x in solta.group(1).split(",") if x.strip()] if solta else []
+    r.check(len(aval) == 1 and "cat=placa_de_video" in aval[0] and len(soltas) == 1
+            and soltas[0].strip().endswith(f"/{p}'"), "18.aval", str(aval))
 
 
 def test_19_main(r):
@@ -1155,24 +1153,6 @@ def test_27_isencao_nao_vira_aval(r):
     cenario(corpo)
     r.check(s["x"] == (1, "retida", []) and s["avais"] == 0, "27.nao_e_aval",
             str((s["x"], s["avais"])))
-
-
-def test_20_catalogo(r):
-    r.check(catalogo.TIPOS.get("curadoria.retida") == "DESCARTADA"
-            and "curadoria.aval" in catalogo.TIPOS
-            and catalogo.TIPOS["curadoria.aval"] is None, "20.tipos")
-    r.check("CURADORIA" in catalogo.ENUMS["via"]
-            and {"curadoria.portao.retida", "curadoria.aval.registrado"} <= catalogo.LOCAIS,
-            "20.via_e_locais")
-    tipos = {k: v for k, v in catalogo.TIPOS.items() if not k.startswith("curadoria.")}
-    # sem o delta da curadoria nem o das frentes posteriores (via TRANSITORIA,
-    # lista própria ML, 29/11/2026 — o teste dela pina o próprio delta)
-    enums = {k: (v - {"CURADORIA", "TRANSITORIA"} if k == "via" else v)
-             for k, v in catalogo.ENUMS.items()}
-    locais = {x for x in catalogo.LOCAIS if not x.startswith("curadoria.")}
-    r.check(catalogo._hash(tipos, enums, locais) == "cc6d521b1ee65714",
-            "20.sem_o_delta_e_o_catalogo_anterior")
-    r.check(catalogo.VERSAO == 1, "20.versao")
 
 
 # ══════════════════════════════════════════════════════════════════

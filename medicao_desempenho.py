@@ -2,7 +2,7 @@
 espera, nunca derruba quem mede.
 
 Folha do grafo de imports: só a stdlib e o `logger`. Sem I/O no import, sem
-ContextVar (tests/test_eventos_tarefas.py, E03), sem task própria fora do
+ContextVar (tests/test_tarefas_de_fundo.py, T03), sem task própria fora do
 amostrador do loop — que main.py cria UMA vez por processo.
 
 MARCADORES — uma linha cada, `chave=valor`, com `hora=HH:MM:SS.mmm` (os

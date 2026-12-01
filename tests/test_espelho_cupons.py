@@ -939,5 +939,52 @@ def test_24_troca_de_midia_sem_upload_a_parte(r):
             "24.mesma_imagem_e_texto")
 
 
+def test_25_principal_falhou_apaga_a_copia_que_ja_saiu(r):
+    """Cupom só de TEXTO: a cópia sai junto com o principal. O principal
+    falhou → a cópia que já está no canal de cupons é apagada (abortar →
+    _descartar espera a cópia terminar → _apagar_mensagem). No caminho
+    normal, terminada a cópia e o vínculo, a fila por post (_cadeia) fica
+    vazia — nada preso. (Vieram do L04 e do "nada preso" de
+    tests/test_eventos_tarefas.py; a medição diferencial da remoção do
+    Brain mostrou que nenhum outro teste os via.)"""
+    s = {}
+
+    async def falha(c):
+        await pub(rodada(FADA, RICO_17525), score=10)
+        await drenar()
+    c = cenario(falha, Cliente(principal_falha=True, latencia_cupons=0.05))
+    ops = c.ops_em(CANAL)
+    novos = [i for op, i in ops if op == "novo"]
+    apagados = [i for op, i in ops if op == "delete"]
+    r.check(not c.no_canal(GRUPO_DESTINO), "25.principal_nao_saiu")
+    r.check(len(novos) == 1 and apagados == novos, "25.copia_saiu_e_foi_apagada", str(ops))
+    r.check(not c.no_canal(CANAL), "25.canal_de_cupons_sem_copia_sozinha", str(c.no_canal(CANAL)))
+
+    # A cópia AINDA SAINDO quando o principal desiste (o principal só
+    # desiste depois de 3 tentativas): o descarte espera a cópia terminar e
+    # só então a apaga — nunca lê o resultado de um envio em curso.
+    async def pendente(c):
+        envio = asyncio.get_running_loop().create_future()
+        espelho_cupons.abortar(envio)
+        await asyncio.sleep(0.05)
+        s["antes"] = list(c.ops_em(CANAL))
+        copia = c._registrar(CANAL, "copia", None)
+        envio.set_result(copia)
+        await drenar()
+        s["copia"] = copia.id
+    c = cenario(pendente, Cliente())
+    r.check(s.get("antes") == [], "25.pendente_nada_apagado_antes", str(s.get("antes")))
+    r.check(("delete", s.get("copia")) in c.ops_em(CANAL) and not c.no_canal(CANAL),
+            "25.pendente_espera_a_copia_e_apaga", str(c.ops_em(CANAL)))
+
+    async def normal(c):
+        await pub(rodada(FADA, RICO_17525), score=10)
+        await drenar()
+        s["cadeia"] = dict(espelho_cupons._cadeia)
+    c = cenario(normal, Cliente(latencia_cupons=0.05))
+    r.check(len(c.no_canal(CANAL)) == 1, "25.normal_uma_copia", str(c.no_canal(CANAL)))
+    r.check(s.get("cadeia") == {}, "25.fila_por_post_vazia_no_fim", str(s.get("cadeia")))
+
+
 if __name__ == "__main__":
     sys.exit(rodar(globals(), "ESPELHO DE CUPONS · canal de cupons"))

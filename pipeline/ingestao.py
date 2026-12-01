@@ -151,15 +151,15 @@ def _extrair_code_entities(message) -> List[str]:
 
 
 def texto_de(message) -> str:
-    """[F1.2-A2-E] O texto que o pipeline lê da mensagem: o formatado
-    (markdown do Telethon) ou, sem ele, o cru; "" se não houver. Pura.
-    FONTE ÚNICA: ingerir e o evento origem.recebida leem por aqui."""
+    """O texto que o pipeline lê da mensagem: o formatado (markdown do
+    Telethon) ou, sem ele, o cru; "" se não houver. Pura. FONTE ÚNICA:
+    ingerir e a curadoria leem por aqui."""
     return message.text or getattr(message, "message", "") or ""
 
 
 def links_de(texto: str) -> List[str]:
-    """[F1.2-A2-E] As URLs com esquema do texto, sem a pontuação final.
-    Pura. FONTE ÚNICA: ingerir e o evento origem.recebida leem por aqui.
+    """As URLs com esquema do texto, sem a pontuação final. Pura. FONTE
+    ÚNICA: ingerir, a curadoria e os comentários leem por aqui.
 
     O texto é o markdown do Telethon: link que a fonte formatou chega com
     o delimitador colado ("**https://x**!", "__https://x__", "**https**://x").

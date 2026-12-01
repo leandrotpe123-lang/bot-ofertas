@@ -278,10 +278,11 @@ def agendar_remocao(msg_id_dest: int, motivo: str = "FUSAO") -> None:
     nunca aguardada por quem o encerrou. Idempotente por post.
     `motivo` só rotula o log: FUSAO ou ORIGEM_APAGADA (a fonte apagou).
 
-    [F1.2-A2-O] A task nasce num contexto VAZIO: ela vive mais que quem a
-    pediu (a publicação que fundiu, a exclusão, a retomada no boot) e não
-    pode levar a execução dele — que encerra antes — no contexto. ContextVar
-    nova no processo obriga a reavaliar isto (tests/test_eventos_tarefas.py)."""
+    A task nasce num contexto VAZIO: ela vive mais que quem a pediu (a
+    publicação que fundiu, a exclusão, a retomada no boot) e não pode levar
+    o contexto dele (o pedido de conversão transitória da mensagem,
+    transitorio._ATUAL). ContextVar nova no processo obriga a reavaliar
+    isto (tests/test_tarefas_de_fundo.py)."""
     t = _EM_CURSO.get(msg_id_dest)
     if t is not None and not t.done():
         return

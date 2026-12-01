@@ -20,6 +20,7 @@ rede do Telegram é falsa.
 from __future__ import annotations
 
 import ast
+import logging
 import asyncio
 import datetime as dt
 import os
@@ -263,10 +264,9 @@ def test_01_main_liga_sucessao_com_o_ponto_de_entrada(r):
                 if isinstance(n, ast.AsyncFunctionDef) and n.name == "_preparar_processo")
     corpo = [ast.unparse(n) for n in prep.body]
     i = corpo.index("origem_apagada.instalar(client, fontes)")
-    # [F1.2, B5] a origem sumida chega a apagadas com via SUCESSAO (só
-    # proveniência): o mesmo tratamento, rotulado.
+    # a origem sumida chega a apagadas: o mesmo tratamento do aviso.
     r.check(corpo[i + 1] == "sucessao.instalar(client, fontes, processar, "
-                           "functools.partial(origem_apagada.apagadas, via='SUCESSAO'))",
+                           "origem_apagada.apagadas)",
             "01.logo_depois", corpo[i + 1])
     r.check(sum(1 for n in ast.walk(arv) if isinstance(n, ast.Call)
                 and ast.unparse(n.func) == "sucessao.instalar") == 1, "01.uma_vez")
@@ -607,6 +607,164 @@ def test_16_memoria_limitada(r):
     finally:
         esquecimento._TETO = teto
         esquecimento._DA_ORIGEM.clear()
+
+
+# ══════════════════════════════════════════════════════════════════
+# PARTE 4 — Os logs de sempre e nada preso (vieram de
+# tests/test_eventos_exclusao.py e test_eventos_recuperacao.py, que os
+# conferiam pelo diferencial "log igual"; a medição por mutação da
+# remoção do Brain mostrou que nenhum outro teste os via)
+# ══════════════════════════════════════════════════════════════════
+class _Linhas(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.linhas = []
+
+    def emit(self, rec):
+        self.linhas.append((rec.levelname, rec.getMessage(), rec.exc_info is not None))
+
+
+def _com_log(corpo):
+    h = _Linhas()
+    lg = logging.getLogger("ENVIO")
+    lg.addHandler(h)
+    try:
+        d, f, e = cenario(corpo)
+    finally:
+        lg.removeHandler(h)
+    return (d, f, e), [(lv, m, tb) for lv, m, tb in h.linhas if "SUCESSAO" in m or "sucessão" in m]
+
+
+def test_17_os_logs_de_sempre_da_sucessao(r):
+    s = {}
+
+    async def assume(d, f, e):
+        a1, a2 = msg(PROMOTOM, ERRADO, "171.1"), msg(PROMOTOM, CERTO, "171.1")
+        await na_fonte(f, e, a1)
+        await na_fonte(f, e, a2)
+        s.update(p=d.criados[0], a2=a2)
+        await apaga_na_fonte(f, a1)
+    _, linhas = _com_log(assume)
+    r.check(linhas == [("INFO", f"👑 [SUCESSAO] post:{s['p']} — a chefe apagou; "
+                                f"{sucessao._nome(PROMOTOM)} id={s['a2'].msg_id} assume e o "
+                                f"post passa a espelhar a mensagem dela", False)],
+            "17.assume", str(linhas))
+
+    async def fechado(d, f, e):
+        a, b = msg(FUMOTOM, "Produto KK R$ 10", "172.1"), msg(PROMOTOM, "Produto KK R$ 10", "172.1")
+        await na_fonte(f, e, a)
+        await na_fonte(f, e, b)
+        s["p"] = d.criados[0]
+        with _db() as db:
+            db.execute("UPDATE post_estado SET janela_fim=? WHERE msg_id_dest=?",
+                       (time.time() - 60, s["p"]))
+        await apaga_na_fonte(f, a)
+    _, linhas = _com_log(fechado)
+    r.check(linhas == [("INFO", f"👑 [SUCESSAO] post:{s['p']} — a chefe apagou, mas o ciclo "
+                                f"do post já fechou: segue congelado até a última fonte "
+                                f"apagar", False)], "17.ciclo_fechado", str(linhas))
+
+    async def busca_falha(d, f, e):
+        a, b = msg(FUMOTOM, "Produto RR R$ 10", "173.1"), msg(PROMOTOM, "Produto RR R$ 10", "173.1")
+        await na_fonte(f, e, a)
+        await na_fonte(f, e, b)
+        s.update(p=d.criados[0], b=b)
+        f.erro = ConnectionError("rede")
+        await apaga_na_fonte(f, a)
+    _, linhas = _com_log(busca_falha)
+    r.check(linhas == [("WARNING", f"⚠️ [SUCESSAO] post:{s['p']} — busca de "
+                                   f"{sucessao._nome(PROMOTOM)} id={s['b'].msg_id} falhou "
+                                   f"(ConnectionError: rede); nada muda", False)],
+            "17.busca_falhou", str(linhas))
+
+
+def test_18_rodada_que_quebra_e_nada_preso(r):
+    """Exceção inesperada na rodada: o erro de sempre, com traceback, UMA
+    vez, e a task termina contida. Terminada a rodada, o post sai de
+    sucessao._EM_CURSO; o término atrasado de uma rodada ANTIGA não tira a
+    rodada nova do mesmo post."""
+    DEST = 987123
+    s = {}
+    real = sucessao._suceder
+
+    async def suceder_quebra(dest):
+        raise RuntimeError("quebrou")
+
+    async def corpo(d, f, e):
+        sucessao._suceder = suceder_quebra
+        try:
+            sucessao.agendar(DEST)
+            t1 = sucessao._EM_CURSO.get(DEST)
+            await asyncio.gather(t1, return_exceptions=True)
+            await asyncio.sleep(0)
+            s["sobra"] = DEST in sucessao._EM_CURSO
+            s["t1_ok"] = t1.done() and not t1.cancelled() and t1.exception() is None
+            portao = asyncio.Event()
+
+            async def suceder_espera(dest):
+                await portao.wait()
+            sucessao._suceder = suceder_espera
+            sucessao.agendar(DEST)
+            t2 = sucessao._EM_CURSO.get(DEST)
+            cb = next((c for c, _ in (getattr(t2, "_callbacks", None) or ())
+                       if getattr(c, "__name__", "") == "<lambda>"), None)
+            s["achou_cb"] = cb is not None
+            if cb is not None:
+                cb(t1)                                   # término atrasado da antiga
+            s["fica_a_nova"] = sucessao._EM_CURSO.get(DEST) is t2
+            portao.set()
+            await t2
+            await asyncio.sleep(0)
+            s["sobra2"] = DEST in sucessao._EM_CURSO
+        finally:
+            sucessao._suceder = real
+    _, linhas = _com_log(corpo)
+    r.check(linhas == [("ERROR", f"❌ sucessão post:{DEST}: quebrou", True)],
+            "18.o_erro_de_sempre_uma_vez", str(linhas))
+    r.check(s.get("t1_ok"), "18.contida")
+    r.check(s.get("sobra") is False and s.get("sobra2") is False, "18.nada_preso",
+            f"{s.get('sobra')} {s.get('sobra2')}")
+    r.check(s.get("achou_cb") and s.get("fica_a_nova"), "18.callback_antigo_nao_tira_a_nova",
+            f"{s.get('achou_cb')} {s.get('fica_a_nova')}")
+
+
+def test_19_pedido_durante_a_rodada_pede_outra(r):
+    """Pedido de sucessão que chega com a rodada do mesmo post em curso:
+    nenhuma task nova, e UMA rodada a mais quando a atual termina (a
+    exclusão que chegou no meio é conferida). Sem pedido no meio, uma
+    rodada só. (Veio do F13 de tests/test_eventos_recuperacao.py.)"""
+    DEST = 987124
+    s = {"rodadas": 0}
+    real = sucessao._suceder
+
+    async def corpo(d, f, e):
+        portao = asyncio.Event()
+
+        async def suceder_espera(dest):
+            s["rodadas"] += 1
+            if s["rodadas"] == 1:
+                await portao.wait()
+        sucessao._suceder = suceder_espera
+        try:
+            sucessao.agendar(DEST)
+            t1 = sucessao._EM_CURSO.get(DEST)
+            await asyncio.sleep(0)                       # a 1ª rodada já espera
+            sucessao.agendar(DEST)
+            sucessao.agendar(DEST)
+            s["uma_task"] = sucessao._EM_CURSO.get(DEST) is t1
+            portao.set()
+            await t1
+            s["com_pedido"] = s["rodadas"]
+            s["rodadas"] = 1                             # a próxima não espera
+            sucessao.agendar(DEST)
+            await sucessao._EM_CURSO.get(DEST)
+            s["sem_pedido"] = s["rodadas"] - 1
+        finally:
+            sucessao._suceder = real
+    cenario(corpo)
+    r.check(s.get("uma_task"), "19.uma_task")
+    r.check(s.get("com_pedido") == 2, "19.pedido_no_meio_uma_rodada_a_mais", str(s.get("com_pedido")))
+    r.check(s.get("sem_pedido") == 1, "19.sem_pedido_uma_rodada", str(s.get("sem_pedido")))
 
 
 if __name__ == "__main__":
