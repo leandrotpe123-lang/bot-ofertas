@@ -728,5 +728,44 @@ def test_18_rodada_que_quebra_e_nada_preso(r):
             f"{s.get('achou_cb')} {s.get('fica_a_nova')}")
 
 
+def test_19_pedido_durante_a_rodada_pede_outra(r):
+    """Pedido de sucessão que chega com a rodada do mesmo post em curso:
+    nenhuma task nova, e UMA rodada a mais quando a atual termina (a
+    exclusão que chegou no meio é conferida). Sem pedido no meio, uma
+    rodada só. (Veio do F13 de tests/test_eventos_recuperacao.py.)"""
+    DEST = 987124
+    s = {"rodadas": 0}
+    real = sucessao._suceder
+
+    async def corpo(d, f, e):
+        portao = asyncio.Event()
+
+        async def suceder_espera(dest):
+            s["rodadas"] += 1
+            if s["rodadas"] == 1:
+                await portao.wait()
+        sucessao._suceder = suceder_espera
+        try:
+            sucessao.agendar(DEST)
+            t1 = sucessao._EM_CURSO.get(DEST)
+            await asyncio.sleep(0)                       # a 1ª rodada já espera
+            sucessao.agendar(DEST)
+            sucessao.agendar(DEST)
+            s["uma_task"] = sucessao._EM_CURSO.get(DEST) is t1
+            portao.set()
+            await t1
+            s["com_pedido"] = s["rodadas"]
+            s["rodadas"] = 1                             # a próxima não espera
+            sucessao.agendar(DEST)
+            await sucessao._EM_CURSO.get(DEST)
+            s["sem_pedido"] = s["rodadas"] - 1
+        finally:
+            sucessao._suceder = real
+    cenario(corpo)
+    r.check(s.get("uma_task"), "19.uma_task")
+    r.check(s.get("com_pedido") == 2, "19.pedido_no_meio_uma_rodada_a_mais", str(s.get("com_pedido")))
+    r.check(s.get("sem_pedido") == 1, "19.sem_pedido_uma_rodada", str(s.get("sem_pedido")))
+
+
 if __name__ == "__main__":
     sys.exit(rodar(globals(), "SUCESSÃO DA CHEFE e ESQUECIMENTO · árvore real"))
