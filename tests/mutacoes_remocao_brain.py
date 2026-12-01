@@ -30,6 +30,7 @@ TCU = "tests/test_curadoria.py"
 TT = "tests/test_tarefas_de_fundo.py"
 TP = "tests/test_pipeline_caminhos.py"
 TO = "tests/test_origem_apagada.py"
+TS = "tests/test_sucessao_esquecimento.py"
 _AUSENTE = 'log_ing.info(f"🧩 [AUSENTE_NO_CANAL] {nome} id={mid} — apagada ou inexistente")'
 
 # (arquivo, trecho original, sabotagem, teste, marca da checagem migrada, garantia)
@@ -111,6 +112,25 @@ MUTACOES = [
     ("pipeline/origem_apagada.py",
      'return "mudou", None, None', "return None",
      TO, "29.", "origem apagada: vínculo que não para, nada removido (era evento)"),
+    ("pipeline/sucessao.py",
+     "if _EM_CURSO.get(d) is _t else None)", "if _EM_CURSO.get(d) is not _t else None)",
+     TS, "18.", "sucessão: a guarda do término (era evento)"),
+    ("pipeline/sucessao.py",
+     'log_out.error(f"❌ sucessão post:{dest}: {e}", exc_info=True)',
+     'log_out.warning(f"❌ sucessão post:{dest}: {e}", exc_info=True)',
+     TS, "18.o_erro_de_sempre_uma_vez", "sucessão: rodada que quebra, o erro de sempre (era evento)"),
+    ("pipeline/sucessao.py",
+     '        log_out.info(\n            f"👑 [SUCESSAO] post:{dest} — a chefe apagou, mas o ciclo do "',
+     '        log_out.debug(\n            f"👑 [SUCESSAO] post:{dest} — a chefe apagou, mas o ciclo do "',
+     TS, "17.ciclo_fechado", "sucessão: ciclo fechado, o log de sempre (era evento)"),
+    ("pipeline/sucessao.py",
+     '            log_out.warning(\n                f"⚠️ [SUCESSAO] post:{dest} — busca de {_nome(chat)} "',
+     '            log_out.info(\n                f"⚠️ [SUCESSAO] post:{dest} — busca de {_nome(chat)} "',
+     TS, "17.busca_falhou", "sucessão: busca que falhou, o aviso de sempre (era evento)"),
+    ("pipeline/sucessao.py",
+     '        log_out.info(\n            f"👑 [SUCESSAO] post:{dest} — a chefe apagou; {_nome(chat)} "',
+     '        log_out.debug(\n            f"👑 [SUCESSAO] post:{dest} — a chefe apagou; {_nome(chat)} "',
+     TS, "17.assume", "sucessão: a sucessora assume, o log de sempre (era evento)"),
     ("pipeline/sucessao.py",
      "import asyncio\n",
      "import asyncio\ndef _novo():\n    asyncio.ensure_future(asyncio.sleep(0))\n",
