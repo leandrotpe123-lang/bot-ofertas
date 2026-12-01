@@ -52,6 +52,12 @@ O QUE ESTE ARQUIVO PROVA
   18  buraco que fecha sozinho: nenhuma busca e o [BURACO_FECHADO] de sempre
   19  busca ilegível: a rodada aborta contida, com o log de erro de sempre
       (18 e 19 vieram de tests/test_eventos_recuperacao.py F03/F07)
+  20  busca que falha: o id já foi marcado como visto ANTES da busca, UMA
+      busca, nada reentregue, o [RECUPERACAO_FALHOU] de sempre (ex-F05)
+  21  mensagem de SERVIÇO no buraco: nada reentregue, o [SERVICO] de sempre
+      (debug) UMA vez (ex-F04)
+  22  a entrega da recuperada falha: o erro de sempre UMA vez, contido, e
+      o id tem desfecho (ex-F07)
 
 Execução (standalone, stdlib + Telethon):
     python3 tests/test_completude_reinicio.py
@@ -702,6 +708,74 @@ def t19_recuperacao_abortada(r):
          f"o log de erro de sempre, uma vez ({abort})")
     r.ok(tarefa is not None and tarefa.done() and not tarefa.cancelled()
          and tarefa.exception() is None, "a rodada termina contida, sem exceção solta")
+
+
+def t20_busca_que_falha_ja_marcou_visto(r):
+    class ClienteFalha(Cliente):
+        async def _get_messages(self, entidade, ids):
+            self.chamadas.append((utils.get_peer_id(entidade), list(ids)))
+            raise ConnectionError("rede")
+
+    async def corpo():
+        cli, ent = ClienteFalha(), Entrada()
+        cli.tc.get_messages = cli._get_messages
+        novo_cenario(cli, ent)
+        completude.observar(SAM, 1900)
+        completude.observar(SAM, 1902)              # buraco: 1901
+        await esperar()
+        return cli, ent, set(completude._canais[SAM].vistos)
+    cli, ent, vistos = rodar(corpo)
+    r.ok(cli.chamadas == [(SAM, [1901])] and ent.recebidos == [],
+         f"uma busca, nada reentregue ({cli.chamadas} {ent.recebidos})")
+    r.ok(1901 in vistos, f"o id foi marcado como visto antes da busca ({sorted(vistos)})")
+    falhou = [m for _, m in LOG.linhas if "[RECUPERACAO_FALHOU]" in m]
+    r.ok(len(falhou) == 1 and "ids=[1901]" in falhou[0] and "erro=ConnectionError" in falhou[0],
+         f"o [RECUPERACAO_FALHOU] de sempre ({falhou})")
+
+
+def t21_mensagem_de_servico_no_buraco(r):
+    async def corpo():
+        cli, ent = Cliente(), Entrada()
+        novo_cenario(cli, ent)
+        completude.observar(SAM, 2000)
+        d = dt.datetime.now(dt.timezone.utc)
+        m = types.MessageService(id=2001, peer_id=types.PeerChannel(SAMUEL.id), date=d,
+                                 action=types.MessageActionPinMessage())
+        m._finish_init(cli.tc, {utils.get_peer_id(SAMUEL): SAMUEL}, None)
+        cli.servidor[(SAM, 2001)] = m
+        completude.observar(SAM, 2002)              # buraco: 2001 (serviço)
+        await esperar()
+        return cli, ent
+    cli, ent = rodar(corpo)
+    r.ok(cli.chamadas == [(SAM, [2001])] and ent.recebidos == [],
+         f"buscada, nada reentregue ({cli.chamadas} {ent.recebidos})")
+    serv = [(lv, m) for lv, m in LOG.linhas if "[SERVICO]" in m]
+    r.ok(len(serv) == 1 and serv[0][0] == "DEBUG" and "id=2001" in serv[0][1],
+         f"o [SERVICO] de sempre, uma vez ({serv})")
+
+
+def t22_entrega_da_recuperada_falha_contida(r):
+    class EntradaQuebra(Entrada):
+        async def __call__(self, evento, is_edit=False):
+            self.recebidos.append((evento.chat_id, evento.message.id, is_edit))
+            raise RuntimeError("pipeline quebrou")
+
+    async def corpo():
+        cli, ent = Cliente(), EntradaQuebra()
+        novo_cenario(cli, ent)
+        await asyncio.sleep(1.1)
+        completude.observar(SAM, 2100)
+        cli.publicar(SAMUEL, 2101, idade_s=0)
+        completude.observar(SAM, 2102)              # buraco: 2101
+        await esperar()
+        canal = completude._canais[SAM]
+        return ent, canal.tarefa, set(canal.em_curso)
+    ent, tarefa, em_curso = rodar(corpo)
+    r.ok(ent.recebidos == [(SAM, 2101, False)], f"entregue uma vez ({ent.recebidos})")
+    erro = [m for lv, m in LOG.linhas if lv == "ERROR" and "entrega da recuperada" in m]
+    r.ok(erro == ["🧩 entrega da recuperada falhou: RuntimeError"], f"o erro de sempre, uma vez ({erro})")
+    r.ok(tarefa is not None and tarefa.done() and not tarefa.cancelled() and tarefa.exception() is None
+         and 2101 not in em_curso, "contida, e o id teve desfecho")
 
 
 # ── runner ────────────────────────────────────────────────────────
