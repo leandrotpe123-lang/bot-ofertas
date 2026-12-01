@@ -37,6 +37,9 @@ tem de ser decidida (manter o contexto vazio ou copiar um de referência).
        frente M (post_apagado) → canal de cupons → HTTP → Telegram → banco;
        post_apagado.encerrar fecha a admissão, aguarda com prazo e cancela
        aguardando; agendar/suspeito recusam depois do encerramento
+  T08  admissão da fila: cheia (200) recusa com o aviso de sempre;
+       encerrando recusa calada; nos dois casos nenhuma task nasce e nada
+       chega ao pipeline (ex-F09 de tests/test_eventos_entrada.py)
 
     python tests/test_tarefas_de_fundo.py
 """
@@ -66,11 +69,14 @@ from _harness_e5 import preparar, rodar, RAIZ  # noqa: E402
 
 preparar()
 
+import logging                                                   # noqa: E402
+
 import globals as g                                              # noqa: E402
 import plataformas                                               # noqa: E402
 import transitorio                                               # noqa: E402
 from database import _init_db                                    # noqa: E402
 from pipeline import convergencia, espelho_cupons, identidade, ingestao  # noqa: E402
+from pipeline import orchestrator_fila                           # noqa: E402
 from pipeline.completude import EventoRecuperado                 # noqa: E402
 
 plataformas.inicializar()
@@ -522,6 +528,75 @@ def test_t07_encerramento_da_frente_m_antes_dos_recursos(r):
     for fab in ("agendar", "suspeito"):
         r.check("_aberto" in ast.unparse(_funcao("pipeline/post_apagado.py", fab)),
                 f"T07.{fab}_recusa_depois_do_encerramento")
+
+
+# ─────────────────────────────────────────────────────────────────
+# T08 — admissão da fila
+# ─────────────────────────────────────────────────────────────────
+class _Linhas(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.linhas = []
+
+    def emit(self, rec):
+        self.linhas.append((rec.levelname, rec.getMessage()))
+
+
+def test_t08_admissao_recusa_sem_criar_task(r):
+    evento = _pytypes.SimpleNamespace(chat_id=-1001825680721,
+                                      message=_pytypes.SimpleNamespace(id=4242))
+    chamadas = []
+
+    async def pipeline_espiao(ev, is_edit=False):
+        chamadas.append(ev.message.id)
+
+    async def cenario(caso):
+        buf_antes, enc_antes = set(g._buf), g._encerrando
+        orig = orchestrator_fila._pipeline
+        orchestrator_fila._pipeline = pipeline_espiao
+        h = _Linhas()
+        log = logging.getLogger("SISTEMA")
+        log.addHandler(h)
+        try:
+            g._buf.clear()
+            if caso == "FILA_CHEIA":
+                g._buf.update(object() for _ in range(orchestrator_fila._FILA_MAX))
+            else:
+                g._encerrando = True
+            n0 = len(g._buf)
+            await orchestrator_fila._enfileirar(evento, False)
+            await asyncio.sleep(0)
+            n1 = len(g._buf)
+        finally:
+            log.removeHandler(h)
+            orchestrator_fila._pipeline = orig
+            g._buf.clear()
+            g._buf.update(buf_antes)
+            g._encerrando = enc_antes
+        return n0, n1, h.linhas
+
+    r.check(orchestrator_fila._FILA_MAX == 200, "T08.teto_de_admissao_200")
+    for caso, esperado in (("FILA_CHEIA", [("WARNING", "⚠️ Fila cheia | id=4242")]),
+                           ("ENCERRANDO", [])):
+        chamadas.clear()
+        n0, n1, linhas = asyncio.run(cenario(caso))
+        r.check(n1 == n0, f"T08.{caso}.nenhuma_task_nasce", f"{n0} → {n1}")
+        r.check(chamadas == [], f"T08.{caso}.nada_chega_ao_pipeline", str(chamadas))
+        r.check(linhas == esperado, f"T08.{caso}.log_de_sempre", str(linhas))
+    # controle positivo: com vaga e sem encerramento, a task nasce e roda
+    chamadas.clear()
+
+    async def admitida():
+        orig = orchestrator_fila._pipeline
+        orchestrator_fila._pipeline = pipeline_espiao
+        try:
+            await orchestrator_fila._enfileirar(evento, False)
+            await asyncio.gather(*list(g._buf))
+        finally:
+            orchestrator_fila._pipeline = orig
+    asyncio.run(admitida())
+    r.check(chamadas == [4242] and not g._buf, "T08.controle_positivo_admitida_roda",
+            str(chamadas))
 
 
 if __name__ == "__main__":

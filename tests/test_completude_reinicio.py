@@ -49,6 +49,9 @@ O QUE ESTE ARQUIVO PROVA
   16  banco lido e vazio ({}) grava; banco ilegível (None) não grava nada
   17  a suspensão é do instalar que não leu: o instalar seguinte que lê
       volta a gravar
+  18  buraco que fecha sozinho: nenhuma busca e o [BURACO_FECHADO] de sempre
+  19  busca ilegível: a rodada aborta contida, com o log de erro de sempre
+      (18 e 19 vieram de tests/test_eventos_recuperacao.py F03/F07)
 
 Execução (standalone, stdlib + Telethon):
     python3 tests/test_completude_reinicio.py
@@ -644,6 +647,61 @@ def t17_instalar_com_leitura_boa_volta_a_gravar(r):
         return _linhas_salvas()
     salvas = rodar(corpo)
     r.ok(salvas == [(SAM, 1600, "[]")], f"o instalar que leu volta a gravar ({salvas})")
+
+
+class _Quebra:
+    """Resposta ilegível da busca: ler o id levanta."""
+
+    @property
+    def id(self):
+        raise RuntimeError("resposta ilegível")
+
+
+def t18_buraco_que_fecha_sozinho(r):
+    """O update atrasado chega antes da conferência: nenhuma busca, nada
+    reentregue, e o log de sempre ([BURACO_FECHADO], debug) UMA vez."""
+    async def corpo():
+        cli, ent = Cliente(), Entrada()
+        novo_cenario(cli, ent)
+        completude.observar(SAM, 1700)
+        completude.observar(SAM, 1702)              # buraco: 1701
+        await asyncio.sleep(0)                      # a rodada já espera…
+        completude.observar(SAM, 1701)              # …e o atrasado chega sozinho
+        await esperar()
+        return cli, ent
+    cli, ent = rodar(corpo)
+    r.ok(cli.chamadas == [] and ent.recebidos == [],
+         f"nenhuma busca, nada reentregue ({cli.chamadas} {ent.recebidos})")
+    fechado = [(lv, m) for lv, m in LOG.linhas if "[BURACO_FECHADO]" in m]
+    r.ok(len(fechado) == 1 and fechado[0][0] == "DEBUG",
+         f"[BURACO_FECHADO] uma vez, em debug ({fechado})")
+
+
+def t19_recuperacao_abortada(r):
+    """A busca devolve algo ilegível: a rodada aborta CONTIDA — um log de
+    erro de sempre, nada reentregue, nenhuma exceção solta."""
+    class ClienteQuebra(Cliente):
+        async def _get_messages(self, entidade, ids):
+            self.chamadas.append((utils.get_peer_id(entidade), list(ids)))
+            return [_Quebra()]
+
+    async def corpo():
+        cli, ent = ClienteQuebra(), Entrada()
+        cli.tc.get_messages = cli._get_messages
+        novo_cenario(cli, ent)
+        completude.observar(SAM, 1800)
+        completude.observar(SAM, 1802)              # buraco: 1801
+        await esperar()
+        tarefa = completude._canais[SAM].tarefa
+        return cli, ent, tarefa
+    cli, ent, tarefa = rodar(corpo)
+    r.ok(cli.chamadas == [(SAM, [1801])], f"uma busca ({cli.chamadas})")
+    r.ok(ent.recebidos == [], f"nada reentregue ({ent.recebidos})")
+    abort = [(lv, m) for lv, m in LOG.linhas if "recuperação abortada" in m]
+    r.ok(abort == [("ERROR", "🧩 completude: recuperação abortada (RuntimeError)")],
+         f"o log de erro de sempre, uma vez ({abort})")
+    r.ok(tarefa is not None and tarefa.done() and not tarefa.cancelled()
+         and tarefa.exception() is None, "a rodada termina contida, sem exceção solta")
 
 
 # ── runner ────────────────────────────────────────────────────────
