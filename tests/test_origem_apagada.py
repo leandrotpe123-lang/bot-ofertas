@@ -956,5 +956,75 @@ def test_28_post_vivo_nunca_vira_pendente_no_boot(r):
     r.check(s["post"] not in s["pend"], "28.vivo_fora", str(s["pend"][-5:]))
 
 
+class _Linhas(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.linhas = []
+
+    def emit(self, rec):
+        self.linhas.append((rec.levelname, rec.getMessage(), rec.exc_info is not None))
+
+
+def test_29_excecao_sem_vinculo_e_vinculo_que_nao_para(r):
+    """(Vieram do F04/F05 de tests/test_eventos_exclusao.py.) Exceção
+    inesperada num id: o erro de sempre (com traceback) e o laço segue
+    para o próximo id. Sem vínculo: nada a fazer, nada logado como erro.
+    Vínculo que muda a cada releitura sob o lock: desiste depois de
+    _MAX_REFAZER + 1 voltas com o aviso de sempre — nada removido, nada
+    de sucessão, nenhum erro."""
+    nome = origem_apagada._nome(FUMOTOM)
+    vistos, desvinc, suc = [], [], []
+    orig = (origem_apagada._uma, origem_apagada.origem, origem_apagada.db_desvincular_origem,
+            origem_apagada.sucessao)
+    uma_real = origem_apagada._uma
+
+    async def uma_espia(chat, mid):
+        vistos.append(mid)
+        if mid == 990001:
+            raise RuntimeError("quebrou")
+        return await uma_real(chat, mid)
+
+    def desvincular_que_muda(chat, mid, dest, ts):
+        desvinc.append(dest)
+        return "mudou", dest
+
+    async def corpo():
+        a = await origem_apagada.apagadas(FUMOTOM, [990001, 990002])
+        origem_apagada._uma = uma_real
+        origem_apagada.origem = types_ns(lock_origem=origem.lock_origem,
+                                         consultar=lambda c, m: 424242)
+        origem_apagada.db_desvincular_origem = desvincular_que_muda
+        b = await origem_apagada.apagadas(FUMOTOM, [990003])
+        return a, b
+
+    h = _Linhas()
+    lg = logging.getLogger("ENVIO")
+    lg.addHandler(h)
+    origem_apagada._uma = uma_espia
+    origem_apagada.sucessao = types_ns(agendar=lambda dest: suc.append(dest))
+    try:
+        a, b = asyncio.run(corpo())
+    finally:
+        lg.removeHandler(h)
+        (origem_apagada._uma, origem_apagada.origem, origem_apagada.db_desvincular_origem,
+         origem_apagada.sucessao) = orig
+    erros = [(m, tb) for lv, m, tb in h.linhas if lv == "ERROR"]
+    r.check(erros == [(f"❌ origem apagada {nome} id=990001: quebrou", True)],
+            "29.excecao_o_erro_de_sempre_uma_vez", str(erros))
+    r.check(vistos == [990001, 990002] and a == [], "29.laco_segue_e_sem_vinculo_calado",
+            f"{vistos} {a}")
+    avisos = [m for lv, m, _ in h.linhas if lv == "WARNING" and "990003" in m]
+    r.check(avisos == [f"⚠️ [ORIGEM_APAGADA] {nome} id=990003 — vínculo mudou "
+                       f"{origem_apagada._MAX_REFAZER + 1}x sob o lock; nada removido"],
+            "29.mudou_o_aviso_de_sempre", str(avisos))
+    r.check(b == [] and suc == [] and desvinc == [424242] * (origem_apagada._MAX_REFAZER + 1),
+            "29.mudou_nada_removido_nada_de_sucessao", f"{b} {suc} {desvinc}")
+
+
+def types_ns(**kw):
+    import types as _t
+    return _t.SimpleNamespace(**kw)
+
+
 if __name__ == "__main__":
     sys.exit(rodar(globals(), "ORIGEM APAGADA · a fonte apaga → o post sai · árvore real"))

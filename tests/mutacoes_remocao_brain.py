@@ -29,6 +29,7 @@ TC = "tests/test_completude_reinicio.py"
 TCU = "tests/test_curadoria.py"
 TT = "tests/test_tarefas_de_fundo.py"
 TP = "tests/test_pipeline_caminhos.py"
+TO = "tests/test_origem_apagada.py"
 _AUSENTE = 'log_ing.info(f"🧩 [AUSENTE_NO_CANAL] {nome} id={mid} — apagada ou inexistente")'
 
 # (arquivo, trecho original, sabotagem, teste, marca da checagem migrada, garantia)
@@ -96,6 +97,20 @@ MUTACOES = [
      "    if not is_edit:\n        try:\n            if not await deve_enviar_async(enr):",
      "    if is_edit:\n        try:\n            if not await deve_enviar_async(enr):",
      TP, "DEDUP", "deduplicação só na mensagem nova (era evento)"),
+    ("pipeline/origem_apagada.py",
+     'log_out.error(f"❌ origem apagada {_nome(chat)} id={msg_id}: {e}",',
+     'log_out.warning(f"❌ origem apagada {_nome(chat)} id={msg_id}: {e}",',
+     TO, "29.excecao_o_erro_de_sempre", "origem apagada: exceção com o erro de sempre (era evento)"),
+    ("pipeline/origem_apagada.py",
+     'return "sem_vinculo", None, None', "return None",
+     TO, "29.", "origem apagada: sem vínculo calado (era evento)"),
+    ("pipeline/origem_apagada.py",
+     '            log_out.warning(\n                f"⚠️ [ORIGEM_APAGADA] {_nome(chat)} id={msg_id} — vínculo "',
+     '            log_out.info(\n                f"⚠️ [ORIGEM_APAGADA] {_nome(chat)} id={msg_id} — vínculo "',
+     TO, "29.mudou_o_aviso_de_sempre", "origem apagada: vínculo que não para, o aviso (era evento)"),
+    ("pipeline/origem_apagada.py",
+     'return "mudou", None, None', "return None",
+     TO, "29.", "origem apagada: vínculo que não para, nada removido (era evento)"),
     ("pipeline/sucessao.py",
      "import asyncio\n",
      "import asyncio\ndef _novo():\n    asyncio.ensure_future(asyncio.sleep(0))\n",
