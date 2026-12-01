@@ -8,6 +8,15 @@ tests/test_tarefas_de_fundo.py. Cada mutação abaixo SABOTA uma dessas
 garantias e roda o teste que a herdou: a mutação tem de MORRER, e a
 checagem que morre tem de ser a MIGRADA (o nome dela aparece na falha).
 
+MR-A: entram também as 6 mutações que, na medição da !28, só um TIMEOUT
+de 600 s detectava (fila132, pa515, suc90, suc92a/b/c) e a lacuna nova do
+log do Worker (orchestrator_fila._blindado). Com os prazos explícitos dos
+testes, elas têm de morrer por falha EXPLÍCITA, em segundos.
+
+Critério (tests/_desfecho.py): MORTA = código 1 com o resumo do runner e a
+checagem esperada nas falhas. TIMEOUT e ERRO aparecem à parte e NUNCA
+contam como morte.
+
 Roda numa CÓPIA temporária do repositório: a árvore de trabalho nunca é
 alterada, mesmo se o processo for interrompido. Sem cache de bytecode.
 
@@ -15,14 +24,17 @@ Não faz parte de scripts/testes.sh (leva alguns minutos). Uso:
 
     python tests/mutacoes_remocao_brain.py
 
-Saída 0 = âncoras únicas, base verde e todas mortas; 1 = alguma viva ou
-âncora que não existe mais (ou repete); 2 = base vermelha.
+Saída 0 = âncoras únicas, base verde e todas MORTAS; 1 = alguma VIVA,
+TIMEOUT ou ERRO, ou âncora que não existe mais (ou repete); 2 = base
+vermelha.
 """
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _desfecho import FALHA, PASSA, executar  # noqa: E402
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TC = "tests/test_completude_reinicio.py"
@@ -32,6 +44,8 @@ TP = "tests/test_pipeline_caminhos.py"
 TO = "tests/test_origem_apagada.py"
 TS = "tests/test_sucessao_esquecimento.py"
 TE = "tests/test_espelho_cupons.py"
+TPA = "tests/test_post_apagado.py"
+TMD = "tests/test_medicao_desempenho.py"
 _DESCARTAR = ("async def _descartar(tarefa: asyncio.Task) -> None:\n    await _aguardar(tarefa)\n"
               "    copia = _resultado(tarefa)\n    if copia is not None:\n"
               "        await _apagar_mensagem(copia.id)")
@@ -185,6 +199,31 @@ MUTACOES = [
      "import asyncio\n",
      "import asyncio\ndef _novo():\n    asyncio.ensure_future(asyncio.sleep(0))\n",
      TT, "T02.inventario_exato", "ponto novo de agendamento quebra o inventário"),
+    # ── MR-A: o que só um TIMEOUT detectava vira falha explícita em segundos.
+    # As 6 da medição da !28 (reproduzidas pela regra 11: 3/3 timeout de
+    # 600 s, controle 3/3 verde) e a lacuna nova do log do Worker.
+    ("pipeline/orchestrator_fila.py", "    tarefa.add_done_callback(g._buf.discard)\n", "",
+     TMD, "12.fila_esvazia", "fila132: a task terminada sai de g._buf"),
+    ("pipeline/post_apagado.py",
+     "    for t in pendentes:\n        t.cancel()\n",
+     "    for t in pendentes:\n        pass\n",
+     TPA, "15.encerrar_termina_no_prazo", "pa515: encerrar cancela o que sobrou"),
+    ("pipeline/sucessao.py", "            _DE_NOVO.discard(dest)\n", "",
+     TS, "19.rodada_termina_no_prazo", "suc90: a rodada consome o pedido"),
+    ("pipeline/sucessao.py", "if dest not in _DE_NOVO or g._encerrando:",
+     "if dest in _DE_NOVO or g._encerrando:",
+     TS, "19.rodada_termina_no_prazo", "suc92a: sem pedido novo a rodada sai"),
+    ("pipeline/sucessao.py", "if dest not in _DE_NOVO or g._encerrando:",
+     "if dest not in _DE_NOVO and g._encerrando:",
+     TS, "19.rodada_termina_no_prazo", "suc92b: or (não and) no fim da rodada"),
+    ("pipeline/sucessao.py", "if dest not in _DE_NOVO or g._encerrando:",
+     "if not (dest not in _DE_NOVO or g._encerrando):",
+     TS, "19.rodada_termina_no_prazo", "suc92c: if negado no fim da rodada"),
+    ("pipeline/orchestrator_fila.py", 'log_sys.error(f"❌ Worker: {e}", exc_info=True)', "pass",
+     TT, "T11.falha_vira_log_do_worker_com_traceback", "Worker: a falha do evento vira log"),
+    ("pipeline/orchestrator_fila.py", 'log_sys.error(f"❌ Worker: {e}", exc_info=True)',
+     'log_sys.error(f"❌ Worker: {e}", exc_info=False)',
+     TT, "T11.falha_vira_log_do_worker_com_traceback", "Worker: o log leva o traceback"),
 ]
 
 
@@ -194,19 +233,13 @@ def _copiar(destino: str) -> None:
 
 
 def _roda(tmp: str, teste: str, env: dict):
-    p = subprocess.run([sys.executable, teste], cwd=tmp, capture_output=True,
-                       text=True, timeout=900, env=env)
-    return p.returncode, p.stdout + p.stderr
-
-
-def _falhas(saida: str) -> list:
-    """As linhas de falha dos dois runners da casa (`   > ...` e `-> ...`)."""
-    return [l.strip() for l in saida.splitlines() if l.strip().startswith((">", "->"))]
+    return executar(teste, tmp, env, 900)
 
 
 def main() -> int:
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     vivas = 0
+    contagem = {}
     with tempfile.TemporaryDirectory(prefix="mutacoes_brain_") as tmp:
         _copiar(tmp)
         for arquivo, original, _, _, _, garantia in MUTACOES:
@@ -216,25 +249,30 @@ def main() -> int:
                 return 1
         print(f"ÂNCORAS  {len(MUTACOES)}/{len(MUTACOES)} únicas")
         for teste in sorted({m[3] for m in MUTACOES}):
-            rc, saida = _roda(tmp, teste, env)
-            linha = next((l.strip() for l in saida.splitlines() if "TESTES:" in l), "")
-            if rc != 0:
-                print(f"BASE VERMELHA em {teste} — mutações não rodam: {linha}")
+            e = _roda(tmp, teste, env)
+            if e.desfecho != PASSA:
+                print(f"BASE VERMELHA ({e.desfecho}) em {teste} — mutações não rodam: {e.resumo}")
                 return 2
-            print(f"BASE VERDE  {teste}  {linha}")
+            print(f"BASE VERDE  {teste}  {e.resumo}")
         print()
         for arquivo, original, sabotagem, teste, marca, garantia in MUTACOES:
             caminho = os.path.join(tmp, arquivo)
             fonte = open(caminho, encoding="utf-8").read()
             open(caminho, "w", encoding="utf-8").write(fonte.replace(original, sabotagem))
             try:
-                rc, saida = _roda(tmp, teste, env)
+                e = _roda(tmp, teste, env)
             finally:
                 open(caminho, "w", encoding="utf-8").write(fonte)
-            morta = rc != 0 and any(marca in l for l in _falhas(saida))
-            vivas += 0 if morta else 1
-            print(f"{'MORTA' if morta else 'VIVA!'}  {garantia:48s} rc={rc}")
-    print(f"\nMUTAÇÕES: {len(MUTACOES) - vivas}/{len(MUTACOES)} mortas")
+            if e.desfecho == FALHA:
+                rotulo = "MORTA" if any(marca in l for l in e.falhas) else "VIVA!"
+            else:
+                rotulo = {PASSA: "VIVA!"}.get(e.desfecho, e.desfecho)
+            contagem[rotulo] = contagem.get(rotulo, 0) + 1
+            vivas += 0 if rotulo == "MORTA" else 1
+            print(f"{rotulo:7s}  {garantia:48s} rc={e.rc} {e.duracao_s:.1f}s")
+    print(f"\nMUTAÇÕES: {len(MUTACOES) - vivas}/{len(MUTACOES)} mortas por falha explícita | "
+          f"vivas {contagem.get('VIVA!', 0)} | timeout {contagem.get('TIMEOUT', 0)} | "
+          f"erro {contagem.get('ERRO', 0)}")
     return 0 if vivas == 0 else 1
 
 

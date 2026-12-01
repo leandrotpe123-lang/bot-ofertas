@@ -11,7 +11,24 @@ linhas de evento. Cada mutação:
   2. se matam, roda os testes SEM eventos que importam o módulo;
   3. se ainda vive, roda a suíte inteira sem eventos.
 Morta SÓ pelos testes de eventos = LACUNA: garantia que a remoção perderia.
-Teste que trava além de TEMPO_MAX conta como morte (o teste detectou).
+
+O que conta como "morta" (critério único, tests/_desfecho.py): SÓ a falha
+EXPLÍCITA — código 1 com o resumo do runner e FALHAS > 0. Teste que estoura
+TEMPO_MAX é TIMEOUT e NÃO é detecção: fica registrado à parte, com o
+arquivo, para ser reproduzido isolado com controle sem mutação. Fim sem
+resumo (import quebrado, ambiente) é ERRO, também à parte. A primeira
+versão deste executor contava o timeout como morte; os 769 pontos foram
+medidos de novo com este critério (o resultado vai na descrição do MR que
+trouxe a correção).
+
+Categorias por mutação, no JSON:
+  vivas_ev          os testes de eventos passam: não interessa
+  ev_timeout/ev_erro  os de eventos só estouram ou quebram: não é detecção
+                    (o campo `fora` diz o que os sem eventos fazem)
+  mortas_ev         os de eventos FALHAM explicitamente; aí:
+    cobertas        os sem eventos também falham explicitamente
+    so_timeout      os sem eventos só pegam por TIMEOUT/ERRO: reproduzir
+    so_evento       os sem eventos passam: LACUNA
 
 A amostra padrão é de 35 pontos por módulo (semente 7); RESTANTES=1 roda
 os pontos que a amostra não cobriu; PARTE=i/n divide os pontos entre
@@ -41,7 +58,10 @@ RESULTADO (main 5737222, 01/12/2026 — amostra de 35 + RESTANTES=1, todos os po
 Cada uma das 31 lacunas ganhou um teste sem eventos e uma sabotagem em
 tests/mutacoes_remocao_brain.py, que tem de morrer na checagem migrada.
 """
-import ast, copy, json, os, random, shutil, subprocess, sys, tempfile
+import ast, copy, json, os, random, shutil, sys, tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _desfecho import FALHA, PASSA, agregar, executar  # noqa: E402
 
 RAIZ = sys.argv[1]
 SAIDA = sys.argv[2]
@@ -155,15 +175,19 @@ def mutar(src, alvo):
     return ast.unparse(nova), mm.feito
 
 def roda(tmp, testes, env):
+    """(desfecho, execuções que não passaram). Para na primeira FALHA
+    explícita; TIMEOUT e ERRO não param — outro arquivo ainda pode falhar
+    explicitamente, e só isso conta como detecção."""
+    prazo = int(os.environ.get("TEMPO_MAX", "180"))
+    ruins = []
     for t in testes:
-        try:
-            p = subprocess.run([PY, t], cwd=tmp, capture_output=True, text=True,
-                               timeout=int(os.environ.get("TEMPO_MAX", "180")), env=env)
-        except subprocess.TimeoutExpired:
-            return t + " (TIMEOUT)"         # travou: a mutação foi detectada
-        if p.returncode != 0:
-            return t
-    return None
+        e = executar(t, tmp, env, prazo)
+        if e.desfecho != PASSA:
+            ruins.append(e)
+        if e.desfecho == FALHA:
+            break
+    return agregar(ruins), [{"teste": e.teste, "desfecho": e.desfecho,
+                              "duracao_s": round(e.duracao_s, 1)} for e in ruins]
 
 def main():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
@@ -186,11 +210,12 @@ def main():
                 i, n = map(int, os.environ["PARTE"].split("/"))
                 pontos = pontos[i::n]
             imp = importadores(mod)
-            r = {"pontos": len(pontos), "so_evento": [], "mortas_ev": 0, "vivas_ev": 0, "erro_base": None}
+            r = {"pontos": len(pontos), "so_evento": [], "so_timeout": [], "ev_timeout": [],
+                 "ev_erro": [], "mortas_ev": 0, "vivas_ev": 0, "cobertas": 0, "erro_base": None}
             open(caminho, "w", encoding="utf-8").write(base_src)
-            falha = roda(tmp, evs + imp, env)
-            if falha:
-                r["erro_base"] = falha
+            desfecho, ruins = roda(tmp, evs + imp, env)
+            if desfecho != PASSA:
+                r["erro_base"] = ruins          # base sem mutação não passa: módulo inválido
                 open(caminho, "w", encoding="utf-8").write(src)
                 rel["modulos"][mod] = r
                 continue
@@ -201,21 +226,39 @@ def main():
                 except SyntaxError:
                     continue
                 open(caminho, "w", encoding="utf-8").write(novo)
+                ponto = {"alvo": alvo, "linha": feito[0], "trecho": feito[1]}
                 try:
-                    if roda(tmp, evs, env) is None:
+                    d_ev, ruins_ev = roda(tmp, evs, env)
+                    if d_ev == PASSA:
                         r["vivas_ev"] += 1
                         continue
+                    # fora dos eventos: os testes que importam o módulo e, se
+                    # nenhum falhar explicitamente, a suíte inteira sem eventos
+                    d_imp, ruins_imp = roda(tmp, imp, env)
+                    if d_imp == FALHA:
+                        fora, sem_eventos = "coberta", ruins_imp
+                    else:
+                        d_resto, ruins_resto = roda(
+                            tmp, [t for t in SEM_EVENTOS if t not in imp], env)
+                        sem_eventos = ruins_imp + ruins_resto
+                        fora = ("coberta" if d_resto == FALHA
+                                else "so_timeout" if sem_eventos else "nenhuma")
+                    if d_ev != FALHA:           # TIMEOUT ou ERRO nos eventos: não é detecção
+                        r["ev_timeout" if d_ev == "TIMEOUT" else "ev_erro"].append(
+                            dict(ponto, execucoes=ruins_ev, fora=fora, fora_execucoes=sem_eventos))
+                        continue
                     r["mortas_ev"] += 1
-                    if roda(tmp, imp, env) is not None:
-                        continue
-                    if roda(tmp, [t for t in SEM_EVENTOS if t not in imp], env) is not None:
-                        continue
-                    r["so_evento"].append({"alvo": alvo, "linha": feito[0], "trecho": feito[1]})
+                    if fora == "coberta":
+                        r["cobertas"] += 1
+                    elif fora == "so_timeout":  # só TIMEOUT/ERRO fora dos eventos: reproduzir
+                        r["so_timeout"].append(dict(ponto, execucoes=sem_eventos))
+                    else:
+                        r["so_evento"].append(ponto)
                 finally:
                     open(caminho, "w", encoding="utf-8").write(src)
             rel["modulos"][mod] = r
             json.dump(rel, open(SAIDA, "w"), ensure_ascii=False, indent=1)
-            print(mod, {k: (v if k != "so_evento" else len(v)) for k, v in r.items()}, flush=True)
+            print(mod, {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()}, flush=True)
     json.dump(rel, open(SAIDA, "w"), ensure_ascii=False, indent=1)
     print("FIM", flush=True)
 

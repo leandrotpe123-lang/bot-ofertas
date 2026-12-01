@@ -178,14 +178,52 @@ def _isolar():
     esquecimento._DO_POST.clear()
 
 
+# Prazo das esperas por tarefas de fundo. Uma rodada de sucessão, uma
+# exclusão ou uma fusão daqui termina em milissegundos; 10 s só estoura se
+# a rodada não sai (laço sem fim). Sem prazo, esse defeito TRAVAVA o
+# arquivo até o timeout de 600 s do CI, com a mensagem genérica
+# "timeout (600s)"; com prazo, vira falha EXPLÍCITA em segundos, com o
+# nome do que não terminou (medição da !28, regra 11).
+PRAZO_S = 10.0
+
+
 async def drenar():
+    loop = asyncio.get_running_loop()
+    limite = loop.time() + PRAZO_S
+    ts = []
     for _ in range(200):
         ts = [t for t in (list(origem_apagada._TAREFAS)
                           + list(convergencia._EM_CURSO.values())
                           + list(sucessao._EM_CURSO.values())) if not t.done()]
         if not ts:
             return
-        await asyncio.gather(*ts, return_exceptions=True)
+        restante = limite - loop.time()
+        if restante <= 0:
+            break
+        try:
+            await asyncio.wait_for(asyncio.gather(*ts, return_exceptions=True), restante)
+        except TimeoutError:
+            break                       # o gather cancelado cancela as que sobraram
+    presas = [t for t in ts if not t.done() or t.cancelled()]
+    if presas:
+        for t in presas:
+            t.cancel()
+        await asyncio.wait(presas, timeout=1.0)
+        raise AssertionError(f"drenagem: {len(presas)} tarefa(s) de fundo não terminaram em "
+                             f"{PRAZO_S:g} s (rodada que não sai?)")
+
+
+async def termina(t) -> bool:
+    """Espera a task até PRAZO_S. Estourou: cancela (o arquivo segue) e
+    devolve False — quem chama transforma isso numa checagem com nome."""
+    if t is None:
+        return True
+    feitas, _ = await asyncio.wait({t}, timeout=PRAZO_S)
+    if feitas:
+        return True
+    t.cancel()
+    await asyncio.wait({t}, timeout=1.0)
+    return False
 
 
 def cenario(corpo):
@@ -753,15 +791,21 @@ def test_19_pedido_durante_a_rodada_pede_outra(r):
             sucessao.agendar(DEST)
             s["uma_task"] = sucessao._EM_CURSO.get(DEST) is t1
             portao.set()
-            await t1
+            s["termina_com_pedido"] = await termina(t1)
+            if not s["termina_com_pedido"]:
+                return
             s["com_pedido"] = s["rodadas"]
             s["rodadas"] = 1                             # a próxima não espera
             sucessao.agendar(DEST)
-            await sucessao._EM_CURSO.get(DEST)
+            s["termina_sem_pedido"] = await termina(sucessao._EM_CURSO.get(DEST))
             s["sem_pedido"] = s["rodadas"] - 1
         finally:
             sucessao._suceder = real
     cenario(corpo)
+    r.check(s.get("termina_com_pedido") and s.get("termina_sem_pedido"),
+            "19.rodada_termina_no_prazo",
+            f"com pedido {s.get('termina_com_pedido')}, sem {s.get('termina_sem_pedido')}; "
+            f"rodadas={s.get('rodadas')}")
     r.check(s.get("uma_task"), "19.uma_task")
     r.check(s.get("com_pedido") == 2, "19.pedido_no_meio_uma_rodada_a_mais", str(s.get("com_pedido")))
     r.check(s.get("sem_pedido") == 1, "19.sem_pedido_uma_rodada", str(s.get("sem_pedido")))

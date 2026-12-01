@@ -46,6 +46,11 @@ tem de ser decidida (manter o contexto vazio ou copiar um de referência).
        preso" de tests/test_eventos_tarefas.py)
   T10  a conferência do canal de destino nasce no boot: iniciar_conferencia
        devolve a task viva e ela confere de fato (ex-E01 dinâmico)
+  T11  isolamento por evento (orchestrator_fila._blindado): a exceção no
+       pipeline de UM evento vira "❌ Worker: <erro>" (ERROR, com o
+       traceback — exc_info) e não sobe; o evento seguinte da mesma
+       origem roda normal; cancelamento atravessa, sem log (lacuna nova
+       da medição da !28: apagar esse log não quebrava nenhum teste)
 
     python tests/test_tarefas_de_fundo.py
 """
@@ -691,6 +696,90 @@ def _callback_de_termino(tarefa):
         if getattr(cb, "__name__", "") == "<lambda>":
             return cb
     return None
+
+
+# ─────────────────────────────────────────────────────────────────
+# T11 — isolamento por evento: a falha vira log, o cancelamento passa
+# ─────────────────────────────────────────────────────────────────
+class _Registros(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.registros = []
+
+    def emit(self, rec):
+        self.registros.append(rec)
+
+
+class _Explodiu(Exception):
+    pass
+
+
+def test_t11_falha_do_evento_vira_log_do_worker(r):
+    chat = -1001768101197
+    vistos = []
+
+    async def pipeline_espiao(ev, is_edit=False):
+        vistos.append(ev.message.id)
+        if ev.message.id == 5001:
+            raise _Explodiu("pipeline quebrou no evento 5001")
+        if ev.message.id == 5003:
+            raise asyncio.CancelledError()
+
+    def evento(mid):
+        return _pytypes.SimpleNamespace(chat_id=chat, message=_pytypes.SimpleNamespace(id=mid))
+
+    async def cenario():
+        orig = orchestrator_fila._pipeline
+        orchestrator_fila._pipeline = pipeline_espiao
+        h = _Registros()
+        log = logging.getLogger("SISTEMA")
+        log.addHandler(h)
+        s = {}
+        try:
+            # direto: a exceção NÃO sobe de _blindado
+            try:
+                await orchestrator_fila._blindado(evento(5001), False)
+                s["nao_subiu"] = True
+            except Exception as e:                          # noqa: BLE001
+                s["nao_subiu"] = f"subiu {type(e).__name__}"
+            s["log_falha"] = [(x.levelname, x.getMessage(), x.exc_info and x.exc_info[0])
+                              for x in h.registros if "Worker" in x.getMessage()]
+            h.registros.clear()
+            # pelo caminho real (_enfileirar → lane → _blindado): a 5001 quebra,
+            # a 5002 da MESMA origem roda depois; nenhuma task termina com erro
+            vistos.clear()
+            await orchestrator_fila._enfileirar(evento(5001), False)
+            await orchestrator_fila._enfileirar(evento(5002), False)
+            tarefas = list(g._buf)
+            feitas, _ = await asyncio.wait(tarefas, timeout=10.0)
+            s["fila"] = (len(feitas) == len(tarefas),
+                         [t.exception() for t in feitas if not t.cancelled()], list(vistos))
+            s["log_caminho"] = [x.getMessage() for x in h.registros if "Worker" in x.getMessage()]
+            h.registros.clear()
+            # cancelamento: atravessa _blindado, sem log
+            try:
+                await orchestrator_fila._blindado(evento(5003), False)
+                s["cancelou"] = "não subiu"
+            except asyncio.CancelledError:
+                s["cancelou"] = True
+            s["log_cancelado"] = [x.getMessage() for x in h.registros if x.levelno >= logging.ERROR]
+        finally:
+            log.removeHandler(h)
+            orchestrator_fila._pipeline = orig
+        return s
+
+    s = asyncio.run(cenario())
+    r.check(s.get("nao_subiu") is True, "T11.excecao_nao_sobe", str(s.get("nao_subiu")))
+    r.check(s.get("log_falha") == [("ERROR", "❌ Worker: pipeline quebrou no evento 5001", _Explodiu)],
+            "T11.falha_vira_log_do_worker_com_traceback", str(s.get("log_falha")))
+    ok, excs, ordem = s.get("fila") or (False, None, None)
+    r.check(ok and excs == [None, None] and ordem == [5001, 5002],
+            "T11.falha_nao_contamina_o_evento_seguinte", str(s.get("fila")))
+    r.check(s.get("log_caminho") == ["❌ Worker: pipeline quebrou no evento 5001"],
+            "T11.log_tambem_pelo_caminho_real", str(s.get("log_caminho")))
+    r.check(s.get("cancelou") is True and s.get("log_cancelado") == [],
+            "T11.cancelamento_atravessa_sem_log", f"{s.get('cancelou')} {s.get('log_cancelado')}")
+    r.check(not g._buf, "T11.nada_preso_na_fila", str(len(g._buf)))
 
 
 if __name__ == "__main__":

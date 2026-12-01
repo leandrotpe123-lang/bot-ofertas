@@ -21,9 +21,11 @@ do relatório valeria).
 """
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _desfecho import FALHA, PASSA, executar  # noqa: E402
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LP = "plataformas/mercadolivre/lista_propria.py"
@@ -361,35 +363,37 @@ def _copiar(destino: str) -> None:
 def main() -> int:
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     vivas = 0
+    contagem = {}
     with tempfile.TemporaryDirectory(prefix="mutacoes_lista_") as tmp:
         _copiar(tmp)
         # BASE: sem mutação, os testes têm de passar. Base vermelha faria
         # TODA mutação "morrer" — e o relatório mentiria.
-        base = subprocess.run([sys.executable, "tests/test_ml_lista_propria.py"],
-                              cwd=tmp, capture_output=True, text=True, timeout=600, env=env)
-        linha = next((l.strip() for l in base.stdout.splitlines() if "TESTES:" in l), "")
-        if base.returncode != 0:
-            print(f"BASE VERMELHA — mutações não rodam: {linha or base.stderr[-300:]}")
+        base = executar("tests/test_ml_lista_propria.py", tmp, env, 600)
+        if base.desfecho != PASSA:
+            print(f"BASE VERMELHA ({base.desfecho}) — mutações não rodam: "
+                  f"{base.resumo or base.saida[-300:]}")
             return 2
-        print(f"BASE VERDE  {linha}\n")
+        print(f"BASE VERDE  {base.resumo}\n")
         for arquivo, original, sabotagem, garantia in MUTACOES:
             caminho = os.path.join(tmp, arquivo)
             fonte = open(caminho, encoding="utf-8").read()
             if fonte.count(original) != 1:
                 print(f"ÂNCORA?  {garantia} — o trecho não existe (ou repete) em {arquivo}")
+                contagem["ÂNCORA?"] = contagem.get("ÂNCORA?", 0) + 1
                 vivas += 1
                 continue
             open(caminho, "w", encoding="utf-8").write(fonte.replace(original, sabotagem))
             try:
-                p = subprocess.run([sys.executable, "tests/test_ml_lista_propria.py"],
-                                   cwd=tmp, capture_output=True, text=True, timeout=600, env=env)
-                linha = next((l.strip() for l in p.stdout.splitlines() if "TESTES:" in l), "")
-                morta = p.returncode != 0
-                vivas += 0 if morta else 1
-                print(f"{'MORTA' if morta else 'VIVA!'}  {garantia:45s} {linha}")
+                e = executar("tests/test_ml_lista_propria.py", tmp, env, 600)
+                rotulo = {FALHA: "MORTA", PASSA: "VIVA!"}.get(e.desfecho, e.desfecho)
+                contagem[rotulo] = contagem.get(rotulo, 0) + 1
+                vivas += 0 if rotulo == "MORTA" else 1
+                print(f"{rotulo:7s}  {garantia:45s} {e.resumo}")
             finally:
                 open(caminho, "w", encoding="utf-8").write(fonte)
-    print(f"\nMUTAÇÕES: {len(MUTACOES) - vivas}/{len(MUTACOES)} mortas")
+    print(f"\nMUTAÇÕES: {len(MUTACOES) - vivas}/{len(MUTACOES)} mortas por falha explícita | "
+          f"vivas {contagem.get('VIVA!', 0)} | timeout {contagem.get('TIMEOUT', 0)} | "
+          f"erro {contagem.get('ERRO', 0)} | âncora ausente {contagem.get('ÂNCORA?', 0)}")
     return 0 if vivas == 0 else 1
 
 
