@@ -186,6 +186,33 @@ def _isolar():
 # nome do que não terminou (medição da !28, regra 11).
 PRAZO_S = 10.0
 
+# Prazo não basta: a rodada cujo _suceder não suspende (o falso dos testes,
+# ou um caminho que só lê o banco) gira sem devolver o event loop, e nenhum
+# wait_for/wait dispara. Por isso a rodada sob teste tem TETO de chamadas
+# por post: a 21ª levanta DENTRO do laço, o _rodar a captura (o erro de
+# sempre, "❌ sucessão post:…") e termina. Medido nos 19 cenários deste
+# arquivo: no máximo 2 rodadas por post. O cenário que estoura o teto
+# falha com "rodadas_sem_fim".
+LIMITE_RODADAS = 20
+_RODADAS: dict = {}
+_ESTOUROS: set = set()
+
+
+class RodadasSemFim(Exception):
+    pass
+
+
+def limitado(suceder):
+    """O `_suceder` dado, com o teto de LIMITE_RODADAS chamadas por post no
+    cenário. Todo `_suceder` instalado por teste passa por aqui."""
+    async def suceder_limitado(dest):
+        _RODADAS[dest] = _RODADAS.get(dest, 0) + 1
+        if _RODADAS[dest] > LIMITE_RODADAS:
+            _ESTOUROS.add(dest)
+            raise RodadasSemFim(f"post {dest}: mais de {LIMITE_RODADAS} rodadas seguidas")
+        return await suceder(dest)
+    return suceder_limitado
+
 
 async def drenar():
     loop = asyncio.get_running_loop()
@@ -232,11 +259,19 @@ def cenario(corpo):
         d, f, e = Destino(), Fontes(), Entrada()
         modulo_client.client = d
         sucessao.instalar(f, list(ENTS.values()), e, origem_apagada.apagadas)
+        _RODADAS.clear()
+        _ESTOUROS.clear()
+        original = sucessao._suceder
+        sucessao._suceder = limitado(original)
         try:
             await corpo(d, f, e)
             await drenar()
         finally:
+            sucessao._suceder = original
             sucessao._estado["cliente"] = None
+        if _ESTOUROS:
+            raise AssertionError(f"rodadas_sem_fim: a rodada de sucessão não saiu em "
+                                 f"{LIMITE_RODADAS} voltas nos posts {sorted(_ESTOUROS)}")
         return d, f, e
     return asyncio.run(_run())
 
@@ -729,7 +764,7 @@ def test_18_rodada_que_quebra_e_nada_preso(r):
         raise RuntimeError("quebrou")
 
     async def corpo(d, f, e):
-        sucessao._suceder = suceder_quebra
+        sucessao._suceder = limitado(suceder_quebra)
         try:
             sucessao.agendar(DEST)
             t1 = sucessao._EM_CURSO.get(DEST)
@@ -741,7 +776,7 @@ def test_18_rodada_que_quebra_e_nada_preso(r):
 
             async def suceder_espera(dest):
                 await portao.wait()
-            sucessao._suceder = suceder_espera
+            sucessao._suceder = limitado(suceder_espera)
             sucessao.agendar(DEST)
             t2 = sucessao._EM_CURSO.get(DEST)
             cb = next((c for c, _ in (getattr(t2, "_callbacks", None) or ())
@@ -782,7 +817,7 @@ def test_19_pedido_durante_a_rodada_pede_outra(r):
             s["rodadas"] += 1
             if s["rodadas"] == 1:
                 await portao.wait()
-        sucessao._suceder = suceder_espera
+        sucessao._suceder = limitado(suceder_espera)
         try:
             sucessao.agendar(DEST)
             t1 = sucessao._EM_CURSO.get(DEST)
