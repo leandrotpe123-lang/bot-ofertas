@@ -3,16 +3,17 @@ O DESFECHO de uma execução de arquivo de teste — o critério único dos
 executores de mutação (tests/mutacoes_*.py e
 tests/diferencial_remocao_brain.py) para dizer se uma mutação morreu.
 
-A evidência é o RESUMO do runner da casa (tests/_harness_e5.rodar), que
-aparece exatamente uma vez, no começo de uma linha:
+A evidência é o RESUMO de um dos dois runners da casa (tests/_harness_e5.rodar
+e o main() próprio de 5 arquivos, no mesmo formato), que aparece exatamente
+uma vez, no começo de uma linha:
 
     TESTES: a/b verdes | ASSERCOES: n | FALHAS: k
 
   PASSA    código 0, UM resumo, b >= 1 teste rodado, a == b (todos
            verdes) e k == 0
   FALHA    código 1, UM resumo, b >= 1, a < b, k > 0 e a lista de falhas
-           do runner ("   > ..."): falha EXPLÍCITA de checagem. É o ÚNICO
-           desfecho que conta como detecção
+           do runner ("   > ..." ou "        -> ..."): falha EXPLÍCITA de
+           checagem. É o ÚNICO desfecho que conta como detecção
   TIMEOUT  passou do prazo; o grupo de processos inteiro é morto. NÃO é
            detecção: pode ser lentidão, interferência ou um travamento sem
            relação com a mutação — reproduzir isolado, com controle sem
@@ -40,7 +41,12 @@ PASSA, FALHA, TIMEOUT, ERRO = "PASSA", "FALHA", "TIMEOUT", "ERRO"
 
 _RESUMO = re.compile(r"^TESTES: (\d+)/(\d+) verdes \| ASSERCOES: (\d+) \| FALHAS: (\d+)\s*$",
                      re.MULTILINE)
-_LINHA_FALHA = re.compile(r"^   > \S", re.MULTILINE)
+# A linha de falha dos DOIS runners da casa: tests/_harness_e5.rodar imprime
+# "   > <teste> :: <checagem> :: <detalhe>"; o main() próprio de 5 arquivos
+# (test_ack_imediato, test_completude_entrada, test_completude_reinicio,
+# test_heartbeat_sessao, test_sonda_entrega) imprime "        -> <falha>".
+# tests/test_desfecho.py D04 confere que todo tests/test_*.py usa um dos dois.
+_LINHA_FALHA = re.compile(r"^(?:   > |        -> )\S", re.MULTILINE)
 
 
 class Execucao:
@@ -137,3 +143,40 @@ def agregar(execucoes) -> str:
         if d in ds:
             return d
     return PASSA if all(d == PASSA for d in ds) else ERRO
+
+
+# ── O que UMA sabotagem provou ─────────────────────────────────────
+# Uma falha explícita só prova a garantia que a sabotagem quebrou se for NA
+# checagem que protege essa garantia. Falha em outra checagem prova outra
+# coisa; falha num executor que não declara a checagem esperada não prova
+# garantia nenhuma em particular.
+GARANTIA = "GARANTIA"           # falha explícita NA checagem esperada
+OUTRA = "OUTRA_CHECAGEM"        # falha explícita, mas só em outra checagem
+SEM_DECL = "SEM_DECLARACAO"     # falha explícita; o executor não declara a checagem esperada
+VIVA = "VIVA"                   # todos os arquivos passaram
+
+
+def julgar(execucoes, marcas=None) -> tuple:
+    """(rótulo, linhas que provam) de uma sabotagem que rodou `execucoes`.
+    `marcas`: trechos que casam com a linha de falha da checagem esperada
+    (ex.: "T11.falha_vira_log ::"); None = o executor não declara.
+    Rótulos: GARANTIA, OUTRA, SEM_DECL, VIVA, TIMEOUT ou ERRO."""
+    d = agregar(execucoes)
+    if d == PASSA:
+        return VIVA, []
+    if d != FALHA:
+        return d, [f"{os.path.basename(e.teste)}: {e.desfecho} ({e.motivo})"
+                   for e in execucoes if e.desfecho != PASSA]
+    falhas = [l for e in execucoes if e.desfecho == FALHA for l in e.falhas]
+    if marcas is None:
+        return SEM_DECL, falhas[:2]
+    prova = [l for l in falhas if any(m in l for m in marcas)]
+    return (GARANTIA, prova) if prova else (OUTRA, falhas[:2])
+
+
+def linha_resumo(contagem: dict, total: int) -> str:
+    """A linha final de todo executor de mutação: cada rótulo à parte."""
+    return (f"MUTAÇÕES: {total} | na checagem esperada {contagem.get(GARANTIA, 0)} | "
+            f"em outra checagem {contagem.get(OUTRA, 0)} | sem checagem declarada "
+            f"{contagem.get(SEM_DECL, 0)} | vivas {contagem.get(VIVA, 0)} | "
+            f"timeout {contagem.get(TIMEOUT, 0)} | erro {contagem.get(ERRO, 0)}")

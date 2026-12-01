@@ -18,19 +18,35 @@ independente da MR-A).
        morto (o neto também — nada fica rodando depois)
   D03  agregar: FALHA em qualquer arquivo vence; senão TIMEOUT; senão ERRO;
        nenhuma execução é ERRO
+  D05  julgar: falha explícita só prova a garantia se for NA checagem
+       esperada (linha de falha de uma execução que FALHOU); falha em outra
+       checagem é OUTRA; executor sem checagem declarada é SEM_DECL;
+       timeout e erro à parte
+  D04  todo tests/test_*.py usa um dos dois runners da casa (o harness ou o
+       main() próprio de 5 arquivos), no formato que o critério conhece; o
+       que não usa está listado, com o porquê
 """
 import os
+import re
 import sys
 import tempfile
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _desfecho import (ERRO, FALHA, PASSA, TIMEOUT, Execucao, agregar,  # noqa: E402
-                       diagnosticar, executar)
+from _desfecho import (ERRO, FALHA, GARANTIA, OUTRA, PASSA, SEM_DECL, TIMEOUT,  # noqa: E402
+                       VIVA, Execucao, agregar, diagnosticar, executar, julgar)
 from _harness_e5 import rodar  # noqa: E402
 
 _RES = "TESTES: {v}/{n} verdes | ASSERCOES: 9 | FALHAS: {f}"
 _LISTA = "\n" + "-" * 66 + "\n   > test_x :: x.y — z\n"
+
+
+_TESTS = os.path.dirname(os.path.abspath(__file__))
+# um arquivo de teste mínimo com o runner REAL da casa (tests/_harness_e5.rodar)
+_HARNESS = ("import sys\nsys.path.insert(0, " + repr(_TESTS) + ")\n"
+            "from _harness_e5 import rodar\n"
+            "def test_x(r):\n    r.check({cond}, 'x.y', 'z')\n"
+            "sys.exit(rodar(globals(), 't'))")
 
 
 def _falhou(v, n, f):
@@ -41,6 +57,8 @@ def _falhou(v, n, f):
 CASOS = [
     ("passa_com_resumo", 0, _RES.format(v=3, n=3, f=0) + "\n", False, PASSA),
     ("falha_com_resumo_e_lista", 1, "x\n" + _falhou(2, 3, 1), False, FALHA),
+    ("falha_runner_main", 1, "  FALHA t01_x\n        -> 01.y\n" + _RES.format(v=2, n=3, f=1), False, FALHA),
+    ("lista_fora_do_formato", 1, "  -> 01.y\n > z\n" + _RES.format(v=2, n=3, f=1), False, ERRO),
     ("estouro_e_timeout", None, _RES.format(v=3, n=3, f=0), True, TIMEOUT),
     ("estouro_com_falha_impressa_e_timeout", None, _falhou(2, 3, 1), True, TIMEOUT),
     ("nao_executou", None, "", False, ERRO),
@@ -79,6 +97,8 @@ def test_d02_executar_de_verdade(r):
             "passa.py": f"print({_RES.format(v=1, n=1, f=0)!r})",
             "quebra.py": "import modulo_que_nao_existe_x",
             "sem_runner.py": "print('3 testes passaram.')",
+            "harness_falha.py": _HARNESS.format(cond="False"),
+            "harness_passa.py": _HARNESS.format(cond="True"),
             "neto.py": f"import time\ntime.sleep(4)\nopen({marca!r}, 'w').write('x')",
             "trava.py": (
                 "import subprocess, sys, time\n"
@@ -89,7 +109,8 @@ def test_d02_executar_de_verdade(r):
             with open(os.path.join(tmp, nome), "w", encoding="utf-8") as f:
                 f.write(corpo + "\n")
         for nome, esperado in (("falha.py", FALHA), ("passa.py", PASSA), ("quebra.py", ERRO),
-                               ("sem_runner.py", ERRO), ("nao_existe.py", ERRO)):
+                               ("sem_runner.py", ERRO), ("nao_existe.py", ERRO),
+                               ("harness_falha.py", FALHA), ("harness_passa.py", PASSA)):
             e = executar(nome, tmp, env, 60)
             r.check(e.desfecho == esperado, f"D02.{nome}", repr(e))
         try:
@@ -116,6 +137,74 @@ def test_d03_agregar(r):
     r.check(agregar([ex(ERRO), ex(TIMEOUT)]) == TIMEOUT, "D03.timeout_vence_erro")
     r.check(agregar([ex(PASSA), ex(ERRO)]) == ERRO, "D03.erro_nao_e_passa")
     r.check(agregar([ex(PASSA), ex("?")]) == ERRO, "D03.desconhecido_nao_e_passa")
+
+
+def test_d05_julgar(r):
+    """O rótulo de UMA sabotagem: falha genérica nunca prova garantia específica."""
+    def ex(rc, saida, estourou=False):
+        d, motivo = diagnosticar(rc, saida, estourou)
+        return Execucao("t.py", d, None if estourou else rc, saida, 0.0, motivo)
+    alvo = "  FALHOU  test_x\n" + _RES.format(v=1, n=2, f=1) + "\n   > test_x :: T11.log :: sem log\n"
+    outra = "  FALHOU  test_x\n" + _RES.format(v=1, n=2, f=1) + "\n   > test_x :: T12.fila :: presa\n"
+    main_alvo = "  FALHA t01\n        -> T11.log :: sem log\n" + _RES.format(v=1, n=2, f=1)
+    passa = _RES.format(v=2, n=2, f=0)
+    marca_no_log = "INFO T11.log :: qualquer coisa\n" + outra
+    casos = [
+        ("garantia", [ex(1, alvo)], ["T11.log ::"], GARANTIA),
+        ("garantia_runner_main", [ex(1, main_alvo)], ["T11.log ::"], GARANTIA),
+        ("outra_checagem", [ex(1, outra)], ["T11.log ::"], OUTRA),
+        ("marca_fora_da_lista_de_falhas", [ex(1, marca_no_log)], ["T11.log ::"], OUTRA),
+        ("marca_em_execucao_que_nao_falhou", [ex(1, "        -> T11.log :: x\n"), ex(1, outra)],
+         ["T11.log ::"], OUTRA),
+        ("garantia_com_timeout_ao_lado", [ex(None, "", True), ex(1, alvo)], ["T11.log ::"], GARANTIA),
+        ("sem_declaracao", [ex(1, alvo)], None, SEM_DECL),
+        ("viva", [ex(0, passa), ex(0, passa)], ["T11.log ::"], VIVA),
+        ("so_timeout", [ex(None, alvo, True)], ["T11.log ::"], TIMEOUT),
+        ("so_erro", [ex(1, "Traceback\nImportError: x")], ["T11.log ::"], ERRO),
+        ("nenhuma_execucao", [], ["T11.log ::"], ERRO),
+    ]
+    for nome, execs, marcas, esperado in casos:
+        rotulo, prova = julgar(execs, marcas)
+        r.check(rotulo == esperado, f"D05.{nome}", f"{rotulo} x {esperado}")
+        if esperado == GARANTIA:
+            r.check(prova and all(any(m in l for m in marcas) for l in prova), f"D05p.{nome}", str(prova))
+
+
+# Arquivos sem nenhum dos dois runners da casa: o critério dá ERRO para eles,
+# sempre (nunca são evidência). Cada um com o porquê.
+SEM_RUNNER = {
+    "test_uma_por_vez.py": "main() próprio que só imprime 'N testes passaram.'; nenhum "
+                           "executor o usa; a medição diferencial o exclui na base",
+}
+_MAIN_FALHA = 'print(f"        -> {f}")'
+_MAIN_RESUMO = ('print(f"TESTES: {len(testes) - falhos}/{len(testes)} verdes | '
+                'ASSERCOES: {tot} | FALHAS: {falhos}")')
+
+
+def test_d04_runners_da_casa(r):
+    """Todo tests/test_*.py usa um runner cujo formato o critério conhece —
+    senão a falha explícita dele viraria ERRO (caso real: test_completude_reinicio,
+    rodada oficial de cd09847). Runner novo exige mudar o critério de propósito."""
+    harness = open(os.path.join(_TESTS, "_harness_e5.py"), encoding="utf-8").read()
+    r.check('print("   >", f)' in harness, "D04.harness_imprime_falha_no_formato")
+    r.check('print(f"TESTES: {verdes}/{len(testes)} verdes | ASSERCOES: {total_asserts} "' in harness,
+            "D04.harness_imprime_resumo_no_formato")
+    arquivos = sorted(f for f in os.listdir(_TESTS) if f.startswith("test_") and f.endswith(".py"))
+    tipos = {}
+    for f in arquivos:
+        src = open(os.path.join(_TESTS, f), encoding="utf-8").read()
+        if _MAIN_FALHA in src and _MAIN_RESUMO in src:
+            tipos[f] = "main"
+        elif "_harness_e5" in src and re.search(r"rodar\(\s*globals\(\)", src):
+            tipos[f] = "harness"
+        else:
+            tipos[f] = "nenhum"
+    for f, t in tipos.items():
+        r.check(t != "nenhum" or f in SEM_RUNNER, f"D04.runner.{f}", "runner que o critério não conhece")
+    for f in SEM_RUNNER:
+        r.check(tipos.get(f) == "nenhum", f"D04.sem_runner_ainda_vale.{f}", str(tipos.get(f)))
+    r.check(len(arquivos) >= 70 and sum(t == "main" for t in tipos.values()) == 5,
+            "D04.inventario", f"{len(arquivos)} arquivos; {sorted(f for f, t in tipos.items() if t == 'main')}")
 
 
 if __name__ == "__main__":

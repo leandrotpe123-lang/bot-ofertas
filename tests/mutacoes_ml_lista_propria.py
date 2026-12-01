@@ -25,7 +25,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _desfecho import FALHA, PASSA, executar  # noqa: E402
+from _desfecho import PASSA, SEM_DECL, executar, julgar, linha_resumo  # noqa: E402
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LP = "plataformas/mercadolivre/lista_propria.py"
@@ -385,15 +385,14 @@ def main() -> int:
             open(caminho, "w", encoding="utf-8").write(fonte.replace(original, sabotagem))
             try:
                 e = executar("tests/test_ml_lista_propria.py", tmp, env, 600)
-                rotulo = {FALHA: "MORTA", PASSA: "VIVA!"}.get(e.desfecho, e.desfecho)
+                # sem checagem esperada declarada: o máximo que se prova é SEM_DECLARACAO
+                rotulo, _prova = julgar([e])
                 contagem[rotulo] = contagem.get(rotulo, 0) + 1
-                vivas += 0 if rotulo == "MORTA" else 1
-                print(f"{rotulo:7s}  {garantia:45s} {e.resumo}")
+                vivas += 0 if rotulo == SEM_DECL else 1
+                print(f"{rotulo:14s}  {garantia:45s} {e.resumo}")
             finally:
                 open(caminho, "w", encoding="utf-8").write(fonte)
-    print(f"\nMUTAÇÕES: {len(MUTACOES) - vivas}/{len(MUTACOES)} mortas por falha explícita | "
-          f"vivas {contagem.get('VIVA!', 0)} | timeout {contagem.get('TIMEOUT', 0)} | "
-          f"erro {contagem.get('ERRO', 0)} | âncora ausente {contagem.get('ÂNCORA?', 0)}")
+    print("\n" + linha_resumo(contagem, len(MUTACOES)) + f" | âncora ausente {contagem.get('ÂNCORA?', 0)}")
     return 0 if vivas == 0 else 1
 
 

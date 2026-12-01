@@ -22,7 +22,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _desfecho import FALHA, PASSA, agregar, executar  # noqa: E402
+from _desfecho import PASSA, SEM_DECL, agregar, executar, julgar, linha_resumo  # noqa: E402
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTES = ("tests/test_cupons_campanhas.py",
@@ -103,16 +103,12 @@ def _copiar(destino: str) -> None:
 
 
 def _rodar(tmp: str, env: dict) -> tuple:
-    """(desfecho agregado, resumo por arquivo, a 1ª checagem que falhou em cada
-    arquivo que FALHOU) — critério de tests/_desfecho.py: só FALHA explícita
-    conta como morte; TIMEOUT e ERRO aparecem à parte. Este executor não tem
-    checagem esperada por sabotagem: a prova impressa diz QUAL falhou."""
+    """(desfecho agregado, resumo por arquivo, as execuções) — critério de
+    tests/_desfecho.py."""
     execs = [executar(t, tmp, env, 600) for t in TESTES]
     partes = [f"{os.path.basename(e.teste)[5:-3]}: {e.resumo.replace('TESTES: ', '') or e.desfecho}"
               for e in execs]
-    prova = [f"{os.path.basename(e.teste)[5:-3]}: {l}" for e in execs if e.desfecho == FALHA
-             for l in e.falhas[:1]]
-    return agregar(execs), " | ".join(partes), prova
+    return agregar(execs), " | ".join(partes), execs
 
 
 def main() -> int:
@@ -131,7 +127,7 @@ def main() -> int:
             print("\n".join(ruins))
             return 1
         # BASE: sem mutação, os testes têm de passar.
-        desfecho, resumo, prova = _rodar(tmp, env)
+        desfecho, resumo, execs = _rodar(tmp, env)
         if desfecho != PASSA:
             print(f"BASE VERMELHA ({desfecho}) — mutações não rodam: {resumo}")
             return 2
@@ -141,19 +137,19 @@ def main() -> int:
             fonte = open(caminho, encoding="utf-8").read()
             open(caminho, "w", encoding="utf-8").write(fonte.replace(original, sabotagem))
             try:
-                desfecho, resumo, prova = _rodar(tmp, env)
-                rotulo = {FALHA: "MORTA", PASSA: "VIVA!"}.get(desfecho, desfecho)
+                desfecho, resumo, execs = _rodar(tmp, env)
+                # sem checagem esperada declarada: o máximo que se prova é SEM_DECLARACAO
+                rotulo, prova = julgar(execs)
                 contagem[rotulo] = contagem.get(rotulo, 0) + 1
-                print(f"{rotulo:7s}  {garantia:45s} {resumo}")
+                print(f"{rotulo:14s}  {garantia:45s} {resumo}")
                 for l in prova[:2]:
-                    print(f"         {l[:120]}")
+                    print(f"                {l[:120]}")
             finally:
                 open(caminho, "w", encoding="utf-8").write(fonte)
-    mortas = contagem.get("MORTA", 0)
-    print(f"\nMUTAÇÕES: {mortas}/{len(MUTACOES)} mortas por falha explícita | "
-          f"vivas {contagem.get('VIVA!', 0)} | timeout {contagem.get('TIMEOUT', 0)} | "
-          f"erro {contagem.get('ERRO', 0)}")
-    return 0 if mortas == len(MUTACOES) else 1
+    print("\n" + linha_resumo(contagem, len(MUTACOES)))
+    # este executor NÃO declara a checagem esperada de cada sabotagem: falha
+    # explícita (SEM_DECLARACAO) é o que ele prova — nunca a garantia em si
+    return 0 if contagem.get(SEM_DECL, 0) == len(MUTACOES) else 1
 
 
 if __name__ == "__main__":

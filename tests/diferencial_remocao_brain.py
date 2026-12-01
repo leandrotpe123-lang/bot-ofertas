@@ -42,9 +42,16 @@ Categoria de cada ponto (`registros`, com a evidência de cada execução):
     lacuna          os sem eventos passam
   invalido_sintaxe  a mutação não compila (não roda)
 
-O JSON é gravado a cada ponto, e o log tem uma linha por ponto. Rodar de
-novo com a MESMA saída retoma de onde parou, só se a assinatura (este
-executor, o critério, a árvore e os parâmetros) for a mesma.
+A árvore medida tem de ser um repositório git LIMPO (senão: saída 4). O JSON
+é gravado a cada ponto, e o log tem uma linha por ponto. Rodar de novo com a
+MESMA saída retoma de onde parou só se a assinatura for a mesma — o commit
+exato da árvore, o conteúdo de tudo que a cópia leva (inclusive arquivos
+ignorados pelo git), este executor, o critério, o Python e os parâmetros —;
+senão recusa (saída 3) e a saída antiga fica intacta. Os componentes vão em
+claro no JSON (`componentes`); `inicios` lista cada partida, `retomadas`
+conta as retomadas e `terminou` só existe se a última execução chegou ao
+fim: medição com UM início, `retomadas` 0 e `terminou` começou do zero e
+terminou numa execução só.
 
 A amostra padrão é de 35 pontos por módulo (semente 7); RESTANTES=1 roda
 os pontos que a amostra não cobriu; PARTE=i/n divide os pontos entre
@@ -75,7 +82,7 @@ RESULTADO DA PRIMEIRA VERSÃO (timeout contava como morte; main 5737222,
 Cada uma das 31 lacunas ganhou um teste sem eventos e uma sabotagem em
 tests/mutacoes_remocao_brain.py, que tem de morrer na checagem migrada.
 """
-import ast, copy, hashlib, json, os, random, shutil, sys, tempfile
+import ast, copy, fnmatch, hashlib, json, os, random, shutil, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _desfecho import ERRO, FALHA, PASSA, TIMEOUT, agregar, executar  # noqa: E402
@@ -222,39 +229,87 @@ def base(tmp, testes, env):
     prazo = int(os.environ.get("TEMPO_MAX", "180"))
     return {t: _evid(executar(t, tmp, env, prazo)) for t in testes}
 
-def _assinatura():
-    """O que define a medição: este executor, o critério, a árvore e os parâmetros."""
+IGNORAR = (".git", "__pycache__", "*.pyc")      # o que a cópia NÃO leva (e o hash também não)
+
+def _git(*args):
+    return subprocess.run(["git", "-C", RAIZ, *args], capture_output=True, text=True,
+                          check=True).stdout
+
+def _conteudo(pasta):
+    """sha256 do conteúdo de TODOS os arquivos que a medição copia — os
+    versionados e também os ignorados pelo git (um .db ou .log esquecido na
+    pasta também muda o que os testes veem)."""
     h = hashlib.sha256()
-    for f in (os.path.abspath(__file__), os.path.join(os.path.dirname(os.path.abspath(__file__)), "_desfecho.py")):
-        h.update(open(f, "rb").read())
-    for k in ("TEMPO_MAX", "MAX_POR_MODULO", "PARTE", "RESTANTES"):
-        h.update(f"{k}={os.environ.get(k, '')};".encode())
-    h.update(RAIZ.encode())
+    for raiz, dirs, arqs in os.walk(pasta):
+        dirs[:] = sorted(d for d in dirs if not any(fnmatch.fnmatch(d, p) for p in IGNORAR))
+        for a in sorted(arqs):
+            if any(fnmatch.fnmatch(a, p) for p in IGNORAR):
+                continue
+            c = os.path.join(raiz, a)
+            h.update(os.path.relpath(c, pasta).encode() + b"\0")
+            h.update(os.readlink(c).encode() if os.path.islink(c) else open(c, "rb").read())
+            h.update(b"\0")
     return h.hexdigest()
+
+def _componentes(copia):
+    """O que define a medição, em claro (vai para o JSON): o commit exato da
+    árvore medida (limpa), o conteúdo do que roda, este executor, o critério,
+    o Python e os parâmetros. Árvore suja ou fora do git: não mede."""
+    try:
+        sha = _git("rev-parse", "HEAD").strip()
+        sujos = _git("status", "--porcelain", "--untracked-files=all")
+    except (OSError, subprocess.CalledProcessError) as e:
+        print(f"ABORTA: {RAIZ} não é um repositório git legível ({e})", flush=True)
+        sys.exit(4)
+    if sujos.strip():
+        print(f"ABORTA: árvore medida suja (git status):\n{sujos}", flush=True)
+        sys.exit(4)
+    aqui = os.path.dirname(os.path.abspath(__file__))
+    return {
+        "arvore_sha": sha,
+        "arvore_limpa": True,
+        "conteudo_sha256": _conteudo(copia),
+        "executor_sha256": hashlib.sha256(open(os.path.abspath(__file__), "rb").read()).hexdigest(),
+        "criterio_sha256": hashlib.sha256(open(os.path.join(aqui, "_desfecho.py"), "rb").read()).hexdigest(),
+        "python": sys.version,
+        "parametros": {k: os.environ.get(k, "") for k in
+                       ("TEMPO_MAX", "MAX_POR_MODULO", "PARTE", "RESTANTES", "MODULOS")},
+    }
+
+def _assinatura(comp):
+    return hashlib.sha256(json.dumps(comp, sort_keys=True).encode()).hexdigest()
 
 def main():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    assin = _assinatura()
-    rel = {"assinatura": assin, "raiz": RAIZ, "tempo_max": int(os.environ.get("TEMPO_MAX", "180")),
-           "parte": os.environ.get("PARTE", ""), "modulos": {}}
-    # retomada: só se a assinatura for a mesma (mesmo executor, critério, árvore e parâmetros)
-    if os.path.exists(SAIDA):
-        velho = json.load(open(SAIDA, encoding="utf-8"))
-        if velho.get("assinatura") != assin:
-            print("ABORTA: a saída existe com outra assinatura; não misturo medições", flush=True)
-            sys.exit(3)
-        rel = velho
-    def salvar():
-        tmpf = SAIDA + ".tmp"
-        json.dump(rel, open(tmpf, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-        os.replace(tmpf, SAIDA)
     with tempfile.TemporaryDirectory(prefix="diferencial_") as tmp:
-        shutil.copytree(RAIZ, tmp, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
+        shutil.copytree(RAIZ, tmp, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*IGNORAR))
+        comp = _componentes(tmp)
+        assin = _assinatura(comp)
+        rel = {"assinatura": assin, "componentes": comp, "raiz": RAIZ, "retomadas": 0, "modulos": {}}
+        # retomada: só com a MESMA assinatura — mesmo commit, mesmo conteúdo,
+        # mesmo executor, critério, Python e parâmetros. Senão, recusa: não
+        # se misturam medições (a saída antiga fica intacta)
+        if os.path.exists(SAIDA):
+            velho = json.load(open(SAIDA, encoding="utf-8"))
+            if velho.get("assinatura") != assin:
+                dif = sorted(k for k in comp if (velho.get("componentes") or {}).get(k) != comp[k])
+                print(f"ABORTA: a saída existe com outra assinatura ({dif}); não misturo medições",
+                      flush=True)
+                sys.exit(3)
+            rel = velho
+            rel["retomadas"] = rel.get("retomadas", 0) + 1
+            rel.pop("terminou", None)
+        rel.setdefault("inicios", []).append(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+        def salvar():
+            tmpf = SAIDA + ".tmp"
+            json.dump(rel, open(tmpf, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+            os.replace(tmpf, SAIDA)
+        processou = False
         for mod, evs in EV.items():
             r = rel["modulos"].get(mod)
             if r and r.get("concluido"):
                 continue
+            processou = True
             caminho = os.path.join(tmp, mod)
             src = open(caminho, encoding="utf-8").read()
             # base: o módulo re-gerado por unparse (sem comentários)
@@ -353,6 +408,9 @@ def main():
                 cats[reg["categoria"]] = cats.get(reg["categoria"], 0) + 1
             print(mod, "FIM", cats, "excluídos na base:", sorted(r["excluidos_base"]),
                   "base final:", "OK" if not ruim else sorted(ruim), flush=True)
+        if processou:               # nada a medir: a saída fica byte a byte como estava
+            rel["terminou"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+            salvar()
     print("FIM", flush=True)
 
 main()
