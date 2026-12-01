@@ -19,7 +19,7 @@ O QUE ESTE ARQUIVO PROVA
   01  o caso de produção: depois do reinício, nada é buscado, nenhum
       buraco nem recuperação (falha no estado só em memória)
   02  controle: buraco genuíno no mesmo processo segue recuperado UMA vez,
-      com a proveniência de quem observou continuamente
+      com o log de quem observou continuamente
   03  buraco genuíno que ATRAVESSA o reinício (mensagem da janela sem bot)
       é detectado e buscado UMA vez
   04  buraco pendente quando o processo morre é retomado no boot seguinte,
@@ -32,7 +32,7 @@ O QUE ESTE ARQUIVO PROVA
   08  falha de GRAVAÇÃO: a recuperação do processo segue, nada levanta, um
       aviso por sequência de falhas e um quando volta
   09  falha ao CARREGAR: comportamento antigo (base no 1º id visto), mas a
-      proveniência diz que a base não foi restaurada e que a mensagem é
+      log diz que a base não foi restaurada e que a mensagem é
       anterior ao início da observação — sem afirmar nada sobre o transporte
   10  a completude não afirma perda de transporte em lugar nenhum
   11  estado salvo malformado ou de canal fora da monitoração: ignorado
@@ -42,7 +42,7 @@ O QUE ESTE ARQUIVO PROVA
       AUSENTE uma vez, e não volta a ser buscada no reinício seguinte
   14  gravação que falhou e reinício em seguida (resíduo aceito): a
       contagem salva ficou para trás, os ids do meio são buscados UMA vez e
-      a proveniência mostra que são anteriores à observação
+      o log mostra que são anteriores à observação
   15  LEITURA falha no boot e a gravação funciona: a linha salva (maior +
       pendentes) não é apagada nem sobrescrita; o boot seguinte que lê
       retoma os pendentes UMA vez, e o outro depois dele não retoma de novo
@@ -61,6 +61,7 @@ import importlib
 import logging
 import os
 import pathlib
+import re
 import sys
 import time
 import traceback
@@ -79,7 +80,6 @@ from _harness_e5 import preparar, RAIZ  # noqa: E402
 preparar()
 
 import database  # noqa: E402
-import eventos  # noqa: E402
 import globals as g  # noqa: E402
 from pipeline import completude  # noqa: E402
 
@@ -149,20 +149,6 @@ class _Log(logging.Handler):
 LOG = _Log()
 logging.getLogger("INGESTAO").addHandler(LOG)
 
-EVENTOS = []
-
-
-def _espiao(tipo, coletor, local=None, minimo=None):
-    """Captura o evento como a coleta o veria (o coletor é chamado aqui)."""
-    try:
-        corr, dados = coletor()
-    except Exception as e:                          # noqa: BLE001
-        corr, dados = {}, {"erro_coletor": repr(e)}
-    EVENTOS.append({"tipo": tipo, "local": local, "corr": corr, "dados": dados})
-    return 0
-
-
-eventos.emitir_de = _espiao
 
 
 def _limpar_banco():
@@ -194,7 +180,6 @@ def novo_cenario(cliente, entrada, **kw):
     importlib.reload(completude)
     ligar(cliente, entrada, **kw)
     LOG.linhas.clear()
-    EVENTOS.clear()
 
 
 async def reiniciar(cliente, entrada, **kw):
@@ -226,8 +211,19 @@ def rodar(corpo):
     return asyncio.run(corpo())
 
 
-def _ev(tipo):
-    return [e for e in EVENTOS if e["tipo"] == tipo]
+def _recuperadas(linhas=None):
+    """Os fatos do log [RECUPERADA], um por id recuperado: o id, se a
+    mensagem é anterior ao início da observação e se a contagem do canal
+    veio do estado salvo (sem "(contagem só deste processo)")."""
+    out = []
+    for _, m in (LOG.linhas if linhas is None else linhas):
+        if "[RECUPERADA]" not in m:
+            continue
+        mid = re.search(r"\bid=(\d+)", m)
+        out.append({"id": int(mid.group(1)) if mid else None,
+                    "anterior_a_observacao": "(anterior ao início da observação)" in m,
+                    "base_restaurada": "(contagem só deste processo)" not in m})
+    return out
 
 
 def _textos(marca):
@@ -245,7 +241,6 @@ def t01_caso_111717_depois_do_reinicio(r):
         await esperar()
         await reiniciar(cli, ent)                   # deploy
         LOG.linhas.clear()
-        EVENTOS.clear()
         completude.observar(PRO, 111715)            # edição velha (1º update visto)
         completude.observar(PRO, 111716)            # edição velha
         cli.publicar(PROMOTOM, 111718, idade_s=1)
@@ -257,8 +252,8 @@ def t01_caso_111717_depois_do_reinicio(r):
     r.ok(ent.recebidos == [], f"nada reentregue ({ent.recebidos})")
     r.ok(_textos("[BURACO]") == [] and _textos("[RECUPERADA]") == [],
          f"nenhum buraco/recuperação no log ({_textos('[BURACO]') + _textos('[RECUPERADA]')})")
-    r.ok(_ev("origem.buraco") == [] and _ev("origem.recuperada") == [],
-         f"nenhum evento de buraco/recuperada ({EVENTOS})")
+    r.ok(_textos("[BURACO_GRANDE]") == [] and _recuperadas() == [],
+         f"nenhum buraco grande nem recuperada ({LOG.linhas})")
 
 
 def t02_controle_buraco_genuino_no_mesmo_processo(r):
@@ -274,10 +269,10 @@ def t02_controle_buraco_genuino_no_mesmo_processo(r):
     cli, ent = rodar(corpo)
     r.ok(cli.chamadas == [(SAM, [201])], f"UMA busca, só da 201 ({cli.chamadas})")
     r.ok(ent.recebidos == [(SAM, 201, False)], f"entregue UMA vez, como nova ({ent.recebidos})")
-    rec = _ev("origem.recuperada")
-    d = rec[0]["dados"] if rec else {}
+    rec = _recuperadas()
+    d = rec[0] if rec else {}
     r.ok(len(rec) == 1 and d.get("anterior_a_observacao") is False,
-         f"proveniência: observação contínua, posterior ao início da observação ({rec})")
+         f"log: observação contínua, posterior ao início da observação ({rec})")
     r.ok(d.get("base_restaurada") is False, f"base criada neste processo ({d})")
 
 
@@ -290,17 +285,16 @@ def t03_buraco_genuino_atravessa_o_reinicio(r):
         cli.publicar(SAMUEL, 301, idade_s=4)        # postada na janela sem bot
         await reiniciar(cli, ent)
         LOG.linhas.clear()
-        EVENTOS.clear()
         completude.observar(SAM, 302)
         await esperar()
         return cli, ent
     cli, ent = rodar(corpo)
     r.ok(cli.chamadas == [(SAM, [301])], f"a 301 é buscada UMA vez ({cli.chamadas})")
     r.ok(ent.recebidos == [(SAM, 301, False)], f"entregue UMA vez ({ent.recebidos})")
-    rec = _ev("origem.recuperada")
-    d = rec[0]["dados"] if rec else {}
+    rec = _recuperadas()
+    d = rec[0] if rec else {}
     r.ok(d.get("anterior_a_observacao") is True and d.get("base_restaurada") is True,
-         f"proveniência: anterior à observação, base restaurada ({rec})")
+         f"log: anterior à observação, base restaurada ({rec})")
 
 
 def t04_pendente_sobrevive_ao_reinicio(r):
@@ -435,7 +429,6 @@ def t09_falha_ao_carregar(r):
         importlib.reload(completude)
         completude.db_completude_carregar = lambda chats: None    # banco indisponível
         LOG.linhas.clear()
-        EVENTOS.clear()
         ligar(cli, ent)
         completude.observar(PRO, 111715)
         completude.observar(PRO, 111716)
@@ -448,10 +441,10 @@ def t09_falha_ao_carregar(r):
          f"aviso de base não restaurada ({LOG.linhas[:3]})")
     r.ok(cli.chamadas == [(PRO, [111717])],
          f"sem base salva, o comportamento antigo: busca a 111717 ({cli.chamadas})")
-    rec = _ev("origem.recuperada")
-    d = rec[0]["dados"] if rec else {}
+    rec = _recuperadas()
+    d = rec[0] if rec else {}
     r.ok(d.get("base_restaurada") is False and d.get("anterior_a_observacao") is True,
-         f"proveniência: base NÃO restaurada, mensagem anterior à observação ({rec})")
+         f"log: base NÃO restaurada, mensagem anterior à observação ({rec})")
     rec_log = _textos("[RECUPERADA]")
     r.ok(rec_log and all("não entregou" not in m for m in rec_log),
          f"o log não afirma perda de transporte ({rec_log})")
@@ -529,20 +522,19 @@ def t13_ausente_atravessando_o_reinicio(r):
         completude.observar(PRO, 1200)
         await reiniciar(cli, ent)                   # a 1201 nunca existiu no canal
         LOG.linhas.clear()
-        EVENTOS.clear()
         completude.observar(PRO, 1202)
         await esperar()
-        eventos_b = list(EVENTOS)
+        linhas_b = list(LOG.linhas)
         await reiniciar(cli, ent)
         completude.observar(PRO, 1203)
         await esperar()
-        return cli, ent, eventos_b
-    cli, ent, eventos_b = rodar(corpo)
+        return cli, ent, linhas_b
+    cli, ent, linhas_b = rodar(corpo)
     r.ok(cli.chamadas == [(PRO, [1201])], f"buscada UMA vez, nunca mais ({cli.chamadas})")
     r.ok(ent.recebidos == [], f"nada entregue ({ent.recebidos})")
-    aus = [e for e in eventos_b if e["tipo"] == "origem.recuperacao_falhou"
-           and e["dados"].get("motivo") == "AUSENTE"]
-    r.ok(len(aus) == 1 and aus[0]["corr"].get("msg") == 1201, f"AUSENTE uma vez ({eventos_b})")
+    aus = [m for _, m in linhas_b if "[AUSENTE_NO_CANAL]" in m]
+    r.ok(len(aus) == 1 and re.search(r"\bid=1201\b", aus[0]) is not None,
+         f"AUSENTE uma vez ({linhas_b})")
 
 
 def t14_gravacao_falhou_e_reiniciou(r):
@@ -560,17 +552,16 @@ def t14_gravacao_falhou_e_reiniciou(r):
             completude.db_completude_gravar = orig
         await reiniciar(cli, ent)
         LOG.linhas.clear()
-        EVENTOS.clear()
         completude.observar(SAM, 1103)
         await esperar()
         return cli, ent
     cli, ent = rodar(corpo)
     r.ok(cli.chamadas == [(SAM, [1100, 1101, 1102])],
          f"a contagem salva ficou para trás: os do meio buscados UMA vez ({cli.chamadas})")
-    rec = _ev("origem.recuperada")
-    r.ok(len(rec) == 3 and all(e["dados"].get("anterior_a_observacao") is True
-                               and e["dados"].get("base_restaurada") is True for e in rec),
-         f"proveniência: anteriores à observação, base restaurada ({rec})")
+    rec = _recuperadas()
+    r.ok(len(rec) == 3 and all(e["anterior_a_observacao"] is True
+                               and e["base_restaurada"] is True for e in rec),
+         f"log: anteriores à observação, base restaurada ({rec})")
     r.ok(all("não observada" in m for m in _textos("[RECUPERADA]")),
          f"o log diz o fato ({_textos('[RECUPERADA]')})")
 

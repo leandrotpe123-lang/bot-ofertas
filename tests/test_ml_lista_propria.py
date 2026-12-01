@@ -226,7 +226,7 @@ respostas falsas abaixo têm a FORMA das capturadas.
       limitada; a reinjetada não herda o contexto da que falhou
  106  pipeline: NORMALIZACAO_VAZIA com pedido transitório agenda; sem pedido,
       ou com motivo fora da lista fechada, não
- 107  catálogo de eventos: só a via TRANSITORIA a mais; sem ela, o da main
+ 107  a reinjetada volta ao ponto de entrada com a via TRANSITORIA
 
     python tests/test_ml_lista_propria.py
 """
@@ -2994,19 +2994,11 @@ def test_106_pipeline_agenda_so_com_pedido_transitorio(r):
             "106.agenda_so_com_pedido", agendados)
 
 
-def test_107_catalogo_so_a_via_transitoria(r):
-    """O contrato de eventos ganha UM valor: a via TRANSITORIA (por onde a
-    mensagem reinjetada volta ao ponto de entrada). Sem esse delta, o
-    catálogo é o da main bf7f738 — nenhum tipo, local ou enum mudou além
-    dele; a versão segue 1 (precedente: a via CURADORIA)."""
-    from eventos import catalogo
+def test_107_via_transitoria(r):
+    """A mensagem reinjetada volta ao ponto de entrada com a via
+    TRANSITORIA (EventoRecuperado.via)."""
     rj = _reinjecao()
-    r.check(rj is not None and rj.VIA == "TRANSITORIA" and "TRANSITORIA" in catalogo.ENUMS["via"],
-            "107.via_no_catalogo")
-    enums = {k: (v - {"TRANSITORIA"} if k == "via" else v) for k, v in catalogo.ENUMS.items()}
-    r.check(catalogo._hash(catalogo.TIPOS, enums, catalogo.LOCAIS) == "942b662d8f4995f5",
-            "107.sem_o_delta_e_o_catalogo_anterior")
-    r.check(catalogo.VERSAO == 1, "107.versao")
+    r.check(rj is not None and rj.VIA == "TRANSITORIA", "107.via")
 
 
 from pipeline.normalizacao import normalizar as normalizacao_real   # noqa: E402

@@ -1,0 +1,130 @@
+"""
+Mutações da REMOÇÃO DO BRAIN — relatório reproduzível.
+
+A proveniência (pacote `eventos/` e os testes test_eventos_*) saiu do
+worker. Algumas garantias de NEGÓCIO só eram conferidas por aqueles
+testes, pelos eventos; elas foram migradas para o log e para
+tests/test_tarefas_de_fundo.py. Cada mutação abaixo SABOTA uma dessas
+garantias e roda o teste que a herdou: a mutação tem de MORRER, e a
+checagem que morre tem de ser a MIGRADA (o nome dela aparece na falha).
+
+Roda numa CÓPIA temporária do repositório: a árvore de trabalho nunca é
+alterada, mesmo se o processo for interrompido. Sem cache de bytecode.
+
+Não faz parte de scripts/testes.sh (leva alguns minutos). Uso:
+
+    python tests/mutacoes_remocao_brain.py
+
+Saída 0 = âncoras únicas, base verde e todas mortas; 1 = alguma viva ou
+âncora que não existe mais (ou repete); 2 = base vermelha.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TC = "tests/test_completude_reinicio.py"
+TCU = "tests/test_curadoria.py"
+TT = "tests/test_tarefas_de_fundo.py"
+_AUSENTE = 'log_ing.info(f"🧩 [AUSENTE_NO_CANAL] {nome} id={mid} — apagada ou inexistente")'
+
+# (arquivo, trecho original, sabotagem, teste, marca da checagem migrada, garantia)
+MUTACOES = [
+    ("pipeline/completude.py",
+     "' (anterior ao início da observação)' if anterior else ''",
+     "' (anterior ao início da observação)' if not anterior else ''",
+     TC, "observação", "recuperada: anterior à observação (era evento)"),
+    ("pipeline/completude.py",
+     "'' if restaurada else ' (contagem só deste processo)'",
+     "'' if not restaurada else ' (contagem só deste processo)'",
+     TC, "restaurada", "recuperada: base restaurada (era evento)"),
+    ("pipeline/completude.py", _AUSENTE, "pass",
+     TC, "AUSENTE uma vez", "ausente: registrado (era evento)"),
+    ("pipeline/completude.py", _AUSENTE, _AUSENTE + "; " + _AUSENTE,
+     TC, "AUSENTE uma vez", "ausente: UMA vez (era evento)"),
+    ("pipeline/curadoria.py",
+     "EventoRecuperado(m, via=VIA), is_edit=edicao)",
+     "EventoRecuperado(m, via='RECUPERACAO'), is_edit=edicao)",
+     TCU, "18.", "aval reinjeta com via CURADORIA (era evento)"),
+    ("pipeline/curadoria.py",
+     'log_ded.info(f"✅ [CURADORIA_AVAL] {_nome(chat)} id={msg_id} cat={cat} "',
+     'log_ded.info(f"✅ [CURADORIA_AVAL] {_nome(chat)} id={msg_id} cat=? "',
+     TCU, "18.aval", "aval: categoria registrada (era evento)"),
+    ("pipeline/convergencia.py",
+     "_remover(msg_id_dest, motivo),\n                                               context=contextvars.Context())",
+     "_remover(msg_id_dest, motivo))",
+     TT, "T05.remocao_da_fusao_sem_o_pedido", "remoção da fusão: contexto vazio"),
+    ("pipeline/espelho_cupons.py",
+     "_protegido(coro),\n                                               context=contextvars.Context())",
+     "_protegido(coro))",
+     TT, "T05.canal_de_cupons_sem_o_pedido", "canal de cupons: contexto vazio"),
+    ("utils/marcacao.py",
+     "_PONTUACAO_FIM_URL = '.,;)>]}!?'", "_PONTUACAO_FIM_URL = '.,;)>]}?'",
+     TT, "T06.", "ingestão: '!' final sai da URL"),
+    ("main.py",
+     "        await post_apagado.encerrar()\n", "        pass\n",
+     TT, "T07.ordem", "desligamento: frente M antes dos recursos"),
+    ("pipeline/reinjecao.py",
+     "import contextvars\n", "import contextvars\n_X = contextvars.ContextVar('x')\n",
+     TT, "T03.so_o_pedido_transitorio", "ContextVar nova obriga a reavaliar"),
+    ("pipeline/sucessao.py",
+     "import asyncio\n",
+     "import asyncio\ndef _novo():\n    asyncio.ensure_future(asyncio.sleep(0))\n",
+     TT, "T02.inventario_exato", "ponto novo de agendamento quebra o inventário"),
+]
+
+
+def _copiar(destino: str) -> None:
+    shutil.copytree(RAIZ, destino, dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
+
+
+def _roda(tmp: str, teste: str, env: dict):
+    p = subprocess.run([sys.executable, teste], cwd=tmp, capture_output=True,
+                       text=True, timeout=900, env=env)
+    return p.returncode, p.stdout + p.stderr
+
+
+def _falhas(saida: str) -> list:
+    """As linhas de falha dos dois runners da casa (`   > ...` e `-> ...`)."""
+    return [l.strip() for l in saida.splitlines() if l.strip().startswith((">", "->"))]
+
+
+def main() -> int:
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    vivas = 0
+    with tempfile.TemporaryDirectory(prefix="mutacoes_brain_") as tmp:
+        _copiar(tmp)
+        for arquivo, original, _, _, _, garantia in MUTACOES:
+            n = open(os.path.join(tmp, arquivo), encoding="utf-8").read().count(original)
+            if n != 1:
+                print(f"ÂNCORA?  {garantia} — o trecho aparece {n}x em {arquivo}")
+                return 1
+        print(f"ÂNCORAS  {len(MUTACOES)}/{len(MUTACOES)} únicas")
+        for teste in sorted({m[3] for m in MUTACOES}):
+            rc, saida = _roda(tmp, teste, env)
+            linha = next((l.strip() for l in saida.splitlines() if "TESTES:" in l), "")
+            if rc != 0:
+                print(f"BASE VERMELHA em {teste} — mutações não rodam: {linha}")
+                return 2
+            print(f"BASE VERDE  {teste}  {linha}")
+        print()
+        for arquivo, original, sabotagem, teste, marca, garantia in MUTACOES:
+            caminho = os.path.join(tmp, arquivo)
+            fonte = open(caminho, encoding="utf-8").read()
+            open(caminho, "w", encoding="utf-8").write(fonte.replace(original, sabotagem))
+            try:
+                rc, saida = _roda(tmp, teste, env)
+            finally:
+                open(caminho, "w", encoding="utf-8").write(fonte)
+            morta = rc != 0 and any(marca in l for l in _falhas(saida))
+            vivas += 0 if morta else 1
+            print(f"{'MORTA' if morta else 'VIVA!'}  {garantia:48s} rc={rc}")
+    print(f"\nMUTAÇÕES: {len(MUTACOES) - vivas}/{len(MUTACOES)} mortas")
+    return 0 if vivas == 0 else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

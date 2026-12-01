@@ -86,28 +86,17 @@ voltar a ler parte da linha antiga: ids que o processo suspenso tratou
 podem reabrir buraco (até _MAX_BURACO) e ser buscados UMA vez.
 Falha ao GRAVAR: aviso na primeira falha e quando volta; o processo
 segue certo em memória, e um reinício nesse meio pode repetir buraco já
-resolvido — a proveniência abaixo mostra a diferença.
+resolvido — o log da recuperada mostra a diferença.
 
-PROVENIÊNCIA [F1.2-A2-R] — só observação, nunca regra. Cada fato daqui
-sai também como evento, logo depois do log de sempre e FORA de qualquer
-execução: a completude não abre execução, e a recuperada ganha a dela
-no `processar` (via RECUPERACAO). origem.buraco é o buraco detectado;
-origem.recuperada, a busca que devolveu a mensagem (antes da entrega);
-origem.recuperacao_falhou, o resto (ERRO_BUSCA, AUSENTE, SERVICO,
-ENTREGA_FALHOU, ABORTADA), com a exceção só pela classe, em `excecao`.
 A busca que devolve a mensagem prova só que ela existe e que a
-completude não a viu — nunca que o Telegram deixou de entregá-la. A
-origem.recuperada leva os fatos que separam as hipóteses:
-`anterior_a_observacao` (a data da mensagem é anterior ao início da
-OBSERVAÇÃO pela completude neste processo — o `instalar`, logo antes de
-os handlers serem registrados; não é o início do processo: mede se ela
-podia ter sido vista ao vivo por ele) e
-`base_restaurada` (a contagem do canal veio do estado salvo; False =
-contada só desde este boot, e a mensagem pode já ter sido tratada pelo
-processo anterior).
-A task de recuperação nasce no `observar`, que o handler chama antes do
-`processar`: o contexto que ela copia não tem execução. Desligada, a
-proveniência não roda nada daqui.
+completude não a viu — nunca que o Telegram deixou de entregá-la. O log
+[RECUPERADA] leva os fatos que separam as hipóteses: "anterior ao início
+da observação" (a data da mensagem é anterior ao `instalar` da
+completude neste processo — logo antes de os handlers serem
+registrados; não é o início do processo: mede se ela podia ter sido
+vista ao vivo por ele) e "contagem só deste processo" (a contagem do
+canal NÃO veio do estado salvo, e a mensagem pode já ter sido tratada
+pelo processo anterior).
 
 Dependências INJETADAS em `instalar` (cliente, fontes, ponto de
 entrada): este módulo não importa o orquestrador nem o cliente.
@@ -119,10 +108,9 @@ import json
 import time
 from typing import Callable, Dict, Optional, Set
 
-import eventos
 import globals as g
 from database import db_completude_carregar, db_completude_gravar
-from logger import log_ing, _idade_seg, _idade_str
+from logger import log_ing, _idade_str
 from pipeline.identidade import username_de
 
 __all__ = ["instalar", "observar", "EventoRecuperado"]
@@ -152,9 +140,11 @@ class EventoRecuperado:
     `processar`, `ingerir` e a identidade leem do evento. A mensagem é
     a do próprio Telethon, devolvida pela busca.
 
-    [F1.2-A2-E] `via` diz por onde a mensagem voltou ao ponto de entrada:
-    RECUPERACAO (esta completude, o padrão) ou SUCESSAO (a sucessão da
-    chefe). Só a observação lê (origem.recebida); o pipeline não."""
+    `via` diz por onde a mensagem voltou ao ponto de entrada:
+    RECUPERACAO (esta completude, o padrão), SUCESSAO (a sucessão da
+    chefe), CURADORIA (o aval) ou TRANSITORIA (pipeline.reinjecao). Quem
+    a lê é a curadoria (curadoria.reinjecao e o portão: só a via
+    CURADORIA tem tratamento próprio)."""
     __slots__ = ("message", "via")
 
     def __init__(self, message, via: str = "RECUPERACAO") -> None:
@@ -316,14 +306,6 @@ def _observar(chat_id: int, msg_id: int) -> None:
         log_ing.warning(
             f"🧩 [BURACO_GRANDE] {_nome(chat_id)} {buraco} ids entre "
             f"{anterior} e {msg_id} — não recupera (reconexão ou atraso longo)")
-        # [F1.2-A2-R] Os valores vão como padrão do lambda, nunca como
-        # closure: _observar roda a CADA mensagem, e uma closure faria dos
-        # locais dela células — custo em toda chamada, com ou sem buraco.
-        eventos.emitir_de("origem.buraco", lambda chat=chat_id, de=anterior, ate=msg_id,
-                          tamanho=buraco: (
-            {"chat": str(chat)},
-            {"de": de, "ate": ate, "tamanho": tamanho, "faltam": None, "recupera": False}),
-            local="completude.observar.buraco_grande")
     elif buraco > 0:
         faltam = [i for i in range(anterior + 1, msg_id) if i not in canal.vistos]
         if faltam:
@@ -331,12 +313,6 @@ def _observar(chat_id: int, msg_id: int) -> None:
             log_ing.info(
                 f"🧩 [BURACO] {_nome(chat_id)} ids={faltam} entre {anterior} "
                 f"e {msg_id} — confere em {_ESPERA_S:g}s")
-            eventos.emitir_de("origem.buraco", lambda chat=chat_id, de=anterior, ate=msg_id,
-                              tamanho=buraco, faltam=faltam: (
-                {"chat": str(chat)},
-                {"de": de, "ate": ate, "tamanho": tamanho, "faltam": faltam,
-                 "recupera": True}),
-                local="completude.observar.buraco")
             _agendar(chat_id, canal)
 
     _podar(canal)
@@ -360,9 +336,8 @@ def _agendar(chat_id: int, canal: _Canal) -> None:
 
 
 async def _recuperar(chat_id: int) -> None:
-    """[F1.2-A2-R] A rodada abortada sai como origem.recuperacao_falhou
-    ABORTADA com os ids dela (os já tratados têm o seu evento): `faltam`
-    nasce antes do try, porque o coletor o lê."""
+    """Uma rodada de recuperação do canal. Abortada, os ids dela
+    (`faltam`, que nasce antes do try) ganham o desfecho."""
     canal = _canais.get(chat_id)
     faltam: list = []
     try:
@@ -381,19 +356,14 @@ async def _recuperar(chat_id: int) -> None:
     except Exception as e:
         log_ing.error(f"🧩 completude: recuperação abortada ({type(e).__name__})",
                       exc_info=True)
-        eventos.emitir_de("origem.recuperacao_falhou", lambda: (
-            {"chat": str(chat_id)},
-            {"motivo": "ABORTADA", "ids": faltam, "excecao": type(e).__name__}),
-            local="completude.recuperar.abortada")
         if canal is not None:
             _desfecho(chat_id, canal, faltam)
 
 
 async def _buscar_e_entregar(chat_id: int, canal: _Canal, faltam: list) -> None:
-    """[F1.2-A2-R] Cada desfecho sai como evento, logo depois do log, fora
-    de execução: a busca que falhou, o id ausente ou de serviço, a
-    recuperada (ANTES do processar, que abre a execução dela) e a entrega
-    que falhou (DEPOIS do execucao.fim dela)."""
+    """Busca os ids que faltam e entrega cada recuperada ao ponto de
+    entrada; cada id ganha um desfecho (busca que falhou, ausente, de
+    serviço, entregue ou entrega que falhou), logo depois do log."""
     nome = _nome(chat_id)
     # Marcados ANTES da busca: sucesso ou falha, nenhum id é buscado
     # duas vezes.
@@ -405,10 +375,6 @@ async def _buscar_e_entregar(chat_id: int, canal: _Canal, faltam: list) -> None:
         log_ing.warning(
             f"🧩 [RECUPERACAO_FALHOU] {nome} ids={faltam} "
             f"erro={type(e).__name__} — sem nova tentativa")
-        eventos.emitir_de("origem.recuperacao_falhou", lambda: (
-            {"chat": str(chat_id)},
-            {"motivo": "ERRO_BUSCA", "ids": faltam, "excecao": type(e).__name__}),
-            local="completude.buscar_e_entregar.erro_busca")
         _desfecho(chat_id, canal, faltam)
         return
 
@@ -419,18 +385,10 @@ async def _buscar_e_entregar(chat_id: int, canal: _Canal, faltam: list) -> None:
         m = achadas.get(mid)
         if m is None:
             log_ing.info(f"🧩 [AUSENTE_NO_CANAL] {nome} id={mid} — apagada ou inexistente")
-            eventos.emitir_de("origem.recuperacao_falhou", lambda: (
-                {"chat": str(chat_id), "msg": mid},
-                {"motivo": "AUSENTE", "ids": [mid]}),
-                local="completude.buscar_e_entregar.ausente")
             _desfecho(chat_id, canal, [mid])
             continue
         if getattr(m, "action", None) is not None:
             log_ing.debug(f"🧩 [SERVICO] {nome} id={mid} — mensagem de serviço, ignorada")
-            eventos.emitir_de("origem.recuperacao_falhou", lambda: (
-                {"chat": str(chat_id), "msg": mid},
-                {"motivo": "SERVICO", "ids": [mid]}),
-                local="completude.buscar_e_entregar.servico")
             _desfecho(chat_id, canal, [mid])
             continue
         # Fatos, não hipótese sobre o transporte: a data da mensagem antes do
@@ -444,21 +402,11 @@ async def _buscar_e_entregar(chat_id: int, canal: _Canal, faltam: list) -> None:
             f"pela completude{' (anterior ao início da observação)' if anterior else ''}"
             f"{'' if restaurada else ' (contagem só deste processo)'}; "
             f"entra no pipeline como nova")
-        eventos.emitir_de("origem.recuperada", lambda: (
-            {"chat": str(chat_id), "msg": mid},
-            {"idade_s": round(_idade_seg(m.date), 1), "anterior_a_observacao": anterior,
-             "base_restaurada": restaurada}),
-            local="completude.buscar_e_entregar.recuperada",
-            minimo=lambda: {"chat": str(chat_id), "msg": mid})
         try:
             await _estado["despachar"](EventoRecuperado(m), is_edit=False)
         except Exception as e:
             log_ing.error(
                 f"🧩 entrega da recuperada falhou: {type(e).__name__}", exc_info=True)
-            eventos.emitir_de("origem.recuperacao_falhou", lambda: (
-                {"chat": str(chat_id), "msg": mid},
-                {"motivo": "ENTREGA_FALHOU", "ids": [mid], "excecao": type(e).__name__}),
-                local="completude.buscar_e_entregar.entrega_falhou")
         # Cancelado no meio da entrega (o processo caindo), o id segue
         # pendente no banco: o boot seguinte o retoma.
         _desfecho(chat_id, canal, [mid])

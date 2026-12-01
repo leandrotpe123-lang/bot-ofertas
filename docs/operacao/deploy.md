@@ -113,7 +113,7 @@ contagem de "zero ocorrências" usa filtro sem colchete e controle positivo
 
 ## 7. Candidatas futuras para recuperar a janela (não é agora)
 
-Entram no mapa do Brain como candidatas; nenhuma está aprovada.
+Candidatas; nenhuma está aprovada.
 
 - **R1:** último id visto por fonte gravado no banco + busca do buraco no
   boot.

@@ -131,11 +131,11 @@ def codigo(linha: str, codigos: Iterable[str]) -> str:
 # "https://x**!" no mapa, não acha e cai no link da fonte.
 
 # O trecho de URL. Padrão IDÊNTICO ao histórico de pipeline/ingestao.py
-# (tests/test_eventos_entrada.py R02 compara o texto do padrão).
+# (tests/test_tarefas_de_fundo.py, T06, compara o texto do padrão).
 RE_URL_TEXTO = re.compile(r'https?://[^\s\)\]>,"\'<\u200b\u200c\u200d\u2060]+')
 
 # Pontuação que fecha a frase, não a URL — a mesma que a ingestão sempre
-# tirou (F1.2-A2-E). "?" e "!" no MEIO ficam ("?b=1", "/a!b").
+# tirou. "?" e "!" no MEIO ficam ("?b=1", "/a!b").
 _PONTUACAO_FIM_URL = '.,;)>]}!?'
 
 # Delimitadores do parser md da Telethon que COLAM na URL quando a fonte

@@ -159,7 +159,6 @@ from collections import OrderedDict
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
 import config
-import eventos
 import globals as g
 from database import (db_curadoria_avaliar, db_curadoria_desfecho,
                       db_curadoria_em_liberacao, db_curadoria_expirar,
@@ -529,22 +528,13 @@ def _seguiu(chat: str, msg_id: int, chaves: List[str], ts_versao: float,
                       f"{_nome(chat)} id={msg_id} ({motivo})")
 
 
-def _emitir_retida(chat: str, msg_id: int, cat: str, n: int, nova: bool,
-                   is_edit: bool, situacao: str) -> None:
-    eventos.emitir_de("curadoria.retida", lambda: (
-        {"chat": chat, "msg": msg_id},
-        {"categoria": cat, "produtos_n": n, "nova": nova, "is_edit": bool(is_edit),
-         "situacao": situacao}),
-        local="curadoria.portao.retida")
-
-
 # ─────────────────────────────────────────────────────────────────
 # PORTÃO — no pipeline, depois do enriquecimento e antes da deduplicação
 # ─────────────────────────────────────────────────────────────────
 def portao(norm, enr, is_edit: bool, mensagem=None, texto_original: str = "",
            via: Optional[str] = None) -> bool:
     """True: a versão segue o pipeline. False: ficou SEGURADA ou BLOQUEADA
-    (o funil para aqui; o log e o evento saem daqui). `mensagem` é a
+    (o funil para aqui; o log sai daqui). `mensagem` é a
     mensagem do Telegram desta versão (datas originais e a cópia que sai na
     hora); `texto_original`, o texto da PRÓPRIA mensagem (a frase de
     destaque é procurada nele inteiro); `via`, a via do evento (CURADORIA =
@@ -639,7 +629,6 @@ def _portao_retentora(norm, enr, is_edit: bool, mensagem, texto_original: str,
                      f"não é mais a versão aprovada; descartada")
         log_ded.info(f"🧭 TL | id={msg_id} chat={chat} | DESCARTE | "
                      f"motivo=CURADORIA_OBSOLETA cat={cat} edit={is_edit}")
-        _emitir_retida(chat, msg_id, cat, len(chaves), False, is_edit, "OBSOLETA")
         return False
     # SEGURADA
     sem_id = "" if chaves else " (SEM identidade exata de produto: nenhum aval a solta)"
@@ -665,8 +654,6 @@ def _portao_retentora(norm, enr, is_edit: bool, mensagem, texto_original: str,
         motivo = "CURADORIA_RETIDA"
     log_ded.info(f"🧭 TL | id={msg_id} chat={chat} | DESCARTE | "
                  f"motivo={motivo} cat={cat} edit={is_edit}")
-    _emitir_retida(chat, msg_id, cat, len(chaves), nova, is_edit,
-                   "EDICAO_PENDENTE" if tipo == EDICAO else "SEGURADA")
     return False
 
 
@@ -695,11 +682,6 @@ def _falha_fechada(chat: str, msg_id: int, ctx: dict, erro: Exception, modo: str
         _pendurar(k, ctx)
     log_ded.info(f"🧭 TL | id={msg_id} chat={chat} | DESCARTE | motivo={rotulo} "
                  f"edit={ctx.get('is_edit')}")
-    try:
-        _emitir_retida(chat, msg_id, ctx.get("cat") or "", 0, False,
-                       bool(ctx.get("is_edit")), "SEM_BANCO" if banco else "FALHA_INTERNA")
-    except Exception:                                   # noqa: BLE001
-        pass
     return False
 
 
@@ -817,10 +799,6 @@ def _registrar_aval(chat: str, msg_id: int, chaves: List[str], cat: str,
         return
     log_ded.info(f"✅ [CURADORIA_AVAL] {_nome(chat)} id={msg_id} cat={cat} "
                  f"produtos={chaves} solta={[f'{_nome(c)}/{m}' for c, m, _, _ in soltas]}")
-    eventos.emitir_de("curadoria.aval", lambda: (
-        {"chat": chat, "msg": msg_id},
-        {"categoria": cat, "produtos_n": len(chaves), "solta_n": len(soltas)}),
-        local="curadoria.aval.registrado")
     _soltar(soltas, chat, agora)
 
 
