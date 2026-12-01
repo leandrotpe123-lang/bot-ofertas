@@ -28,6 +28,7 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TC = "tests/test_completude_reinicio.py"
 TCU = "tests/test_curadoria.py"
 TT = "tests/test_tarefas_de_fundo.py"
+TP = "tests/test_pipeline_caminhos.py"
 _AUSENTE = 'log_ing.info(f"🧩 [AUSENTE_NO_CANAL] {nome} id={mid} — apagada ou inexistente")'
 
 # (arquivo, trecho original, sabotagem, teste, marca da checagem migrada, garantia)
@@ -91,6 +92,10 @@ MUTACOES = [
      "                        if _EM_CURSO.get(m) is _t else None)\n",
      "    pass\n",
      TT, "T09.ao_terminar_sai_de_EM_CURSO", "remoção: nada preso no _EM_CURSO (era evento)"),
+    ("pipeline/orchestrator_pipeline.py",
+     "    if not is_edit:\n        try:\n            if not await deve_enviar_async(enr):",
+     "    if is_edit:\n        try:\n            if not await deve_enviar_async(enr):",
+     TP, "DEDUP", "deduplicação só na mensagem nova (era evento)"),
     ("pipeline/sucessao.py",
      "import asyncio\n",
      "import asyncio\ndef _novo():\n    asyncio.ensure_future(asyncio.sleep(0))\n",
