@@ -40,6 +40,10 @@ tem de ser decidida (manter o contexto vazio ou copiar um de referência).
   T08  admissão da fila: cheia (200) recusa com o aviso de sempre;
        encerrando recusa calada; nos dois casos nenhuma task nasce e nada
        chega ao pipeline (ex-F09 de tests/test_eventos_entrada.py)
+  T09  remoção da fusão: idempotente por post enquanto corre; ao terminar,
+       o post sai de convergencia._EM_CURSO (nada preso); o callback de
+       uma remoção antiga nunca tira a mais nova do mesmo post (ex-"nada
+       preso" de tests/test_eventos_tarefas.py)
 
     python tests/test_tarefas_de_fundo.py
 """
@@ -597,6 +601,63 @@ def test_t08_admissao_recusa_sem_criar_task(r):
     asyncio.run(admitida())
     r.check(chamadas == [4242] and not g._buf, "T08.controle_positivo_admitida_roda",
             str(chamadas))
+
+
+# ─────────────────────────────────────────────────────────────────
+# T09 — remoção da fusão: nada preso
+# ─────────────────────────────────────────────────────────────────
+def test_t09_remocao_nao_fica_presa(r):
+    POST = 876543210
+    portao, rodadas = {}, []
+
+    async def remover_falso(msg_id_dest, motivo="FUSAO"):
+        rodadas.append((msg_id_dest, motivo))
+        await portao["aberto"].wait()
+
+    async def cenario():
+        portao["aberto"] = asyncio.Event()
+        orig = convergencia._remover
+        convergencia._remover = remover_falso
+        try:
+            convergencia.agendar_remocao(POST, "FUSAO")
+            t1 = convergencia._EM_CURSO.get(POST)
+            await asyncio.sleep(0)
+            convergencia.agendar_remocao(POST, "FUSAO")      # em curso: não duplica
+            mesma = convergencia._EM_CURSO.get(POST) is t1
+            portao["aberto"].set()
+            await t1
+            await asyncio.sleep(0)                           # callbacks de término
+            sobra = POST in convergencia._EM_CURSO
+            # a guarda: o callback de uma remoção ANTIGA não tira a nova
+            portao["aberto"] = asyncio.Event()
+            convergencia.agendar_remocao(POST, "ORIGEM_APAGADA")
+            t2 = convergencia._EM_CURSO.get(POST)
+            cb_antigo = _callback_de_termino(t2)
+            if cb_antigo is not None:
+                cb_antigo(t1)                                # término "atrasado" da antiga
+            fica_a_nova = convergencia._EM_CURSO.get(POST) is t2
+            portao["aberto"].set()
+            await t2
+            await asyncio.sleep(0)
+            return mesma, sobra, cb_antigo is not None, fica_a_nova, POST in convergencia._EM_CURSO
+        finally:
+            convergencia._remover = orig
+            convergencia._EM_CURSO.pop(POST, None)
+    mesma, sobra, achou_cb, fica_a_nova, sobra2 = asyncio.run(cenario())
+    r.check(mesma and rodadas[:1] == [(POST, "FUSAO")] and len(rodadas) == 2,
+            "T09.idempotente_enquanto_corre", str(rodadas))
+    r.check(not sobra and not sobra2, "T09.ao_terminar_sai_de_EM_CURSO", f"{sobra} {sobra2}")
+    r.check(achou_cb and fica_a_nova, "T09.callback_antigo_nao_tira_a_nova",
+            f"achou_cb={achou_cb} fica_a_nova={fica_a_nova}")
+
+
+def _callback_de_termino(tarefa):
+    """O callback de término que agendar_remocao registrou na tarefa (o
+    único, além do de wakeup do asyncio, que não é função Python nossa)."""
+    for cb, _ctx in getattr(tarefa, "_callbacks", None) or ():
+        if getattr(cb, "__name__", "") == "<lambda>":
+            return cb
+    return None
 
 
 if __name__ == "__main__":
