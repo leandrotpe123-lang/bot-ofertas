@@ -103,12 +103,16 @@ def _copiar(destino: str) -> None:
 
 
 def _rodar(tmp: str, env: dict) -> tuple:
-    """(desfecho agregado, resumo por arquivo) — critério de tests/_desfecho.py:
-    só FALHA explícita conta como morte; TIMEOUT e ERRO aparecem à parte."""
+    """(desfecho agregado, resumo por arquivo, a 1ª checagem que falhou em cada
+    arquivo que FALHOU) — critério de tests/_desfecho.py: só FALHA explícita
+    conta como morte; TIMEOUT e ERRO aparecem à parte. Este executor não tem
+    checagem esperada por sabotagem: a prova impressa diz QUAL falhou."""
     execs = [executar(t, tmp, env, 600) for t in TESTES]
     partes = [f"{os.path.basename(e.teste)[5:-3]}: {e.resumo.replace('TESTES: ', '') or e.desfecho}"
               for e in execs]
-    return agregar(execs), " | ".join(partes)
+    prova = [f"{os.path.basename(e.teste)[5:-3]}: {l}" for e in execs if e.desfecho == FALHA
+             for l in e.falhas[:1]]
+    return agregar(execs), " | ".join(partes), prova
 
 
 def main() -> int:
@@ -127,7 +131,7 @@ def main() -> int:
             print("\n".join(ruins))
             return 1
         # BASE: sem mutação, os testes têm de passar.
-        desfecho, resumo = _rodar(tmp, env)
+        desfecho, resumo, prova = _rodar(tmp, env)
         if desfecho != PASSA:
             print(f"BASE VERMELHA ({desfecho}) — mutações não rodam: {resumo}")
             return 2
@@ -137,10 +141,12 @@ def main() -> int:
             fonte = open(caminho, encoding="utf-8").read()
             open(caminho, "w", encoding="utf-8").write(fonte.replace(original, sabotagem))
             try:
-                desfecho, resumo = _rodar(tmp, env)
+                desfecho, resumo, prova = _rodar(tmp, env)
                 rotulo = {FALHA: "MORTA", PASSA: "VIVA!"}.get(desfecho, desfecho)
                 contagem[rotulo] = contagem.get(rotulo, 0) + 1
                 print(f"{rotulo:7s}  {garantia:45s} {resumo}")
+                for l in prova[:2]:
+                    print(f"         {l[:120]}")
             finally:
                 open(caminho, "w", encoding="utf-8").write(fonte)
     mortas = contagem.get("MORTA", 0)

@@ -11,24 +11,40 @@ linhas de evento. Cada mutação:
   2. se matam, roda os testes SEM eventos que importam o módulo;
   3. se ainda vive, roda a suíte inteira sem eventos.
 Morta SÓ pelos testes de eventos = LACUNA: garantia que a remoção perderia.
+Toda falha explícita roda de novo e só conta se se repetir (teste instável
+sob carga não vira detecção).
 
 O que conta como "morta" (critério único, tests/_desfecho.py): SÓ a falha
-EXPLÍCITA — código 1 com o resumo do runner e FALHAS > 0. Teste que estoura
-TEMPO_MAX é TIMEOUT e NÃO é detecção: fica registrado à parte, com o
-arquivo, para ser reproduzido isolado com controle sem mutação. Fim sem
-resumo (import quebrado, ambiente) é ERRO, também à parte. A primeira
-versão deste executor contava o timeout como morte; os 769 pontos foram
-medidos de novo com este critério (o resultado vai na descrição do MR que
-trouxe a correção).
+EXPLÍCITA — código 1 com UM resumo do runner, teste rodado, FALHAS > 0 e a
+lista de falhas. Teste que estoura TEMPO_MAX é TIMEOUT e NÃO é detecção:
+fica registrado à parte, com o arquivo, para ser reproduzido isolado com
+controle sem mutação. Sem evidência completa (sem resumo, import quebrado,
+ambiente, código incoerente) é ERRO, também à parte e também NÃO é
+detecção. A primeira versão deste executor contava o timeout como morte; a
+tabela RESULTADO abaixo é dela. A medição com este critério vai na
+descrição do MR que trouxe a correção (MR-A).
 
-Categorias por mutação, no JSON:
-  vivas_ev          os testes de eventos passam: não interessa
+Base, por módulo, arquivo por arquivo, com o módulo re-gerado por unparse:
+  inicial  eventos e importadores têm de PASSAR, senão o módulo é inválido;
+           do resto da suíte, o arquivo que não PASSA sai da medição e fica
+           em `excluidos_base` (nenhum ponto depende dele)
+  final    depois de todos os pontos, o mesmo conjunto roda de novo; algo
+           que não passa invalida o módulo (`erro_base_final`)
+
+Categoria de cada ponto (`registros`, com a evidência de cada execução):
+  viva_ev           os testes de eventos passam: não interessa
   ev_timeout/ev_erro  os de eventos só estouram ou quebram: não é detecção
-                    (o campo `fora` diz o que os sem eventos fazem)
-  mortas_ev         os de eventos FALHAM explicitamente; aí:
-    cobertas        os sem eventos também falham explicitamente
-    so_timeout      os sem eventos só pegam por TIMEOUT/ERRO: reproduzir
-    so_evento       os sem eventos passam: LACUNA
+                    (`fora_desfecho` diz o que os sem eventos fazem)
+  e, quando os de eventos FALHAM explicitamente:
+    coberta         os sem eventos também falham explicitamente
+    so_timeout      os sem eventos só estouram (reproduzir isolado)
+    so_erro         os sem eventos só quebram (investigar)
+    lacuna          os sem eventos passam
+  invalido_sintaxe  a mutação não compila (não roda)
+
+O JSON é gravado a cada ponto, e o log tem uma linha por ponto. Rodar de
+novo com a MESMA saída retoma de onde parou, só se a assinatura (este
+executor, o critério, a árvore e os parâmetros) for a mesma.
 
 A amostra padrão é de 35 pontos por módulo (semente 7); RESTANTES=1 roda
 os pontos que a amostra não cobriu; PARTE=i/n divide os pontos entre
@@ -42,7 +58,8 @@ Uso (cópia da main antes da remoção):
 
 Não faz parte de scripts/testes.sh (leva horas).
 
-RESULTADO (main 5737222, 01/12/2026 — amostra de 35 + RESTANTES=1, todos os pontos):
+RESULTADO DA PRIMEIRA VERSÃO (timeout contava como morte; main 5737222,
+01/12/2026 — amostra de 35 + RESTANTES=1, todos os pontos):
     módulo                 pontos  mortas por eventos  lacunas
     orchestrator             11/11          9               0
     orchestrator_fila        13/13          9               1
@@ -58,14 +75,13 @@ RESULTADO (main 5737222, 01/12/2026 — amostra de 35 + RESTANTES=1, todos os po
 Cada uma das 31 lacunas ganhou um teste sem eventos e uma sabotagem em
 tests/mutacoes_remocao_brain.py, que tem de morrer na checagem migrada.
 """
-import ast, copy, json, os, random, shutil, sys, tempfile
+import ast, copy, hashlib, json, os, random, shutil, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _desfecho import FALHA, PASSA, agregar, executar  # noqa: E402
+from _desfecho import ERRO, FALHA, PASSA, TIMEOUT, agregar, executar  # noqa: E402
 
 RAIZ = sys.argv[1]
 SAIDA = sys.argv[2]
-PY = sys.executable
 EV = {
     "pipeline/orchestrator.py": ["tests/test_eventos_entrada.py", "tests/test_eventos_recuperacao.py"],
     "pipeline/orchestrator_fila.py": ["tests/test_eventos_entrada.py", "tests/test_eventos_recuperacao.py"],
@@ -174,31 +190,74 @@ def mutar(src, alvo):
     ast.fix_missing_locations(nova)
     return ast.unparse(nova), mm.feito
 
+def _evid(e):
+    """A evidência de UMA execução, como vai para o JSON."""
+    return {"teste": e.teste, "desfecho": e.desfecho, "rc": e.rc, "motivo": e.motivo,
+            "resumo": e.resumo, "duracao_s": round(e.duracao_s, 1), "falhas": e.falhas[:3]}
+
 def roda(tmp, testes, env):
-    """(desfecho, execuções que não passaram). Para na primeira FALHA
-    explícita; TIMEOUT e ERRO não param — outro arquivo ainda pode falhar
-    explicitamente, e só isso conta como detecção."""
+    """(desfecho agregado, evidência de TODAS as execuções). Para na
+    primeira FALHA explícita CONFIRMADA (o arquivo roda de novo e falha de
+    novo); TIMEOUT, ERRO e falha que não se repete não param — outro
+    arquivo ainda pode falhar explicitamente, e só isso conta como
+    detecção. Lista vazia de testes = ERRO (tests/_desfecho.agregar)."""
     prazo = int(os.environ.get("TEMPO_MAX", "180"))
-    ruins = []
+    evids = []
     for t in testes:
         e = executar(t, tmp, env, prazo)
-        if e.desfecho != PASSA:
-            ruins.append(e)
+        ev = _evid(e)
+        evids.append(ev)
         if e.desfecho == FALHA:
-            break
-    return agregar(ruins), [{"teste": e.teste, "desfecho": e.desfecho,
-                              "duracao_s": round(e.duracao_s, 1)} for e in ruins]
+            # a falha tem de se REPETIR: teste instável sob carga não vira
+            # detecção (só pode diminuir as mortas, nunca aumentar)
+            c = executar(t, tmp, env, prazo)
+            ev["confirmacao"] = _evid(c)
+            if c.desfecho == FALHA:
+                break
+            ev["desfecho"], ev["motivo"] = ERRO, "falha não se repetiu"
+    return agregar([ev["desfecho"] for ev in evids]), evids
+
+def base(tmp, testes, env):
+    """Cada arquivo, sem mutação: {arquivo: evidência}. Roda todos (não para)."""
+    prazo = int(os.environ.get("TEMPO_MAX", "180"))
+    return {t: _evid(executar(t, tmp, env, prazo)) for t in testes}
+
+def _assinatura():
+    """O que define a medição: este executor, o critério, a árvore e os parâmetros."""
+    h = hashlib.sha256()
+    for f in (os.path.abspath(__file__), os.path.join(os.path.dirname(os.path.abspath(__file__)), "_desfecho.py")):
+        h.update(open(f, "rb").read())
+    for k in ("TEMPO_MAX", "MAX_POR_MODULO", "PARTE", "RESTANTES"):
+        h.update(f"{k}={os.environ.get(k, '')};".encode())
+    h.update(RAIZ.encode())
+    return h.hexdigest()
 
 def main():
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    rel = {"modulos": {}}
+    assin = _assinatura()
+    rel = {"assinatura": assin, "raiz": RAIZ, "tempo_max": int(os.environ.get("TEMPO_MAX", "180")),
+           "parte": os.environ.get("PARTE", ""), "modulos": {}}
+    # retomada: só se a assinatura for a mesma (mesmo executor, critério, árvore e parâmetros)
+    if os.path.exists(SAIDA):
+        velho = json.load(open(SAIDA, encoding="utf-8"))
+        if velho.get("assinatura") != assin:
+            print("ABORTA: a saída existe com outra assinatura; não misturo medições", flush=True)
+            sys.exit(3)
+        rel = velho
+    def salvar():
+        tmpf = SAIDA + ".tmp"
+        json.dump(rel, open(tmpf, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        os.replace(tmpf, SAIDA)
     with tempfile.TemporaryDirectory(prefix="diferencial_") as tmp:
         shutil.copytree(RAIZ, tmp, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"))
         for mod, evs in EV.items():
+            r = rel["modulos"].get(mod)
+            if r and r.get("concluido"):
+                continue
             caminho = os.path.join(tmp, mod)
             src = open(caminho, encoding="utf-8").read()
-            # base: o módulo re-gerado por unparse (sem comentários) tem de passar
+            # base: o módulo re-gerado por unparse (sem comentários)
             base_src = ast.unparse(ast.parse(src))
             pontos = candidatos(src, linhas_evento(src))
             random.Random(7).shuffle(pontos)
@@ -210,56 +269,90 @@ def main():
                 i, n = map(int, os.environ["PARTE"].split("/"))
                 pontos = pontos[i::n]
             imp = importadores(mod)
-            r = {"pontos": len(pontos), "so_evento": [], "so_timeout": [], "ev_timeout": [],
-                 "ev_erro": [], "mortas_ev": 0, "vivas_ev": 0, "cobertas": 0, "erro_base": None}
+            resto_todo = [t for t in SEM_EVENTOS if t not in imp]
+            # BASE INICIAL, arquivo por arquivo, com o módulo re-gerado: eventos e
+            # importadores têm de PASSAR (senão o módulo inteiro é inválido); do
+            # resto da suíte, o que não passa sai da medição e fica registrado
             open(caminho, "w", encoding="utf-8").write(base_src)
-            desfecho, ruins = roda(tmp, evs + imp, env)
-            if desfecho != PASSA:
-                r["erro_base"] = ruins          # base sem mutação não passa: módulo inválido
+            b0 = base(tmp, evs + imp + resto_todo, env)
+            resto = [t for t in resto_todo if b0[t]["desfecho"] == PASSA]
+            r = {"pontos": len(pontos), "alvos": pontos, "imp": imp, "excluidos_base": {
+                     t: b0[t] for t in resto_todo if b0[t]["desfecho"] != PASSA},
+                 "base_inicial": {t: (e["desfecho"], e["resumo"]) for t, e in b0.items()},
+                 "registros": {}, "erro_base": None, "erro_base_final": None, "concluido": False}
+            ruim = {t: b0[t] for t in evs + imp if b0[t]["desfecho"] != PASSA}
+            if ruim:
+                r["erro_base"] = ruim       # base sem mutação não passa: módulo inválido
+                r["concluido"] = True
                 open(caminho, "w", encoding="utf-8").write(src)
                 rel["modulos"][mod] = r
+                salvar()
+                print(mod, "BASE INVÁLIDA", {t: e["desfecho"] for t, e in ruim.items()}, flush=True)
                 continue
+            # retomada do módulo só com a MESMA exclusão de base; senão recomeça
+            velho_r = rel["modulos"].get(mod) or {}
+            velho = (velho_r.get("registros", {})
+                     if set(velho_r.get("excluidos_base", {})) == set(r["excluidos_base"]) else {})
+            if velho_r and not velho:
+                print(mod, "base mudou desde a rodada anterior: o módulo recomeça", flush=True)
             for alvo in pontos:
+                if str(alvo) in velho:
+                    r["registros"][str(alvo)] = velho[str(alvo)]
+                    continue
                 novo, feito = mutar(src, alvo)
+                reg = {"linha": feito[0], "trecho": feito[1]}
                 try:
                     compile(novo, mod, "exec")
-                except SyntaxError:
+                except SyntaxError as e:
+                    reg["categoria"] = "invalido_sintaxe"
+                    reg["erro"] = str(e)
+                    r["registros"][str(alvo)] = reg
                     continue
                 open(caminho, "w", encoding="utf-8").write(novo)
-                ponto = {"alvo": alvo, "linha": feito[0], "trecho": feito[1]}
                 try:
-                    d_ev, ruins_ev = roda(tmp, evs, env)
+                    d_ev, ex_ev = roda(tmp, evs, env)
+                    reg["ev"] = ex_ev
                     if d_ev == PASSA:
-                        r["vivas_ev"] += 1
-                        continue
-                    # fora dos eventos: os testes que importam o módulo e, se
-                    # nenhum falhar explicitamente, a suíte inteira sem eventos
-                    d_imp, ruins_imp = roda(tmp, imp, env)
-                    if d_imp == FALHA:
-                        fora, sem_eventos = "coberta", ruins_imp
+                        reg["categoria"] = "viva_ev"
                     else:
-                        d_resto, ruins_resto = roda(
-                            tmp, [t for t in SEM_EVENTOS if t not in imp], env)
-                        sem_eventos = ruins_imp + ruins_resto
-                        fora = ("coberta" if d_resto == FALHA
-                                else "so_timeout" if sem_eventos else "nenhuma")
-                    if d_ev != FALHA:           # TIMEOUT ou ERRO nos eventos: não é detecção
-                        r["ev_timeout" if d_ev == "TIMEOUT" else "ev_erro"].append(
-                            dict(ponto, execucoes=ruins_ev, fora=fora, fora_execucoes=sem_eventos))
-                        continue
-                    r["mortas_ev"] += 1
-                    if fora == "coberta":
-                        r["cobertas"] += 1
-                    elif fora == "so_timeout":  # só TIMEOUT/ERRO fora dos eventos: reproduzir
-                        r["so_timeout"].append(dict(ponto, execucoes=sem_eventos))
-                    else:
-                        r["so_evento"].append(ponto)
+                        # fora dos eventos: os testes que importam o módulo e, se
+                        # nenhum falhar explicitamente, o resto da suíte sem eventos
+                        d_fora, ex_fora = roda(tmp, imp, env) if imp else ("", [])
+                        if d_fora != FALHA:
+                            d_resto, ex_resto = roda(tmp, resto, env)
+                            ex_fora = ex_fora + ex_resto
+                            d_fora = agregar([e["desfecho"] for e in ex_fora])
+                        reg["fora"] = ex_fora
+                        fora = {FALHA: "coberta", TIMEOUT: "timeout", ERRO: "erro"}.get(d_fora, "nenhuma")
+                        reg["fora_desfecho"] = fora
+                        if d_ev == FALHA:
+                            reg["categoria"] = {"coberta": "coberta", "timeout": "so_timeout",
+                                                "erro": "so_erro", "nenhuma": "lacuna"}[fora]
+                        else:           # TIMEOUT ou ERRO nos eventos: não é detecção
+                            reg["categoria"] = "ev_timeout" if d_ev == TIMEOUT else "ev_erro"
                 finally:
                     open(caminho, "w", encoding="utf-8").write(src)
+                r["registros"][str(alvo)] = reg
+                rel["modulos"][mod] = r
+                salvar()
+                print(f"{mod} alvo={alvo} linha={feito[0]} {reg['categoria']} "
+                      f"{sum(e['duracao_s'] for e in reg.get('ev', []) + reg.get('fora', [])):.0f}s",
+                      flush=True)
+            # BASE FINAL: o mesmo conjunto, de novo, sem mutação. Se algo não passa
+            # agora, a cópia derivou durante a medição e o módulo inteiro é inválido
+            open(caminho, "w", encoding="utf-8").write(base_src)
+            b1 = base(tmp, evs + imp + resto, env)
+            open(caminho, "w", encoding="utf-8").write(src)
+            ruim = {t: e for t, e in b1.items() if e["desfecho"] != PASSA}
+            r["erro_base_final"] = ruim or None
+            r["concluido"] = True
             rel["modulos"][mod] = r
-            json.dump(rel, open(SAIDA, "w"), ensure_ascii=False, indent=1)
-            print(mod, {k: (len(v) if isinstance(v, list) else v) for k, v in r.items()}, flush=True)
-    json.dump(rel, open(SAIDA, "w"), ensure_ascii=False, indent=1)
+            salvar()
+            cats = {}
+            for reg in r["registros"].values():
+                cats[reg["categoria"]] = cats.get(reg["categoria"], 0) + 1
+            print(mod, "FIM", cats, "excluídos na base:", sorted(r["excluidos_base"]),
+                  "base final:", "OK" if not ruim else sorted(ruim), flush=True)
     print("FIM", flush=True)
 
 main()

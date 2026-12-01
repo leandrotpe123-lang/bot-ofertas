@@ -13,9 +13,11 @@ de 600 s detectava (fila132, pa515, suc90, suc92a/b/c) e a lacuna nova do
 log do Worker (orchestrator_fila._blindado). Com os prazos explícitos dos
 testes, elas têm de morrer por falha EXPLÍCITA, em segundos.
 
-Critério (tests/_desfecho.py): MORTA = código 1 com o resumo do runner e a
-checagem esperada nas falhas. TIMEOUT e ERRO aparecem à parte e NUNCA
-contam como morte.
+Critério (tests/_desfecho.py): MORTA = FALHA com evidência completa (código
+1, UM resumo do runner com teste rodado e FALHAS > 0, e a lista de falhas)
+E a checagem esperada nessa lista — falha de outra checagem conta VIVA. A
+linha de baixo de cada sabotagem mostra a prova. TIMEOUT e ERRO aparecem à
+parte e NUNCA contam como morte.
 
 Roda numa CÓPIA temporária do repositório: a árvore de trabalho nunca é
 alterada, mesmo se o processo for interrompido. Sem cache de bytecode.
@@ -263,13 +265,15 @@ def main() -> int:
                 e = _roda(tmp, teste, env)
             finally:
                 open(caminho, "w", encoding="utf-8").write(fonte)
+            prova = [l for l in e.falhas if marca in l]
             if e.desfecho == FALHA:
-                rotulo = "MORTA" if any(marca in l for l in e.falhas) else "VIVA!"
+                rotulo = "MORTA" if prova else "VIVA!"
             else:
                 rotulo = {PASSA: "VIVA!"}.get(e.desfecho, e.desfecho)
             contagem[rotulo] = contagem.get(rotulo, 0) + 1
             vivas += 0 if rotulo == "MORTA" else 1
             print(f"{rotulo:7s}  {garantia:48s} rc={e.rc} {e.duracao_s:.1f}s")
+            print(f"         {(prova or e.falhas or [e.motivo or e.resumo])[0][:120]}")
     print(f"\nMUTAÇÕES: {len(MUTACOES) - vivas}/{len(MUTACOES)} mortas por falha explícita | "
           f"vivas {contagem.get('VIVA!', 0)} | timeout {contagem.get('TIMEOUT', 0)} | "
           f"erro {contagem.get('ERRO', 0)}")
