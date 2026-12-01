@@ -28,9 +28,10 @@ workflow:
     - if: $CI_PIPELINE_SOURCE == "web"
 
 testes:
-  # Mesma versão do Python da produção (railway.toml: PYTHON_VERSION).
+  # Mesma versão do Python da produção: o .python-version, que o Railpack da
+  # Railway lê (via mise). tests/test_versao_python.py exige as duas iguais.
   # Imagem completa, não a slim: traz o git, que tests/test_heartbeat_sessao.py usa.
-  image: python:3.13.13
+  image: python:3.13.18
   interruptible: true
   timeout: 30 minutes
   variables:
