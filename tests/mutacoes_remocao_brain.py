@@ -139,6 +139,11 @@ MUTACOES = [
      "                        if _EM_CURSO.get(d) is _t else None)\n",
      "    pass\n",
      TS, "18.nada_preso", "sucessão: nada preso no _EM_CURSO (era evento)"),
+    ("pipeline/post_apagado.py",
+     "    return asyncio.get_running_loop().create_task(_laco(),\n"
+     "                                                  context=contextvars.Context())\n",
+     "    return None\n",
+     TT, "T10.", "frente M: a conferência do destino nasce no boot (era evento)"),
     ("pipeline/sucessao.py",
      "import asyncio\n",
      "import asyncio\ndef _novo():\n    asyncio.ensure_future(asyncio.sleep(0))\n",

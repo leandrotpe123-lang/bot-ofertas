@@ -44,6 +44,8 @@ tem de ser decidida (manter o contexto vazio ou copiar um de referência).
        o post sai de convergencia._EM_CURSO (nada preso); o callback de
        uma remoção antiga nunca tira a mais nova do mesmo post (ex-"nada
        preso" de tests/test_eventos_tarefas.py)
+  T10  a conferência do canal de destino nasce no boot: iniciar_conferencia
+       devolve a task viva e ela confere de fato (ex-E01 dinâmico)
 
     python tests/test_tarefas_de_fundo.py
 """
@@ -80,7 +82,7 @@ import plataformas                                               # noqa: E402
 import transitorio                                               # noqa: E402
 from database import _init_db                                    # noqa: E402
 from pipeline import convergencia, espelho_cupons, identidade, ingestao  # noqa: E402
-from pipeline import orchestrator_fila                           # noqa: E402
+from pipeline import orchestrator_fila, post_apagado             # noqa: E402
 from pipeline.completude import EventoRecuperado                 # noqa: E402
 
 plataformas.inicializar()
@@ -649,6 +651,37 @@ def test_t09_remocao_nao_fica_presa(r):
     r.check(not sobra and not sobra2, "T09.ao_terminar_sai_de_EM_CURSO", f"{sobra} {sobra2}")
     r.check(achou_cb and fica_a_nova, "T09.callback_antigo_nao_tira_a_nova",
             f"achou_cb={achou_cb} fica_a_nova={fica_a_nova}")
+
+
+def test_t10_conferencia_do_destino_nasce_no_boot(r):
+    s = {}
+
+    async def cenario():
+        chamou = asyncio.Event()
+        orig = (post_apagado._PRIMEIRA_S, post_apagado.conferir)
+
+        async def conferir_espia():
+            chamou.set()
+        post_apagado._PRIMEIRA_S = 0.0
+        post_apagado.conferir = conferir_espia
+        g._encerrando = False
+        t = None
+        try:
+            t = post_apagado.iniciar_conferencia()
+            s["task"] = isinstance(t, asyncio.Task) and not t.done()
+            try:
+                await asyncio.wait_for(chamou.wait(), timeout=5.0)
+                s["conferiu"] = True
+            except asyncio.TimeoutError:
+                s["conferiu"] = False
+        finally:
+            if t is not None:
+                t.cancel()
+                await asyncio.gather(t, return_exceptions=True)
+            post_apagado._PRIMEIRA_S, post_apagado.conferir = orig
+    asyncio.run(cenario())
+    r.check(s.get("task"), "T10.devolve_a_task_viva")
+    r.check(s.get("conferiu"), "T10.a_task_confere_o_destino")
 
 
 def _callback_de_termino(tarefa):
