@@ -109,7 +109,8 @@ os cliques de configuração no GitLab e na Railway.
   direto; merge só por MR, feito por Maintainer (o dono); force-push
   bloqueado. Nos MRs, *Pipelines must succeed* ligado.
 - CI: `.gitlab-ci.yml` — o job `testes` roda `scripts/testes.sh` (Python
-  3.13.13, o da produção) em todo MR e em todo commit da `main`.
+  3.13.18, o mesmo da produção: o Railpack da Railway lê o `.python-version`)
+  em todo MR e em todo commit da `main`.
 - Deploy: job `deploy` do pipeline da `main`, **automático** depois do
   `testes` verde (como o antigo *Wait for CI*: o merge do MR é a aprovação do
   dono), com `RAILWAY_TOKEN` (token de projeto da Railway) em variável
