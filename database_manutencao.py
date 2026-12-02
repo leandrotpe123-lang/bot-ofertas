@@ -1,7 +1,7 @@
-"""Camada 7 — Banco / Manutenção e diagnóstico.
+"""Camada 7 — Banco / Manutenção e retenção.
 
 Responsabilidade ÚNICA: retenção (varredura por TTL sobre as tabelas de
-estado) e contagem para diagnóstico.
+estado).
 
 FICAM SEM PRAZO as duas tabelas de URL: `short_links` (link publicado
 continua valendo) e `links_cache` — o link CONVERTIDO para o dono é
@@ -54,13 +54,3 @@ def db_limpar():
         log_db.debug("🗑 Limpeza temp OK")
     except Exception as e:
         log_db.error(f"❌ db_limpar: {e}")
-
-def _db_count_links() -> int:
-    try:
-        with _db() as db:
-            row = db.execute("SELECT COUNT(*) FROM links_cache").fetchone()
-            return row[0] if row else 0
-    except Exception:
-        return 0
-
-

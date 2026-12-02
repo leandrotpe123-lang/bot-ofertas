@@ -7,13 +7,13 @@
 # (cupom_idx), database_completude (completude_canal — continuidade da
 # completude da entrada), database_curadoria (curadoria_aval,
 # curadoria_retida e curadoria_chave — aval dos canais curadores) e
-# database_manutencao (retenção e diagnóstico).
+# database_manutencao (retenção).
 #
 # Este arquivo é FACHADA: sem lógica, sem SQL, sem estado.
 #
-# Reexporta as 46 FUNÇÕES. _db_conn e _db_lock NÃO são reexportados:
-# nenhum consumidor os acessa, e reexportá-los seria bug — o import
-# liga por VALOR e capturaria o None anterior a _init_db().
+# Reexporta as 47 FUNÇÕES PÚBLICAS db_*. _db_conn e _db_lock NÃO são
+# reexportados: nenhum consumidor os acessa, e reexportá-los seria bug —
+# o import liga por VALOR e capturaria o None anterior a _init_db().
 from __future__ import annotations
 
 from database_conexao import _db, _fechar_db, _init_db
@@ -35,7 +35,7 @@ from database_links import (
     db_set_link,
     db_set_short,
 )
-from database_manutencao import _db_count_links, db_limpar
+from database_manutencao import db_limpar
 from database_posts import (
     db_absorver_ofertas,
     db_composicoes,
