@@ -18,9 +18,11 @@ existe (ou repete); 2 = base vermelha (nada do relatório valeria).
 """
 import os
 import shutil
-import subprocess
 import sys
 import tempfile
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _desfecho import PASSA, SEM_DECL, agregar, executar, julgar, linha_resumo  # noqa: E402
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTES = ("tests/test_links_convertidos_permanentes.py",
@@ -77,20 +79,17 @@ def _copiar(destino: str) -> None:
 
 
 def _rodar(tmp: str, env: dict) -> tuple:
-    """(todos verdes?, resumo por arquivo)."""
-    verdes, partes = True, []
-    for t in TESTES:
-        p = subprocess.run([sys.executable, t], cwd=tmp, capture_output=True,
-                           text=True, timeout=600, env=env)
-        linha = next((l.strip() for l in p.stdout.splitlines() if "TESTES:" in l), "")
-        verdes = verdes and p.returncode == 0
-        partes.append(f"{os.path.basename(t)[5:-3]}: {linha.replace('TESTES: ', '') or p.returncode}")
-    return verdes, " | ".join(partes)
+    """(desfecho agregado, resumo por arquivo, as execuções) — critério de
+    tests/_desfecho.py."""
+    execs = [executar(t, tmp, env, 600) for t in TESTES]
+    partes = [f"{os.path.basename(e.teste)[5:-3]}: {e.resumo.replace('TESTES: ', '') or e.desfecho}"
+              for e in execs]
+    return agregar(execs), " | ".join(partes), execs
 
 
 def main() -> int:
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
-    vivas = 0
+    contagem = {}
     with tempfile.TemporaryDirectory(prefix="mutacoes_links_") as tmp:
         _copiar(tmp)
         # ÂNCORAS primeiro: todas existem e são únicas, ou nada roda.
@@ -104,9 +103,9 @@ def main() -> int:
             print("\n".join(ruins))
             return 1
         # BASE: sem mutação, os testes têm de passar.
-        verdes, resumo = _rodar(tmp, env)
-        if not verdes:
-            print(f"BASE VERMELHA — mutações não rodam: {resumo}")
+        desfecho, resumo, execs = _rodar(tmp, env)
+        if desfecho != PASSA:
+            print(f"BASE VERMELHA ({desfecho}) — mutações não rodam: {resumo}")
             return 2
         print(f"BASE VERDE  {resumo}\n")
         for arquivo, original, sabotagem, garantia in MUTACOES:
@@ -114,13 +113,19 @@ def main() -> int:
             fonte = open(caminho, encoding="utf-8").read()
             open(caminho, "w", encoding="utf-8").write(fonte.replace(original, sabotagem))
             try:
-                verdes, resumo = _rodar(tmp, env)
-                vivas += 1 if verdes else 0
-                print(f"{'VIVA!' if verdes else 'MORTA'}  {garantia:45s} {resumo}")
+                desfecho, resumo, execs = _rodar(tmp, env)
+                # sem checagem esperada declarada: o máximo que se prova é SEM_DECLARACAO
+                rotulo, prova = julgar(execs)
+                contagem[rotulo] = contagem.get(rotulo, 0) + 1
+                print(f"{rotulo:14s}  {garantia:45s} {resumo}")
+                for l in prova[:2]:
+                    print(f"                {l[:120]}")
             finally:
                 open(caminho, "w", encoding="utf-8").write(fonte)
-    print(f"\nMUTAÇÕES: {len(MUTACOES) - vivas}/{len(MUTACOES)} mortas")
-    return 0 if vivas == 0 else 1
+    print("\n" + linha_resumo(contagem, len(MUTACOES)))
+    # este executor NÃO declara a checagem esperada de cada sabotagem: falha
+    # explícita (SEM_DECLARACAO) é o que ele prova — nunca a garantia em si
+    return 0 if contagem.get(SEM_DECL, 0) == len(MUTACOES) else 1
 
 
 if __name__ == "__main__":

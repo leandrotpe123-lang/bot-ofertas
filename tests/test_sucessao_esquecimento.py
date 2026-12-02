@@ -178,14 +178,79 @@ def _isolar():
     esquecimento._DO_POST.clear()
 
 
+# Prazo das esperas por tarefas de fundo. Uma rodada de sucessão, uma
+# exclusão ou uma fusão daqui termina em milissegundos; 10 s só estoura se
+# a rodada não sai (laço sem fim). Sem prazo, esse defeito TRAVAVA o
+# arquivo até o timeout de 600 s do CI, com a mensagem genérica
+# "timeout (600s)"; com prazo, vira falha EXPLÍCITA em segundos, com o
+# nome do que não terminou (medição da !28, regra 11).
+PRAZO_S = 10.0
+
+# Prazo não basta: a rodada cujo _suceder não suspende (o falso dos testes,
+# ou um caminho que só lê o banco) gira sem devolver o event loop, e nenhum
+# wait_for/wait dispara. Por isso a rodada sob teste tem TETO de chamadas
+# por post: a 21ª levanta DENTRO do laço, o _rodar a captura (o erro de
+# sempre, "❌ sucessão post:…") e termina. Medido nos 19 cenários deste
+# arquivo: no máximo 2 rodadas por post. O cenário que estoura o teto
+# falha com "rodadas_sem_fim".
+LIMITE_RODADAS = 20
+_RODADAS: dict = {}
+_ESTOUROS: set = set()
+
+
+class RodadasSemFim(Exception):
+    pass
+
+
+def limitado(suceder):
+    """O `_suceder` dado, com o teto de LIMITE_RODADAS chamadas por post no
+    cenário. Todo `_suceder` instalado por teste passa por aqui."""
+    async def suceder_limitado(dest):
+        _RODADAS[dest] = _RODADAS.get(dest, 0) + 1
+        if _RODADAS[dest] > LIMITE_RODADAS:
+            _ESTOUROS.add(dest)
+            raise RodadasSemFim(f"post {dest}: mais de {LIMITE_RODADAS} rodadas seguidas")
+        return await suceder(dest)
+    return suceder_limitado
+
+
 async def drenar():
+    loop = asyncio.get_running_loop()
+    limite = loop.time() + PRAZO_S
+    ts = []
     for _ in range(200):
         ts = [t for t in (list(origem_apagada._TAREFAS)
                           + list(convergencia._EM_CURSO.values())
                           + list(sucessao._EM_CURSO.values())) if not t.done()]
         if not ts:
             return
-        await asyncio.gather(*ts, return_exceptions=True)
+        restante = limite - loop.time()
+        if restante <= 0:
+            break
+        try:
+            await asyncio.wait_for(asyncio.gather(*ts, return_exceptions=True), restante)
+        except TimeoutError:
+            break                       # o gather cancelado cancela as que sobraram
+    presas = [t for t in ts if not t.done() or t.cancelled()]
+    if presas:
+        for t in presas:
+            t.cancel()
+        await asyncio.wait(presas, timeout=1.0)
+        raise AssertionError(f"drenagem: {len(presas)} tarefa(s) de fundo não terminaram em "
+                             f"{PRAZO_S:g} s (rodada que não sai?)")
+
+
+async def termina(t) -> bool:
+    """Espera a task até PRAZO_S. Estourou: cancela (o arquivo segue) e
+    devolve False — quem chama transforma isso numa checagem com nome."""
+    if t is None:
+        return True
+    feitas, _ = await asyncio.wait({t}, timeout=PRAZO_S)
+    if feitas:
+        return True
+    t.cancel()
+    await asyncio.wait({t}, timeout=1.0)
+    return False
 
 
 def cenario(corpo):
@@ -194,11 +259,19 @@ def cenario(corpo):
         d, f, e = Destino(), Fontes(), Entrada()
         modulo_client.client = d
         sucessao.instalar(f, list(ENTS.values()), e, origem_apagada.apagadas)
+        _RODADAS.clear()
+        _ESTOUROS.clear()
+        original = sucessao._suceder
+        sucessao._suceder = limitado(original)
         try:
             await corpo(d, f, e)
             await drenar()
         finally:
+            sucessao._suceder = original
             sucessao._estado["cliente"] = None
+        if _ESTOUROS:
+            raise AssertionError(f"rodadas_sem_fim: a rodada de sucessão não saiu em "
+                                 f"{LIMITE_RODADAS} voltas nos posts {sorted(_ESTOUROS)}")
         return d, f, e
     return asyncio.run(_run())
 
@@ -691,7 +764,7 @@ def test_18_rodada_que_quebra_e_nada_preso(r):
         raise RuntimeError("quebrou")
 
     async def corpo(d, f, e):
-        sucessao._suceder = suceder_quebra
+        sucessao._suceder = limitado(suceder_quebra)
         try:
             sucessao.agendar(DEST)
             t1 = sucessao._EM_CURSO.get(DEST)
@@ -703,7 +776,7 @@ def test_18_rodada_que_quebra_e_nada_preso(r):
 
             async def suceder_espera(dest):
                 await portao.wait()
-            sucessao._suceder = suceder_espera
+            sucessao._suceder = limitado(suceder_espera)
             sucessao.agendar(DEST)
             t2 = sucessao._EM_CURSO.get(DEST)
             cb = next((c for c, _ in (getattr(t2, "_callbacks", None) or ())
@@ -744,7 +817,7 @@ def test_19_pedido_durante_a_rodada_pede_outra(r):
             s["rodadas"] += 1
             if s["rodadas"] == 1:
                 await portao.wait()
-        sucessao._suceder = suceder_espera
+        sucessao._suceder = limitado(suceder_espera)
         try:
             sucessao.agendar(DEST)
             t1 = sucessao._EM_CURSO.get(DEST)
@@ -753,15 +826,21 @@ def test_19_pedido_durante_a_rodada_pede_outra(r):
             sucessao.agendar(DEST)
             s["uma_task"] = sucessao._EM_CURSO.get(DEST) is t1
             portao.set()
-            await t1
+            s["termina_com_pedido"] = await termina(t1)
+            if not s["termina_com_pedido"]:
+                return
             s["com_pedido"] = s["rodadas"]
             s["rodadas"] = 1                             # a próxima não espera
             sucessao.agendar(DEST)
-            await sucessao._EM_CURSO.get(DEST)
+            s["termina_sem_pedido"] = await termina(sucessao._EM_CURSO.get(DEST))
             s["sem_pedido"] = s["rodadas"] - 1
         finally:
             sucessao._suceder = real
     cenario(corpo)
+    r.check(s.get("termina_com_pedido") and s.get("termina_sem_pedido"),
+            "19.rodada_termina_no_prazo",
+            f"com pedido {s.get('termina_com_pedido')}, sem {s.get('termina_sem_pedido')}; "
+            f"rodadas={s.get('rodadas')}")
     r.check(s.get("uma_task"), "19.uma_task")
     r.check(s.get("com_pedido") == 2, "19.pedido_no_meio_uma_rodada_a_mais", str(s.get("com_pedido")))
     r.check(s.get("sem_pedido") == 1, "19.sem_pedido_uma_rodada", str(s.get("sem_pedido")))

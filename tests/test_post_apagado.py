@@ -1052,7 +1052,15 @@ def test_15_encerramento_das_tasks_da_frente_m(r):
             await asyncio.sleep(0.05)
             out["antes"] = len([t for t in post_apagado._TAREFAS if not t.done()])
             with _Espelho():
-                await post_apagado.encerrar()
+                # Com prazo: o encerramento leva _DRENO_S (0,3 s) e cancela o
+                # resto. Se não cancelar, ele espera para sempre — sem prazo,
+                # o arquivo travava até o timeout de 600 s do CI (medição da
+                # !28, regra 11); com prazo, é a falha 15.encerrar_termina_no_prazo.
+                try:
+                    await asyncio.wait_for(post_apagado.encerrar(), 10.0)
+                    out["no_prazo"] = True
+                except TimeoutError:
+                    out["no_prazo"] = False
                 out["depois"] = (len(post_apagado._TAREFAS), sorted(post_apagado._EM_VOO))
                 n = len(chamadas)
                 post_apagado.agendar([pb], "TELEGRAM")     # admissão fechada
@@ -1070,6 +1078,7 @@ def test_15_encerramento_das_tasks_da_frente_m(r):
         out["banco"] = (_vivo(pa), _vivo(pb), _vivo(p3), (db_get_post(p4) or {}).get("delete_status"))
         out["excecoes"] = excecoes
     cenario(corpo)
+    r.check(out.get("no_prazo") is True, "15.encerrar_termina_no_prazo", str(out.get("no_prazo")))
     r.check(out["antes"] == 3, "15.tres_tasks_em_curso", str(out["antes"]))
     r.check(out["depois"] == (0, []), "15.nada_vivo_depois_do_encerramento", str(out["depois"]))
     r.check(out["admissao"] == 0, "15.admissao_fechada", str(out["admissao"]))
