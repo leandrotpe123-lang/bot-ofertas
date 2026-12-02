@@ -42,7 +42,8 @@ diagnóstico. Quando existir:
 pipeline verde + aprovação humana. Não faz merge, não faz deploy, não altera
 configuração de produção.
 
-**Dono (Léo)** — aprova e faz o merge dos MRs (o merge dispara o deploy); faz
+**Dono (Léo)** — aprova e faz o merge dos MRs (o merge que muda a produção
+dispara o deploy, §6); faz
 os cliques de configuração no GitLab e na Railway.
 
 ## 3. Invariantes do worker (não quebrar)
@@ -114,6 +115,15 @@ os cliques de configuração no GitLab e na Railway.
   dono), com `RAILWAY_TOKEN` (token de projeto da Railway) em variável
   protegida, mascarada e com escopo de ambiente `producao` — só o job
   `deploy` a enxerga.
+- O deploy só nasce quando o push na `main` muda um caminho de produção
+  (`.caminhos.producao` no `.gitlab-ci.yml`: o código que o worker importa,
+  as dependências e o que a Railway lê para construir). MR só de testes,
+  documentação ou governança (`.caminhos.fora_da_producao`) não reinicia o
+  worker. `tests/test_ci_caminhos_deploy.py` exige que todo arquivo
+  rastreado esteja em exatamente uma das duas listas: arquivo novo sem
+  classificação deixa o MR vermelho. Pipeline da `main` vermelho: Retry nele
+  antes do próximo merge, porque um merge seguinte só de testes ou docs não
+  leva junto a produção que ficou para trás.
 - O Claude Code age no GitLab com o token `claude-code`, da conta do dono, só
   com `write_repository` e `read_api`: envia branches e abre MR, mas não faz
   merge pela API nem muda configuração. O GitLab registra as ações como do

@@ -1,5 +1,6 @@
 # CI do FOGUETÃO no GitLab — portão da main (job obrigatório: "testes") e
-# deploy automático da main para a Railway (job "deploy", no fim do arquivo).
+# deploy da main para a Railway (job "deploy", no fim do arquivo) quando o
+# commit muda o que vai para a produção (.caminhos, logo antes do deploy).
 #
 # Mesmo critério do .github/workflows/ci.yml (o CI do GitHub, parado desde a
 # suspensão da conta): a suíte REAL — cada tests/test_*.py como programa
@@ -51,11 +52,66 @@ testes:
     # Suíte standalone (tests/test_*.py)
     - PYTHON=python bash scripts/testes.sh
 
+# O que vai para a produção. O deploy só sai quando o push na main muda
+# algum caminho de PRODUCAO: o que a Railway constrói e roda — o código que o
+# worker importa, as dependências e os arquivos que o Railpack e o
+# `railway up` leem (Procfile, versões do Python, .gitignore, que decide o
+# que sobe). FORA_DA_PRODUCAO é o resto: testes, documentação e governança;
+# mudar só isso não reinicia o worker.
+# Todo arquivo rastreado pelo git cai em EXATAMENTE uma das duas listas:
+# tests/test_ci_caminhos_deploy.py falha se aparecer um arquivo sem
+# classificação — a dúvida vira CI vermelho no MR, nunca deploy esquecido.
+# Padrões no formato do rules:changes (File.fnmatch do Ruby, com
+# FNM_PATHNAME: "*" não atravessa "/"; "dir/**/*" pega tudo dentro de dir/).
+# Só "*" e "/**/" — o teste recusa outros curingas.
+.caminhos:
+  producao: &producao
+    - "*.py"
+    - "pipeline/**/*"
+    - "plataformas/**/*"
+    - "utils/**/*"
+    - "web/**/*"
+    - "diagnostico/**/*"
+    - "requirements.txt"
+    - "Procfile"
+    - "railway.toml"
+    - "railway.json"
+    - ".python-version"
+    - "runtime.txt"
+    - ".tool-versions"
+    - "mise.toml"
+    - "Pipfile"
+    - "Pipfile.lock"
+    - "pyproject.toml"
+    - "railpack.json"
+    - "Dockerfile"
+    - ".dockerignore"
+    - ".railwayignore"
+    - ".gitignore"
+  fora_da_producao:
+    - "tests/**/*"
+    - "testes_ml/**/*"
+    - "docs/**/*"
+    - "scripts/testes.sh"
+    - ".claude/**/*"
+    - ".github/**/*"
+    - ".gitlab-ci.yml"
+    - "CLAUDE.md"
+    - "README.md"
+    - "pytest.ini"
+    - "requirements-dev.txt"
+
 # Deploy do worker na Railway — substitui o "Wait for CI" do GitHub.
 #   · só no pipeline da main, só depois do job "testes" verde (needs);
-#   · AUTOMÁTICO, como era o "Wait for CI": o merge do MR é a aprovação do
-#     dono, e o deploy sai sozinho quando o "testes" passa. Se o deploy
-#     falhar, o pipeline da main fica vermelho;
+#   · AUTOMÁTICO quando o push muda a produção (rules:changes com a lista
+#     .caminhos.producao): o merge do MR é a aprovação do dono, e o deploy sai
+#     sozinho quando o "testes" passa. Se o deploy falhar, o pipeline da main
+#     fica vermelho. Push só fora da produção: o job nem nasce, e o worker
+#     segue no ar sem reinício;
+#   · pipeline da main VERMELHO: Retry nele antes do próximo merge. Um merge
+#     seguinte só de testes ou docs não leva junto a produção que ficou para
+#     trás (o rules:changes compara com o commit anterior da main, não com o
+#     último deploy);
 #   · RAILWAY_TOKEN (token de PROJETO da Railway, ambiente de produção) em
 #     variável PROTEGIDA, MASCARADA e com escopo de ambiente "producao": só
 #     este job a enxerga — nem o job "testes" da main, nem pipeline de MR;
@@ -71,6 +127,7 @@ deploy:
   needs: [testes]
   rules:
     - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: *producao
       when: on_success
   environment:
     name: producao
