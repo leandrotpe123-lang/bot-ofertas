@@ -35,7 +35,7 @@ from database_links import (
     db_set_link,
     db_set_short,
 )
-from database_manutencao import _db_count_links, db_limpar
+from database_manutencao import db_limpar
 from database_posts import (
     db_absorver_ofertas,
     db_composicoes,

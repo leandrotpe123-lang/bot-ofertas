@@ -131,17 +131,6 @@ def db_comentario_desfecho(chat: str, msg_id: int, estado: str, resposta,
         log_db.error(f"❌ db_comentario_desfecho: {type(e).__name__}: {e}")
 
 
-def db_comentario_de_post(dest: int):
-    """(chat, msg_id, estado, resposta) da PRIMEIRA resposta do post, ou None."""
-    try:
-        with _db() as db:
-            return db.execute("SELECT chat,msg_id,estado,resposta FROM comentario_repasse"
-                              " WHERE dest=? ORDER BY ts, rowid LIMIT 1", (int(dest),)).fetchone()
-    except Exception as e:
-        log_db.error(f"❌ db_comentario_de_post: {type(e).__name__}: {e}")
-        return None
-
-
 def db_comentario_dono(dest: int) -> Optional[str]:
     """O chat dono do post `dest` para o repasse, ou None."""
     try:

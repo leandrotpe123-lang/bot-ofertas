@@ -54,13 +54,3 @@ def db_limpar():
         log_db.debug("🗑 Limpeza temp OK")
     except Exception as e:
         log_db.error(f"❌ db_limpar: {e}")
-
-def _db_count_links() -> int:
-    try:
-        with _db() as db:
-            row = db.execute("SELECT COUNT(*) FROM links_cache").fetchone()
-            return row[0] if row else 0
-    except Exception:
-        return 0
-
-
