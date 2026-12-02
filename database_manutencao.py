@@ -1,7 +1,7 @@
-"""Camada 7 — Banco / Manutenção e diagnóstico.
+"""Camada 7 — Banco / Manutenção e retenção.
 
 Responsabilidade ÚNICA: retenção (varredura por TTL sobre as tabelas de
-estado) e contagem para diagnóstico.
+estado).
 
 FICAM SEM PRAZO as duas tabelas de URL: `short_links` (link publicado
 continua valendo) e `links_cache` — o link CONVERTIDO para o dono é
