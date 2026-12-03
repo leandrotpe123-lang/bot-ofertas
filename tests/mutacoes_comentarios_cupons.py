@@ -30,6 +30,7 @@ TESTES = ("tests/test_comentarios_cupons.py",
           "tests/test_espelho_cupons.py")
 CM = "pipeline/comentarios.py"
 EC = "pipeline/espelho_cupons.py"
+SA = "pipeline/saida.py"      # saida.operar: o _io do espelho (MR-C, F20)
 
 # (arquivo, trecho original — exatamente uma ocorrência, sabotagem, garantia)
 MUTACOES = [
@@ -64,7 +65,7 @@ MUTACOES = [
      "        _canal, texto, reply_to=int(esp), parse_mode=None, link_preview=False,\n"
      "        silent=False)))\n",
      "falha de conexão repete (pode duplicar)"),
-    (EC, "            if tentativa == _TENTATIVAS or not conexao:\n",
+    (SA, "            if tentativa == _TENTATIVAS or not conexao:\n",
      "            if tentativa == _TENTATIVAS:\n",
      "_io ignora o pedido de não repetir"),
     (EC, "        _canal, texto, reply_to=int(esp), parse_mode=None, link_preview=False,\n",

@@ -38,16 +38,19 @@ CONTRATO DE AQUISIÇÃO — uma operação de saída, UMA aquisição:
       _substituir_post_com_midia
       apagar_post                 ([Frente 8] remoção do post fundido)
       responder                   ([Comentários] resposta ao post do canal)
+      operar                      ([Cupons] uma operação com nova tentativa)
 
   INTERNAS (NÃO adquirem; uso EXCLUSIVO de dentro de uma pública):
       _enviar_msg_no_sem
       _editar_inner_no_sem
       _substituir_inner_no_sem
 
-  [Cupons] pipeline.espelho_cupons é a ÚNICA outra fronteira: o seu
-  _io adquire UMA vez e chama
+  [Cupons] pipeline.espelho_cupons NÃO adquire o semáforo: toda operação
+  dele no Telegram passa por `operar` (UMA aquisição por tentativa;
+  FloodWait e falha de conexão esperam FORA dela). A `op` pode chamar
   _enviar_msg_no_sem / _editar_inner_no_sem com destino= o canal de
-  cupons — mesma regra, nunca aninhada, nunca de dentro de uma pública.
+  cupons — mesma regra, nunca aninhada, nunca de dentro de outra pública.
+  Nenhum outro módulo adquire o _SEM_ENVIO.
 
 asyncio.Semaphore NÃO é reentrante — e com 3 vagas a reentrada não
 falha na hora: ela só trava quando 3 tarefas estiverem aninhadas ao
@@ -57,6 +60,7 @@ ser ESTRUTURAL (duas famílias de nomes) e não uma recomendação.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from typing import NamedTuple, Optional
 
 from telethon.errors import (FloodWaitError, MessageIdInvalidError,
@@ -453,3 +457,35 @@ async def apagar_post(msg_id_dest: int) -> bool:
     async with config._SEM_ENVIO:
         await client.delete_messages(GRUPO_DESTINO, msg_id_dest)
     return True
+
+
+# ─────────────────────────────────────────────────────────────────
+# [Cupons] Uma operação no Telegram com nova tentativa. O canal de cupons
+# (pipeline.espelho_cupons) não adquire o _SEM_ENVIO: cada operação dele
+# passa por aqui. Veio de espelho_cupons._io sem alterar uma linha.
+# ─────────────────────────────────────────────────────────────────
+_TENTATIVAS = 3           # por operação, só para falha transitória
+_FLOOD_MAX_S = 300        # FloodWait acima disso: a operação é abandonada
+
+
+async def operar(op, conexao: bool = True):
+    """Uma operação no Telegram sob o orçamento global de envio
+    (_SEM_ENVIO). FloodWait e falha de conexão: espera FORA do semáforo
+    e tenta de novo (até _TENTATIVAS); o resto sobe. `conexao=False`: a
+    falha de conexão sobe na hora (operação que não pode sair duas vezes)."""
+    from client import client
+    for tentativa in range(1, _TENTATIVAS + 1):
+        sem = config._SEM_ENVIO or contextlib.nullcontext()
+        try:
+            async with sem:
+                medicao_edicao.comecou()       # fim da fila da edição medida
+                return await op(client)
+        except FloodWaitError as e:
+            if e.seconds > _FLOOD_MAX_S or tentativa == _TENTATIVAS:
+                raise
+            espera = e.seconds
+        except (ConnectionError, OSError, asyncio.TimeoutError):
+            if tentativa == _TENTATIVAS or not conexao:
+                raise
+            espera = 2 ** tentativa
+        await asyncio.sleep(espera)
