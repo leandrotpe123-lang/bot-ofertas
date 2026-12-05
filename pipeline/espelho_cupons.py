@@ -14,6 +14,8 @@ e a campanha ficava só no principal (Fada dos Cupons 19170, PSP, 29/11).
     UMA vez, sob os locks de sempre; o canal de cupons recebe a MESMA
     operação, com o mesmo texto e a mesma imagem;
   - não toca identidade, família, convergência nem locks;
+  - não adquire o _SEM_ENVIO: cada operação no Telegram passa por
+    saida.operar (vaga, FloodWait e reconexão são de pipeline.saida);
   - não loga — só a medição (⏱ [ENVIO_MS] da publicação e ⏱ [EDICAO_MS]
     das edições, pelo medicao_edicao: destino, operação, ms, resultado;
     nada de texto, link ou código).
@@ -105,7 +107,6 @@ from urllib.parse import parse_qs, urlparse
 from telethon.errors import (FloodWaitError, MessageIdInvalidError,
                              MessageNotModifiedError)
 
-import config
 import medicao_edicao
 from config import GRUPO_DESTINO
 from logger import log_sys
@@ -120,8 +121,6 @@ __all__ = ["canal_configurado", "iniciar", "encerrar", "vai_para_cupons",
            "removido", "responder"]
 
 _VARIAVEL = "CANAL_CUPONS"
-_TENTATIVAS = 3           # por operação, só para falha transitória
-_FLOOD_MAX_S = 300        # FloodWait acima disso: a operação é abandonada
 _DRENO_S = 5.0            # no shutdown, espera o que está em curso até isto
 
 _canal = None             # canal de cupons (str/int)
@@ -718,24 +717,7 @@ async def _copiar(c, principal):
         link_preview=True)
 
 
-async def _io(op, conexao: bool = True):
-    """Uma operação no Telegram sob o orçamento global de envio
-    (_SEM_ENVIO). FloodWait e falha de conexão: espera FORA do semáforo
-    e tenta de novo (até _TENTATIVAS); o resto sobe. `conexao=False`: a
-    falha de conexão sobe na hora (operação que não pode sair duas vezes)."""
-    from client import client
-    for tentativa in range(1, _TENTATIVAS + 1):
-        sem = config._SEM_ENVIO or contextlib.nullcontext()
-        try:
-            async with sem:
-                medicao_edicao.comecou()       # fim da fila da edição medida
-                return await op(client)
-        except FloodWaitError as e:
-            if e.seconds > _FLOOD_MAX_S or tentativa == _TENTATIVAS:
-                raise
-            espera = e.seconds
-        except (ConnectionError, OSError, asyncio.TimeoutError):
-            if tentativa == _TENTATIVAS or not conexao:
-                raise
-            espera = 2 ** tentativa
-        await asyncio.sleep(espera)
+# Toda operação deste módulo no Telegram passa pelo orçamento de envio de
+# pipeline.saida — dono ÚNICO do _SEM_ENVIO: uma vaga por tentativa,
+# FloodWait e falha de conexão esperando FORA dela.
+_io = saida.operar
