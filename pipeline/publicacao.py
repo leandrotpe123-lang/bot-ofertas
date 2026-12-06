@@ -44,7 +44,7 @@ from pipeline import retencao_cupons
 from pipeline.natureza import natureza
 from pipeline.resolucao_identidade import eh_chave_produto
 from pipeline.montagem import MensagemMontada, materializar_imagem
-from pipeline.normalizacao import MensagemNormalizada
+from pipeline.mensagem_normalizada import MensagemNormalizada
 from pipeline.enriquecimento import MensagemEnriquecida
 from pipeline.publicacao_aplicadores import (
     _aplicar_evolucao,

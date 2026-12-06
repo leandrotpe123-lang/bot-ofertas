@@ -41,8 +41,10 @@ preparar()
 from pipeline import mensagem_normalizada, normalizacao       # noqa: E402
 
 # Consumidores da produção que importam a classe. Fora do núcleo, passam a
-# importar do contrato; publicacao e identidade_oferta (núcleo, CLAUDE.md §5)
-# seguem pela reexportação até decisão do dono.
+# importar do contrato. NUCLEO_PELA_REEXPORTACAO é o limite superior desta
+# frente (em 70adf2a, publicacao e identidade_oferta ainda pela
+# reexportação); a S2-b fechou esse resíduo, e a fronteira exata — só o
+# orquestrador importa a etapa — está em tests/test_fronteira_normalizacao.py.
 CONSUMIDORES = ("deduplicacao", "enriquecimento", "montagem", "montagem_imagem",
                 "montagem_texto", "natureza", "score")
 NUCLEO_PELA_REEXPORTACAO = {"pipeline/publicacao.py", "pipeline/identidade_oferta.py"}
