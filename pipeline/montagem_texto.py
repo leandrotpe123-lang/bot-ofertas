@@ -35,7 +35,7 @@ import re
 from typing import Dict, List, Optional
 
 from logger import log_enr
-from pipeline.normalizacao import MensagemNormalizada
+from pipeline.mensagem_normalizada import MensagemNormalizada
 from utils.cupom import _KW_CUPOM
 from utils import marcacao
 from pipeline import papel
