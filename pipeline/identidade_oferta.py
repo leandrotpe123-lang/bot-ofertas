@@ -33,7 +33,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from pipeline.memoria_cupom import buscar_identidade
-from pipeline.normalizacao import MensagemNormalizada
+from pipeline.mensagem_normalizada import MensagemNormalizada
 from pipeline.natureza import eh_entidade_cupom
 from utils.hashes import _fp4
 from utils.textos import _alma
