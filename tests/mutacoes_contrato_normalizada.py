@@ -65,7 +65,11 @@ MUTACOES = [
     ("pipeline/natureza.py", _DO_CONTRATO, _DA_ETAPA,
      T, ":: N04.natureza_sem_a_normalizacao ::", "natureza não carrega a etapa"),
     ("pipeline/score.py", _DO_CONTRATO, _DA_ETAPA,
-     T, ":: N04.decisao_sem_a_normalizacao ::", "decisao (pelo score) não carrega a etapa"),
+     T, ":: N04.score_sem_a_normalizacao ::", "score não carrega a etapa"),
+    # Desde a S3, decisao e midia_politica chegam à escala, não ao score.
+    ("pipeline/score_escala.py", "from pipeline.identidade import username_de\n",
+     "from pipeline.identidade import username_de\n" + _DA_ETAPA.rstrip("\n") + "  # noqa: F401\n",
+     T, ":: N04.decisao_sem_a_normalizacao ::", "decisao (pela escala) não carrega a etapa"),
     ("pipeline/montagem_texto.py", _DO_CONTRATO, _DA_ETAPA,
      T, ":: N05.montagem_texto_sem_telegram_e_http ::", "montagem_texto importa sem Telegram e HTTP"),
     ("pipeline/montagem_imagem.py", _DO_CONTRATO, _DA_ETAPA,

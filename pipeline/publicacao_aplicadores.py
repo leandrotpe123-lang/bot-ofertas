@@ -72,7 +72,7 @@ from pipeline.saida import (
     _substituir_post_com_midia,
 )
 from pipeline import espelho_cupons
-from pipeline.score import V_CONTEUDO
+from pipeline.score_escala import V_CONTEUDO
 from pipeline.vida_oferta import estampar
 
 # Contrato INTERNO da camada — ver cabeçalho de publicacao_estado.
