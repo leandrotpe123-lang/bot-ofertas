@@ -32,7 +32,7 @@ from __future__ import annotations
 import re
 
 import config
-from pipeline.normalizacao import MensagemNormalizada
+from pipeline.mensagem_normalizada import MensagemNormalizada
 from pipeline.identidade import username_de
 
 

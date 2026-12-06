@@ -20,7 +20,7 @@ from pipeline.assunto import (
     eh_post_cupom,
     tem_preco_de_item,
 )
-from pipeline.normalizacao import MensagemNormalizada
+from pipeline.mensagem_normalizada import MensagemNormalizada
 
 __all__ = ["eh_entidade_cupom", "natureza"]
 

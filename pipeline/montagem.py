@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict
 
-from pipeline.normalizacao import MensagemNormalizada
+from pipeline.mensagem_normalizada import MensagemNormalizada
 from pipeline.montagem_imagem import _resolver_imagem, preparar_imagem_tg
 from pipeline.montagem_texto import montar_texto
 
