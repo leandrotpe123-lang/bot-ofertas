@@ -525,7 +525,7 @@ def test_t07_encerramento_da_frente_m_antes_dos_recursos(r):
                  and ast.unparse(n) == "_TASKS_FUNDO.get('conferencia_destino')")
     i_m = idx(chama("post_apagado.encerrar"))
     i_esp = idx(chama("espelho_cupons.encerrar"))
-    i_http = idx(chama("g._http_session.close"))
+    i_http = idx(chama("cliente_http._http_session.close"))
     i_tg = idx(chama("client.disconnect"))
     i_db = idx(chama("_fechar_db"))
     r.check(0 <= i_aborta < i_conf < i_m < i_esp < i_http < i_tg < i_db,

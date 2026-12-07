@@ -49,6 +49,7 @@ from test_shopee_expansao import (_Rede, _com_rede, _limpar_memoria,  # noqa: E4
                                   _so_cache_banco, PRODUTO, PRODUTO_LIMPO,
                                   PRODUTO_CANONICO)
 from _harness_e5 import rodar                                   # noqa: E402
+import cliente_http                                             # noqa: E402
 import config                                                   # noqa: E402
 import globals as g                                             # noqa: E402
 import plataformas                                              # noqa: E402
@@ -148,9 +149,9 @@ async def _normalizar(texto, codigos, msg_id=17367):
     try:
         return await normalizacao.normalizar(bruta)
     finally:                                  # a sessão HTTP é do loop deste teste
-        if g._http_session is not None and not g._http_session.closed:
-            await g._http_session.close()
-        g._http_session = None
+        if cliente_http._http_session is not None and not cliente_http._http_session.closed:
+            await cliente_http._http_session.close()
+        cliente_http._http_session = None
 
 
 def _retrato(norm):

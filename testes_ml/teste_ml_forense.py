@@ -325,6 +325,7 @@ async def rodar() -> int:
     try:
         import config
         import globals as g
+        import cliente_http
         from utils.url_resolver import desencurtar
         import aiohttp
         import random
@@ -333,7 +334,7 @@ async def rodar() -> int:
         return 2
     log("Import OK — módulos de produção carregados.")
     g._init_globals()
-    sessao = await g._get_session()
+    sessao = await cliente_http._get_session()
 
     async def ler(url: str) -> tuple:
         """Uma leitura HTTP legítima. Devolve (html, erro)."""

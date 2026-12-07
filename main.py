@@ -42,6 +42,7 @@ from telethon.errors import AuthKeyUnregisteredError, SessionPasswordNeededError
 import globals as g
 
 from client import client
+import cliente_http
 import ack_imediato
 import heartbeat_sessao
 import espera_telethon
@@ -278,8 +279,8 @@ async def _encerrar() -> None:
 
     # 4. HTTP
     try:
-        if g._http_session is not None and not g._http_session.closed:
-            await g._http_session.close()
+        if cliente_http._http_session is not None and not cliente_http._http_session.closed:
+            await cliente_http._http_session.close()
             log_sys.info("🌐 HTTP session fechada")
     except Exception as e:
         log_sys.error(f"❌ close http: {e}")

@@ -927,7 +927,7 @@ def test_16_main(r):
     def idx(trecho):
         return next(i for i, c in enumerate(txt) if trecho in c and "if " not in c[:3])
     r.check(idx("comentarios.encerrar") < idx("curadoria.encerrar")
-            < idx("g._http_session.close") < idx("client.disconnect") < idx("_fechar_db"),
+            < idx("cliente_http._http_session.close") < idx("client.disconnect") < idx("_fechar_db"),
             "16.encerra_antes_dos_recursos")
     # drain que não converge: o ramo que retorna cedo também encerra os comentários
     ramo = next(n for n in enc.body if isinstance(n, ast.If)
