@@ -71,7 +71,7 @@ import medicao_edicao
 from config import GRUPO_DESTINO
 from logger import log_out
 from pipeline import apagados_pelo_worker
-from pipeline.montagem import MensagemMontada
+from pipeline.mensagem_montada import MensagemMontada
 
 
 class _Mudo:

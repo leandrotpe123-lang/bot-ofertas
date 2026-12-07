@@ -71,7 +71,12 @@ MUTACOES = [
     ("pipeline/montagem_imagem.py", _DO_CONTRATO, _DA_ETAPA,
      T, ":: N04.montagem_imagem_sem_a_normalizacao ::", "montagem_imagem não carrega a etapa"),
     ("pipeline/montagem.py", _DO_CONTRATO, _DA_ETAPA,
-     T, ":: N04.saida_sem_a_normalizacao ::", "saida (pela montagem) não carrega a etapa"),
+     T, ":: N04.montagem_sem_a_normalizacao ::", "montagem não carrega a etapa"),
+    # Desde a S4, saida chega ao contrato da montagem (MensagemMontada), não
+    # à montagem.
+    ("pipeline/mensagem_montada.py", "from typing import Dict\n",
+     "from typing import Dict\n\n" + _DA_ETAPA.rstrip("\n") + "  # noqa: F401\n",
+     T, ":: N04.saida_sem_a_normalizacao ::", "saida (pelo contrato da montagem) não carrega a etapa"),
     ("pipeline/enriquecimento.py", _DO_CONTRATO, _DA_ETAPA,
      T, ":: N03.enriquecimento_usa_o_contrato ::", "enriquecimento importa o contrato"),
     ("pipeline/deduplicacao.py", _DO_CONTRATO, _DA_ETAPA,
