@@ -12,7 +12,7 @@ Servidor HTTP LOCAL de verdade (aiohttp) com resolvedor de DNS próprio:
 s.shopee.com.br, shopee.com.br, live.shopee.com.br, shope.ee,
 flapremios.com.br, a API de afiliados e os hosts de fora vão para
 127.0.0.1 — nenhuma rede externa. A sessão tem a configuração de produção
-(globals._get_session: TCPConnector(limit=50, ttl_dns_cache=300,
+(cliente_http._get_session: TCPConnector(limit=50, ttl_dns_cache=300,
 ssl=False)). O servidor CONTA cada requisição (host, método, caminho).
 "Caminho antigo" = primeiro salto forçado a "sem destino aproveitável":
 o resolvedor genérico, exatamente como era antes.
@@ -184,7 +184,7 @@ class _Resolver(AbstractResolver):
 
 
 def _sessao(porta):
-    """A configuração de produção (globals._get_session) + o resolvedor."""
+    """A configuração de produção (cliente_http._get_session) + o resolvedor."""
     conn = aiohttp.TCPConnector(limit=50, ttl_dns_cache=300, ssl=False,
                                 resolver=_Resolver(porta))
     return aiohttp.ClientSession(connector=conn,

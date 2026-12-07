@@ -1004,7 +1004,7 @@ def test_19_main(r):
     def idx(trecho):
         return next(i for i, c in enumerate(txt) if trecho in c)
     r.check(idx("post_apagado.encerrar") < idx("curadoria.encerrar")
-            < idx("espelho_cupons.encerrar") < idx("g._http_session.close")
+            < idx("espelho_cupons.encerrar") < idx("cliente_http._http_session.close")
             < idx("client.disconnect") < idx("_fechar_db"), "19.encerra_antes_dos_recursos")
 
 

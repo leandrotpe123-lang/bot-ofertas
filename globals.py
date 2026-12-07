@@ -1,4 +1,8 @@
-"""Estados globais, locks, caches in-memory, HTTP session singleton.
+"""Estados globais, locks e caches in-memory.
+
+A sessão HTTP comum (aiohttp) mora em cliente_http: importar este
+módulo não carrega aiohttp. _init_globals continua sendo o ponto único
+de (re)inicialização do processo e recria também o lock dela.
 
 ═══════════════════════════════════════════════════════════════════
 v80.4 — Auditoria sênior aplicada
@@ -6,18 +10,15 @@ v80.4 — Auditoria sênior aplicada
 Cirurgias incluídas:
   • Cirurgia 11 (Bug #24)  — _EXCLUSAO_POOLS_LOCK inicializado aqui
   • Cirurgia 20 (Bug #34)  — _session_lock protege _get_session
+                             (hoje em cliente_http)
 ═══════════════════════════════════════════════════════════════════
 """
 from __future__ import annotations
 import asyncio
-import random
 from collections import OrderedDict
 from threading import Lock
 from typing import Dict, Optional
 
-import aiohttp
-
-import config
 from plataformas.contrato import Afiliacao
 from logger import log_db
 
@@ -36,9 +37,6 @@ _atomic_lck_obj: Optional[asyncio.Lock]  = None
 # possível (2 tasks ambas viam None e ambas criavam Lock —
 # último wins, primeiro fica órfão).
 _EXCLUSAO_POOLS_LOCK: Optional[asyncio.Lock] = None
-
-# CIRURGIA 20 (Bug #34): lock pra proteger lazy init de _http_session
-_session_lock: Optional[asyncio.Lock] = None
 
 # ── Estado do orchestrator ────────────────────────────────────────
 # _buf é o conjunto de tasks ADMITIDAS e ainda não concluídas. É a
@@ -134,32 +132,6 @@ def texto_origem_set(chat, msg_id, impressao: str) -> None:
         _TEXTO_ORIGEM.popitem(last=False)
 
 
-# ── HTTP Session singleton ────────────────────────────────────────
-_http_session: Optional[aiohttp.ClientSession] = None
-
-
-async def _get_session() -> aiohttp.ClientSession:
-    """
-    Retorna a session singleton, criando-a sob lock se não existir.
-
-    CIRURGIA 20 (Bug #34): antes era lazy init sem lock — duas tasks
-    podiam ver `_http_session is None` simultaneamente e criar duas
-    sessions, segunda sobrescreve primeira (memory leak da órfã).
-    """
-    global _http_session, _session_lock
-    if _session_lock is None:
-        _session_lock = asyncio.Lock()
-    async with _session_lock:
-        if _http_session is None or _http_session.closed:
-            conn = aiohttp.TCPConnector(limit=50, ttl_dns_cache=300, ssl=False)
-            _http_session = aiohttp.ClientSession(
-                connector=conn,
-                timeout=aiohttp.ClientTimeout(total=40, connect=8),
-                headers={"User-Agent": random.choice(config.USER_AGENTS)},
-            )
-        return _http_session
-
-
 # ── Inicialização de todos os globals async ───────────────────────
 def _init_globals():
     """
@@ -179,8 +151,9 @@ def _init_globals():
     """
     global _w_ativos
     global _IDS_LOCK, _atomic_lck_obj
-    global _EXCLUSAO_POOLS_LOCK, _session_lock
+    global _EXCLUSAO_POOLS_LOCK
     import config as _cfg
+    import cliente_http  # dentro da função: importar globals não carrega aiohttp
 
     # Containers mutáveis: clear() pra manter mesmo objeto
     _buf.clear()
@@ -197,7 +170,7 @@ def _init_globals():
     _IDS_LOCK           = asyncio.Lock()
     _atomic_lck_obj     = asyncio.Lock()
     _EXCLUSAO_POOLS_LOCK = asyncio.Lock()  
-    _session_lock       = asyncio.Lock() 
+    cliente_http._session_lock = asyncio.Lock()
 
     # Semáforos do config (só podem ser criados dentro do loop async)
     _cfg._SEM_ENVIO = asyncio.Semaphore(3)

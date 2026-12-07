@@ -158,6 +158,7 @@ import time
 from collections import OrderedDict
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
+import cliente_http
 import config
 import globals as g
 from database import (db_curadoria_avaliar, db_curadoria_desfecho,
@@ -1230,7 +1231,7 @@ async def _identificar(links: List[str]) -> Tuple[List[str], bool]:
     links = list(dict.fromkeys(links))[:_MAX_LINKS_AVAL]
     if not links:
         return [], False
-    sessao = await g._get_session()
+    sessao = await cliente_http._get_session()
     res = await asyncio.gather(*[_identificar_um(u, sessao) for u in links],
                                return_exceptions=True)
     incerto = any(r is _INCERTO or isinstance(r, Exception) for r in res)

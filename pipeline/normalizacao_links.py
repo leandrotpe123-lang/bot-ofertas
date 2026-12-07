@@ -31,7 +31,7 @@ from typing import Dict, List, NamedTuple, Optional, Tuple
 import aiohttp
 
 import medicao_desempenho
-from globals import _get_session
+from cliente_http import _get_session
 from logger import log_nrm
 from utils.categorias_universais import classificar_universal, eh_encurtador_generico
 from plataformas import registry

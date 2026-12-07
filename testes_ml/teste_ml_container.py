@@ -185,11 +185,12 @@ async def rodar() -> int:
         import aiohttp
         import config
         import globals as g
+        import cliente_http
     except Exception as exc:
         log(f"ERRO ao importar: {type(exc).__name__}: {exc}")
         return 2
     g._init_globals()
-    sessao = await g._get_session()
+    sessao = await cliente_http._get_session()
 
     async def ler(url: str) -> tuple:
         hdrs = {
