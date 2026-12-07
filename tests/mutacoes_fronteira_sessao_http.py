@@ -104,8 +104,8 @@ MUTACOES = [
     ("testes_ml/teste_ml_container.py", _PEDE_DIAG, "    sessao = None\n",
      T, ":: H03.diagnosticos_usam_o_cliente_http ::", "a checagem dos diagnósticos não passa no vazio"),
     # ── importados sozinhos, sem aiohttp
-    (GL, "from plataformas.contrato import Afiliacao\n",
-     "from plataformas.contrato import Afiliacao\nimport cliente_http  # noqa: F401\n",
+    (GL, "from logger import log_db\n",
+     "from logger import log_db\nimport cliente_http  # noqa: F401\n",
      T, ":: H04.globals_sem_aiohttp ::", "globals importa o cliente_http no topo"),
     ("pipeline/deduplicacao_claim.py", "import globals as g\n",
      "import globals as g\nimport cliente_http  # noqa: F401\n",

@@ -182,6 +182,7 @@ preparar()
 
 import config                                                  # noqa: E402
 import globals as g                                            # noqa: E402
+import cache_urls                                              # noqa: E402
 import client as modulo_client                                 # noqa: E402
 import plataformas                                             # noqa: E402
 from database import _init_db, db_exibida, db_get_post, db_ofertas_de_post  # noqa: E402
@@ -1401,7 +1402,7 @@ def test_32_nerd_identifica_sem_afiliar(r):
                         amz("B0REALAMZ2"))
         antes = linhas_cache()
         orig_cat = dict(registry._catalogo)
-        orig = (curadoria.desencurtar, ml_afil.desencurtar, g._set_final,
+        orig = (curadoria.desencurtar, ml_afil.desencurtar, cache_urls._set_final,
                 ml_afil.registrar_link, ml_afil.consultar_link, cache_links.registrar_link,
                 ml_desc.buscar)
         try:
@@ -1410,7 +1411,7 @@ def test_32_nerd_identifica_sem_afiliar(r):
                     plat, afilia=proibido(f"afilia:{nome}")[0])
             curadoria.desencurtar = ml_afil.desencurtar = desencurtar_falso
             ml_desc.buscar = buscar_falso
-            g._set_final = proibido("_set_final")[1]
+            cache_urls._set_final = proibido("_set_final")[1]
             ml_afil.registrar_link = proibido("registrar_link")[0]
             ml_afil.consultar_link = proibido("consultar_link")[0]
             cache_links.registrar_link = proibido("cache_links.registrar_link")[0]
@@ -1421,7 +1422,7 @@ def test_32_nerd_identifica_sem_afiliar(r):
         finally:
             registry._catalogo.clear()
             registry._catalogo.update(orig_cat)
-            (curadoria.desencurtar, ml_afil.desencurtar, g._set_final,
+            (curadoria.desencurtar, ml_afil.desencurtar, cache_urls._set_final,
              ml_afil.registrar_link, ml_afil.consultar_link, cache_links.registrar_link,
              ml_desc.buscar) = orig
         s["estados"] = {c: retida(c, i) for c, i in ids.items()} | {"rx": retida("promotom", q)}

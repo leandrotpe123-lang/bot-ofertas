@@ -49,6 +49,7 @@ from test_cupom_sem_codigo import _zerar_banco                   # noqa: E402
 from _harness_e5 import rodar                                   # noqa: E402
 import config                                                   # noqa: E402
 import globals as g                                             # noqa: E402
+import cache_urls                                               # noqa: E402
 from pipeline import normalizacao_links                         # noqa: E402
 from pipeline.normalizacao_identidade import derivar_produto     # noqa: E402
 from plataformas import registry                                # noqa: E402
@@ -97,9 +98,9 @@ class _Rede:
 
 def _limpar_memoria():
     """Cache de links em memória (globals não o zera em _init_globals)."""
-    with g._cache_lock:
-        g._final_cache.clear()
-        g._raw_cache.clear()
+    with cache_urls._cache_lock:
+        cache_urls._final_cache.clear()
+        cache_urls._raw_cache.clear()
 
 
 def _com_rede(rede, coro_fn):

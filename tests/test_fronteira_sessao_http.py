@@ -2,11 +2,12 @@
 FRONTEIRA DA SESSÃO HTTP — o estado do processo não faz HTTP.
 
 globals.py guarda o estado do PROCESSO: fila e workers do orquestrador,
-memória de claim da deduplicação, locks, memórias de mídia e de texto e
-os caches de URL. A sessão HTTP comum (aiohttp: conector, timeouts,
-User-Agent) é um recurso de I/O, o par de client.py (o cliente do
-Telegram), e mora em cliente_http.py (frente S5). _init_globals continua
-sendo o ponto único de (re)inicialização e recria também o lock dela.
+memória de claim da deduplicação, locks e memórias de mídia e de texto
+(os caches de URL moram em cache_urls.py desde a frente S6). A sessão
+HTTP comum (aiohttp: conector, timeouts, User-Agent) é um recurso de
+I/O, o par de client.py (o cliente do Telegram), e mora em
+cliente_http.py (frente S5). _init_globals continua sendo o ponto único
+de (re)inicialização e recria também o lock dela.
 
 O problema que esta frente resolve (reprodução na main 7cfb5de):
 globals.py importava aiohttp no topo só para a sessão. Todo módulo que

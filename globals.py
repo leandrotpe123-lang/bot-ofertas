@@ -4,6 +4,10 @@ A sessão HTTP comum (aiohttp) mora em cliente_http: importar este
 módulo não carrega aiohttp. _init_globals continua sendo o ponto único
 de (re)inicialização do processo e recria também o lock dela.
 
+Os caches de URL (_raw_cache, _final_cache, o lock deles e os
+acessores) moram em cache_urls: importar este módulo não carrega o
+pacote plataformas.
+
 ═══════════════════════════════════════════════════════════════════
 v80.4 — Auditoria sênior aplicada
 ═══════════════════════════════════════════════════════════════════
@@ -16,17 +20,9 @@ Cirurgias incluídas:
 from __future__ import annotations
 import asyncio
 from collections import OrderedDict
-from threading import Lock
 from typing import Dict, Optional
 
-from plataformas.contrato import Afiliacao
 from logger import log_db
-
-# ── Caches in-memory ─────────────────────────────────────────────
-_raw_cache:   OrderedDict[str, str] = OrderedDict()
-_final_cache: OrderedDict[str, Afiliacao] = OrderedDict()
-_cache_lock  = Lock()
-_CACHE_LIMIT = 5000
 
 # ── Locks async (inicializados em _init_globals) ──────────────────
 _IDS_LOCK:       Optional[asyncio.Lock]  = None
@@ -177,42 +173,3 @@ def _init_globals():
     _cfg._SEM_HTTP  = asyncio.Semaphore(20)
 
     log_db.debug("🔧 _init_globals OK")
-
-
-# ── Helpers de cache ─────────────────────────────────────────────
-def _set_raw(url: str, valor: str):
-    from utils.urls import _cache_key
-    key = _cache_key(url)
-    with _cache_lock:
-        _raw_cache[key] = valor
-        _raw_cache.move_to_end(key)
-        if len(_raw_cache) > _CACHE_LIMIT:
-            _raw_cache.popitem(last=False)
-
-
-def _set_final(url: str, valor: Afiliacao):
-    from utils.urls import _cache_key
-    key = _cache_key(url)
-    with _cache_lock:
-        _final_cache[key] = valor
-        _final_cache.move_to_end(key)
-        if len(_final_cache) > _CACHE_LIMIT:
-            _final_cache.popitem(last=False)
-
-
-def _del_final(url: str) -> None:
-    from utils.urls import _cache_key
-    with _cache_lock:
-        _final_cache.pop(_cache_key(url), None)
-
-
-def _get_raw(url: str) -> Optional[str]:
-    from utils.urls import _cache_key
-    with _cache_lock:
-        return _raw_cache.get(_cache_key(url))
-
-
-def _get_final(url: str) -> Optional[Afiliacao]:
-    from utils.urls import _cache_key
-    with _cache_lock:
-        return _final_cache.get(_cache_key(url))

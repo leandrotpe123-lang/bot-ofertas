@@ -47,7 +47,7 @@ from database import _init_db                                   # noqa: E402
 _init_db()
 
 import config                                                   # noqa: E402
-import globals as g                                             # noqa: E402
+import cache_urls                                               # noqa: E402
 import plataformas                                              # noqa: E402
 
 plataformas.inicializar()
@@ -137,9 +137,9 @@ class _Expansao:
 
 
 def _limpar(destino_f4=F4_PRODUTO):
-    with g._cache_lock:
-        g._final_cache.clear()
-        g._raw_cache.clear()
+    with cache_urls._cache_lock:
+        cache_urls._final_cache.clear()
+        cache_urls._raw_cache.clear()
     with _db() as db:
         db.execute("DELETE FROM links_cache")
     amazon._falhas_seguidas = 0
@@ -153,8 +153,8 @@ def _limpar(destino_f4=F4_PRODUTO):
 
 
 def _so_memoria_limpa():
-    with g._cache_lock:
-        g._final_cache.clear()
+    with cache_urls._cache_lock:
+        cache_urls._final_cache.clear()
 
 
 def _linhas():

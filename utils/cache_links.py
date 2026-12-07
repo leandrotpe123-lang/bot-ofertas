@@ -28,7 +28,7 @@ from typing import Optional
 
 from plataformas.contrato import Afiliacao
 from database import db_get_link, db_remover_link, db_set_link
-from globals import _del_final, _get_final, _set_final
+from cache_urls import _del_final, _get_final, _set_final
 from logger import log_nrm
 
 
