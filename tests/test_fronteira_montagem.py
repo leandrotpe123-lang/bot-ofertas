@@ -18,7 +18,8 @@ serem importados.
   M01  na produção, só quem monta importa pipeline.montagem: o
        orquestrador (montar) e a publicação (materializar_imagem), em
        qualquer forma (from/import, `from pipeline import`, relativo,
-       importlib, dentro de função)
+       importlib, inclusive por alias de import_module/__import__, dentro
+       de função)
   M02  a saída importa do contrato só MensagemMontada, e o objeto é o
        MESMO no contrato, na montagem, na saída e na publicação
   M03  o contrato é folha (nada do projeto) e só dados (uma dataclass,
@@ -117,13 +118,68 @@ def _argumento_texto(chamada: ast.Call, pos: int, chave: str):
     return v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else None
 
 
+_IMPORTADORES = ("import_module", "__import__")
+
+
+def _importador(chamado: ast.AST, aliases: dict) -> str:
+    """"import_module" ou "__import__" se `chamado` (o que a chamada chama)
+    é um deles: atributo (`importlib.import_module`, `builtins.__import__`),
+    o nome literal ou um alias seu no arquivo; senão ""."""
+    if isinstance(chamado, ast.NamedExpr):  # (c := importlib.import_module)(...)
+        return _importador(chamado.value, aliases)
+    if isinstance(chamado, ast.Attribute):
+        return chamado.attr if chamado.attr in _IMPORTADORES else ""
+    if isinstance(chamado, ast.Name):
+        return chamado.id if chamado.id in _IMPORTADORES else aliases.get(chamado.id, "")
+    return ""
+
+
+def _aliases_de_importador(arvore: ast.AST) -> dict:
+    """nome → "import_module" | "__import__", para todo nome que o arquivo
+    liga a um importador: `from importlib import import_module as carregar`,
+    `from builtins import __import__ as imp`, `carregar = importlib.import_module`,
+    `c = carregar` (em cadeia), `a, b = import_module, x`, anotação e `:=`.
+    Vale para o arquivo inteiro, em qualquer escopo (módulo, função,
+    classe): superaproximação a favor da detecção — um nome ligado a um
+    importador em algum lugar conta como importador em todo o arquivo. A
+    origem do `from` não é conferida, como já não era a do nome literal
+    (qualquer `.import_module(...)` conta). Fora do alcance da AST (o nome
+    só existe em execução): `getattr(...)`, `functools.partial`, lambda e
+    nome de módulo que não é texto literal."""
+    aliases, ligacoes = {}, []
+    for n in ast.walk(arvore):
+        if isinstance(n, ast.ImportFrom):
+            for a in n.names:
+                if a.name in _IMPORTADORES:
+                    aliases.setdefault(a.asname or a.name, a.name)
+        elif isinstance(n, (ast.Assign, ast.AnnAssign, ast.NamedExpr)) and n.value is not None:
+            for t in (n.targets if isinstance(n, ast.Assign) else [n.target]):
+                if isinstance(t, ast.Name):
+                    ligacoes.append((t.id, n.value))
+                elif (isinstance(t, (ast.Tuple, ast.List)) and isinstance(n.value, (ast.Tuple, ast.List))
+                      and len(t.elts) == len(n.value.elts)):
+                    ligacoes += [(a.id, v) for a, v in zip(t.elts, n.value.elts) if isinstance(a, ast.Name)]
+    mudou = True
+    while mudou:  # termina: cada volta só acrescenta nomes, e eles são finitos
+        mudou = False
+        for nome, valor in ligacoes:
+            canonico = _importador(valor, aliases)
+            if canonico and nome not in aliases:
+                aliases[nome] = canonico
+                mudou = True
+    return aliases
+
+
 def _modulos_importados(rel: str) -> list:
     """(linha, módulo) de cada import de `rel`, em qualquer forma e em
     qualquer lugar do arquivo. `from pacote import nome` conta também como
-    import de `pacote.nome` (pode ser um submódulo)."""
+    import de `pacote.nome` (pode ser um submódulo). `import_module` e
+    `__import__` contam pelo nome literal, como atributo ou por alias."""
     pacote = ".".join(rel.split("/")[:-1])
     out = []
-    for n in ast.walk(ast.parse(ler_fonte(rel))):
+    arvore = ast.parse(ler_fonte(rel))
+    aliases = _aliases_de_importador(arvore)
+    for n in ast.walk(arvore):
         if isinstance(n, ast.Import):
             out += [(n.lineno, a.name) for a in n.names]
         elif isinstance(n, ast.ImportFrom):
@@ -137,8 +193,8 @@ def _modulos_importados(rel: str) -> list:
                 out.append((n.lineno, modulo))
             out += [(n.lineno, f"{modulo}.{a.name}" if modulo else a.name) for a in n.names]
         elif isinstance(n, ast.Call):
-            alvo = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, "id", "")
-            if alvo in ("import_module", "__import__"):
+            alvo = _importador(n.func, aliases)
+            if alvo:
                 nome = _argumento_texto(n, 0, "name")
                 ancora = _argumento_texto(n, 1, "package")
                 if nome and nome.startswith(".") and alvo == "import_module" and ancora:

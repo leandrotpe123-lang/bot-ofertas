@@ -4,7 +4,8 @@ relatório reproduzível das garantias de tests/test_fronteira_montagem.py.
 
 Cada sabotagem quebra UMA garantia: na produção só quem monta (o
 orquestrador e a publicação) importa a montagem, em qualquer forma
-(import, `from pipeline import`, relativo, importlib, dentro de função);
+(import, `from pipeline import`, relativo, importlib, alias de
+import_module, dentro de função);
 a saída importa o contrato, e o objeto é o MESMO em todos; o contrato é
 folha (só a biblioteca padrão) e só dados; a montagem não define o
 contrato; o formato é o de e7e1fc9 e as anotações da saída resolvem;
@@ -88,6 +89,12 @@ MUTACOES = [
      "    import importlib\n"
      '    importlib.import_module(".montagem", "pipeline")\n',
      T, ":: M01.so_quem_monta_importa_a_montagem ::", "post_apagado, importlib relativo em função"),
+    ("pipeline/comentarios.py", "from typing import Optional, Sequence\n",
+     "from typing import Optional, Sequence\n"
+     "from importlib import import_module as carregar\n\n\n"
+     "def _recarregar_montagem():\n"
+     '    return carregar("pipeline.montagem")\n',
+     T, ":: M01.so_quem_monta_importa_a_montagem ::", "comentarios, alias de import_module em função"),
     # ── a saída usa o contrato, e o objeto é o mesmo
     (SA, _DO_CONTRATO, "from pipeline.montagem import MensagemMontada\n",
      T, ":: M02.saida_usa_o_contrato ::", "saida volta a importar da montagem"),
