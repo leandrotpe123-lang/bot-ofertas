@@ -28,7 +28,7 @@ from database_conexao import _db
 
 # ── limpeza ───────────────────────────────────────────────────────
 def db_limpar():
-    from globals import _raw_cache, _final_cache
+    from cache_urls import _raw_cache, _final_cache
     try:
         agora = time.time()
         with _db() as db:
