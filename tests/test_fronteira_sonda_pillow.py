@@ -16,11 +16,15 @@ módulos a mais: 11 PIL*, 3 defusedxml* e 26 da biblioteca padrão), e 50
 deles não carregam o Telethon, ou seja, recebiam o Pillow SÓ pelo config
 — entre eles a pipeline.decisao, toda a camada database_* e os plugins.
 Não é quebra de invariante: o CLAUDE.md §3 pede config folha do grafo do
-PROJETO e sem I/O no import, e o import do Pillow não lê arquivo nem
-rede (medido). É responsabilidade no lugar errado e peso de import. No
-processo da produção (import main) nada muda: o Telethon já carrega o
-Pillow antes do config, e a ordem e o conjunto dos módulos carregados
-são os mesmos.
+PROJETO e sem I/O no import. O import do Pillow só carrega código: o
+importador do Python abre os .py/.pyc/.so do pacote (e lista os
+diretórios dele) e o carregador dinâmico abre as bibliotecas nativas do
+PIL._imaging (libjpeg, libtiff, libz...). Carregar código não é I/O de
+aplicação. Medido em 08/12 com audit hook (PEP 578) e strace: nenhum
+arquivo de dados, nenhum socket, nenhum processo. É responsabilidade no
+lugar errado e peso de import. No processo da produção (import main)
+nada muda: o Telethon já carrega o Pillow antes do config, e a ordem e o
+conjunto dos módulos carregados são os mesmos.
 
   P01  o config não importa o Pillow (em nenhuma forma, nem dentro de
        função) e não define a sonda
