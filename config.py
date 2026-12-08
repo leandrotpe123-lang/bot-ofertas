@@ -87,13 +87,6 @@ _DB_MONTAGENS_PERSISTENTES = tuple(dict.fromkeys(
 # Link convertido (links_cache) NÃO expira: fica no banco até o dono
 # limpar (29/11/2026). Ver database_manutencao.
 
-# ── Pillow ────────────────────────────────────────────────────────
-try:
-    from PIL import Image  # noqa: F401
-    _PIL_OK = True
-except ImportError:
-    _PIL_OK = False
-
 # ── Constantes de publicação (usadas pelo orchestrator e publicacao) ─
 _MAX_EDITS = 2   # duas evoluções por ciclo; sync/renascimento não contam
 

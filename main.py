@@ -52,8 +52,18 @@ from pipeline import espelho_cupons
 import config
 from config import (
     GRUPOS_ORIGEM, GRUPO_DESTINO,
-    _PIL_OK,
 )
+
+# Sonda do Pillow: mora no seu único consumidor, a linha do health check
+# (PIL=OK/OFF). O Telethon usa o Pillow, se instalado, para redimensionar
+# fotos no upload; sem ele, envia a foto como veio. Fica fora do config,
+# que é a folha que quase todo módulo importa (frente S7).
+# ── Pillow ────────────────────────────────────────────────────────
+try:
+    from PIL import Image  # noqa: F401
+    _PIL_OK = True
+except ImportError:
+    _PIL_OK = False
 
 from database import _init_db, _db, db_limpar, _fechar_db
 from globals import _init_globals
