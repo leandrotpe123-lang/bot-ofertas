@@ -52,6 +52,7 @@ _SONDA_EXC = "except ImportError:\n    _PIL_OK = False\n"
 _DEPOIS_DA_SONDA = "    _PIL_OK = False\n\nfrom database import"
 _PEDE_CF = "    GRUPOS_ORIGEM, GRUPO_DESTINO,\n)\n"
 _LINHA_HC = "f\"PIL={'OK' if _PIL_OK else 'OFF'}\""
+_PEDE_MN = "from pipeline.mensagem_normalizada import MensagemNormalizada\n"
 
 # (arquivo, trecho original, sabotagem, teste, marca da checagem, garantia)
 MUTACOES = [
@@ -86,8 +87,9 @@ MUTACOES = [
      T, ":: P04.config_folha_so_biblioteca_padrao ::", "config importa um pacote de terceiros"),
     (CF, _TOPO_CF, _TOPO_CF + "from logger import log_sys  # noqa: F401\n",
      T, ":: P04.config_folha_so_biblioteca_padrao ::", "config importa um módulo do projeto"),
-    ("pipeline/score.py", "import config\nfrom pipeline.mensagem_normalizada",
-     'import config\n__import__("".join(["P", "IL"]))\nfrom pipeline.mensagem_normalizada',
+    # âncora numa linha que o score tem com e sem a !37 (S3), que tira dele o `import config`
+    ("pipeline/score.py", _PEDE_MN,
+     '__import__("".join(["P", "IL"]))\n' + _PEDE_MN,
      T, ":: P04.score_sem_pillow ::", "score, __import__ com nome montado"),
     ("database.py", "from database_manutencao import db_limpar\n",
      "from database_manutencao import db_limpar\nimport importlib\n"
