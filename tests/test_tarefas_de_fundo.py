@@ -23,7 +23,9 @@ tem de ser decidida (manter o contexto vazio ou copiar um de referência).
        todo ponto INDEPENDENTE do inventário também
   T02  inventário FECHADO dos mecanismos de agendamento (tirados da própria
        stdlib), por (arquivo, função, mecanismo) — ponto novo, ou que some,
-       quebra o teste
+       quebra o teste; o mecanismo é visto por qualquer nome que o arquivo
+       lhe dê (alias de módulo, nome renomeado, submódulo do asyncio,
+       atribuição simples, __import__/import_module com texto)
   T03  a única ContextVar é transitorio._ATUAL; os importadores de
        contextvars são uma lista fechada
   T04  os callbacks de término (add_done_callback rodam no contexto de quem
@@ -175,9 +177,18 @@ def test_t01_fabricas_criam_em_contexto_vazio(r):
 # métodos do laço que agendam (call_*, add_*, create_task, run_in_executor,
 # set_task_factory) e os add_* do Future (add_done_callback). Mais o que cria
 # execução sem aparecer assim: Task e TaskGroup (asyncio), Thread e Timer
-# (threading), submit (executores). Função do asyncio só conta chamada como
-# asyncio.X ou importada de lá (Event.wait não é asyncio.wait); método do
-# laço/Future conta em qualquer objeto.
+# (threading), submit (executores). Função do asyncio (ou de um submódulo
+# dele) só conta chamada pelo módulo ou importada de lá — por qualquer nome
+# que o arquivo lhe dê: `import asyncio as _aio`, `from asyncio import
+# to_thread as _tt`, `import asyncio.tasks as _t`, `_tt = asyncio.to_thread`,
+# `__import__("asyncio")` (Event.wait não é asyncio.wait); Thread e Timer,
+# o mesmo, pelo threading; método do
+# laço/Future conta em qualquer objeto. Fora do alcance (a AST não segue
+# valor): getattr com texto, a função passada como valor
+# (functools.partial(asyncio.to_thread, f)), subclasse de Thread,
+# Executor.map, _thread, signal.signal. É uma rede, não uma prova: o que
+# não pode ser tocado de outra thread tem de se proteger sozinho (como os
+# caches de URL, sob o lock do dono).
 _NAO_AGENDAM = {"iscoroutinefunction": "introspecção", "call_exception_handler": "só reporta"}
 
 
@@ -252,21 +263,95 @@ _INVENTARIO = {
 }
 
 
-def _mecanismo(func, fun, met, thr, de_asyncio, de_threading):
-    if isinstance(func, ast.Attribute):
-        base = func.value.id if isinstance(func.value, ast.Name) else None
-        if base == "asyncio" and func.attr in fun:
-            return func.attr
-        if base == "threading" and func.attr in thr:
-            return func.attr
-        if func.attr in met:
-            return func.attr
-    elif isinstance(func, ast.Name):
-        if func.id in de_asyncio and func.id in fun:
-            return func.id
-        if func.id in de_threading and func.id in thr:
-            return func.id
+def _nomes_importados(arv):
+    """{nome local: caminho de origem} do arquivo inteiro (em qualquer ponto
+    dele). Dos imports: `import asyncio as _aio` → _aio: asyncio; `import
+    asyncio.tasks` → asyncio: asyncio; `from asyncio import to_thread as
+    _tt` → _tt: asyncio.to_thread; `from threading import Thread as _T` →
+    _T: threading.Thread. E das atribuições simples que ligam um nome a um
+    desses caminhos: `_tt = asyncio.to_thread`, `rie = laco.run_in_executor`,
+    `_aio = importlib.import_module("asyncio")`."""
+    nomes = {}
+    for n in ast.walk(arv):
+        if isinstance(n, ast.Import):
+            for a in n.names:
+                raiz = a.name.split(".")[0]
+                nomes[a.asname or raiz] = a.name if a.asname else raiz
+        elif isinstance(n, ast.ImportFrom) and n.module and not n.level:
+            for a in n.names:
+                nomes[a.asname or a.name] = f"{n.module}.{a.name}"
+    ligacoes = [(n.targets[0].id, n.value) for n in ast.walk(arv)
+                if isinstance(n, ast.Assign) and len(n.targets) == 1
+                and isinstance(n.targets[0], ast.Name)]
+    ligacoes += [(n.target.id, n.value) for n in ast.walk(arv)
+                 if isinstance(n, ast.AnnAssign) and n.value is not None
+                 and isinstance(n.target, ast.Name)]
+    mudou = True
+    while mudou:
+        mudou = False
+        for nome, valor in ligacoes:
+            if nome in nomes or not isinstance(valor, (ast.Name, ast.Attribute, ast.Call)):
+                continue
+            alvo = _caminho(valor, nomes)
+            if alvo and ("." in alvo or alvo in ("asyncio", "threading")):
+                nomes[nome] = alvo
+                mudou = True
+    return nomes
+
+
+def _caminho(no, nomes):
+    """Caminho pontuado de `no` (nome, cadeia de atributos ou import dinâmico
+    — `__import__("m")`, `importlib.import_module("m")`, com qualquer alias),
+    resolvido pelos nomes do arquivo. Nome não ligado vale por si:
+    `asyncio.X` literal conta, como sempre contou."""
+    if isinstance(no, ast.Name):
+        return nomes.get(no.id, no.id)
+    if isinstance(no, ast.Attribute):
+        base = _caminho(no.value, nomes)
+        return f"{base}.{no.attr}" if base else None
+    if (isinstance(no, ast.Call) and no.args and isinstance(no.args[0], ast.Constant)
+            and isinstance(no.args[0].value, str)):
+        f = _caminho(no.func, nomes)
+        if f in ("__import__", "builtins.__import__", "importlib.__import__"):
+            return no.args[0].value.split(".")[0]      # __import__("a.b") devolve a
+        if f == "importlib.import_module":
+            return no.args[0].value
     return None
+
+
+def _do_modulo(modulo, raiz):
+    return modulo == raiz or modulo.startswith(raiz + ".")
+
+
+def _mecanismo(func, fun, met, thr, nomes):
+    modulo, _, nome = (_caminho(func, nomes) or "").rpartition(".")
+    if _do_modulo(modulo, "asyncio") and nome in fun:
+        return nome
+    if _do_modulo(modulo, "threading") and nome in thr:
+        return nome
+    if isinstance(func, ast.Attribute) and func.attr in met:
+        return func.attr
+    if modulo and nome in met:          # método do laço/Future ligado a um nome
+        return nome
+    return None
+
+
+def _pontos_da_arvore(rel, arv, fun, met, thr, pontos):
+    """Acrescenta a `pontos` os (rel, função mais interna, mecanismo) de `arv`."""
+    nomes = _nomes_importados(arv)
+
+    def visita(no, dono):
+        for filho in ast.iter_child_nodes(no):
+            if isinstance(filho, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                visita(filho, filho.name)
+                continue
+            if isinstance(filho, ast.Call):
+                m = _mecanismo(filho.func, fun, met, thr, nomes)
+                if m:
+                    pontos.setdefault((rel, dono, m), []).append(filho)
+            visita(filho, dono)
+    visita(arv, "<módulo>")
+    return pontos
 
 
 def _pontos_de_agendamento(com_no=False):
@@ -276,25 +361,44 @@ def _pontos_de_agendamento(com_no=False):
     for rel in _arquivos():
         if rel.split(os.sep)[0] == "testes_ml":
             continue                    # sondas manuais, fora do processo do worker
-        arv = _arvore(rel)
-        de_asyncio, de_threading = set(), set()
-        for n in ast.walk(arv):
-            if isinstance(n, ast.ImportFrom) and n.module in ("asyncio", "threading"):
-                (de_asyncio if n.module == "asyncio" else de_threading).update(
-                    a.asname or a.name for a in n.names)
-
-        def visita(no, dono):
-            for filho in ast.iter_child_nodes(no):
-                if isinstance(filho, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    visita(filho, filho.name)
-                    continue
-                if isinstance(filho, ast.Call):
-                    m = _mecanismo(filho.func, fun, met, thr, de_asyncio, de_threading)
-                    if m:
-                        pontos.setdefault((rel, dono, m), []).append(filho)
-                visita(filho, dono)
-        visita(arv, "<módulo>")
+        _pontos_da_arvore(rel, _arvore(rel), fun, met, thr, pontos)
     return pontos if com_no else set(pontos)
+
+
+# Formas de escrever a chamada que o inventário tem de ver — e as que não
+# agendam. As com alias escapavam até a main 3bc8ff50 (frente C1): `import
+# asyncio as _aio` + `_aio.to_thread(f)` punha uma thread nova no processo
+# sem quebrar o T02.
+_FORMAS = (
+    ("import asyncio\ndef f():\n    asyncio.to_thread(g)\n", "to_thread"),
+    ("from asyncio import to_thread\ndef f():\n    to_thread(g)\n", "to_thread"),
+    ("import threading\ndef f():\n    threading.Thread(target=g)\n", "Thread"),
+    ("def f(laco):\n    laco.run_in_executor(None, g)\n", "run_in_executor"),
+    ("import asyncio as _aio\ndef f():\n    _aio.to_thread(g)\n", "to_thread"),
+    ("from asyncio import to_thread as _tt\ndef f():\n    _tt(g)\n", "to_thread"),
+    ("import asyncio.tasks as _t\ndef f():\n    _t.ensure_future(g())\n", "ensure_future"),
+    ("import asyncio.tasks\ndef f():\n    asyncio.tasks.ensure_future(g())\n", "ensure_future"),
+    ("from asyncio import tasks as _t\ndef f():\n    _t.ensure_future(g())\n", "ensure_future"),
+    ("from asyncio.tasks import ensure_future as _ef\ndef f():\n    _ef(g())\n", "ensure_future"),
+    ("import threading as _th\ndef f():\n    _th.Thread(target=g)\n", "Thread"),
+    ("from threading import Thread as _T\ndef f():\n    _T(target=g)\n", "Thread"),
+    ("from threading import Timer as _Tm\ndef f():\n    _Tm(1, g)\n", "Timer"),
+    ("import asyncio\ndef f():\n    _tt = asyncio.to_thread\n    _tt(g)\n", "to_thread"),
+    ("def f(laco):\n    rie = laco.run_in_executor\n    rie(None, g)\n", "run_in_executor"),
+    ("def f():\n    __import__('asyncio').to_thread(g)\n", "to_thread"),
+    ("import importlib\ndef f():\n    importlib.import_module('threading').Thread(target=g)\n", "Thread"),
+    ("from importlib import import_module as carregar\ndef f():\n    carregar('asyncio').to_thread(g)\n",
+     "to_thread"),
+    ("import importlib\n_aio = importlib.import_module('asyncio')\ndef f():\n    _aio.to_thread(g)\n",
+     "to_thread"),
+    # não agendam
+    ("import threading\ndef f():\n    threading.Lock()\n", None),
+    ("from threading import Lock as _L\ndef f():\n    _L()\n", None),
+    ("def f(evento):\n    evento.wait()\n", None),
+    ("import asyncio as _aio\ndef f():\n    _aio.sleep(1)\n", None),
+    ("import threading\ndef f():\n    trava = threading.Lock\n    trava()\n", None),
+    ("import importlib\ndef f():\n    importlib.import_module('json').loads(g)\n", None),
+)
 
 
 def test_t02_inventario_fechado_dos_mecanismos_de_agendamento(r):
@@ -305,6 +409,14 @@ def test_t02_inventario_fechado_dos_mecanismos_de_agendamento(r):
                                    "run_in_executor", "add_done_callback", "create_task",
                                    "set_task_factory", "add_signal_handler"} <= met,
             "T02.mecanismos_tirados_da_stdlib", f"funcoes={sorted(fun)} metodos={sorted(met)}")
+    erradas = []
+    for fonte, esperado in _FORMAS:
+        achado = set(_pontos_da_arvore("forma.py", ast.parse(fonte), fun, met, thr, {}))
+        if achado != ({("forma.py", "f", esperado)} if esperado else set()):
+            erradas.append(f"{fonte.splitlines()[0]} | {fonte.splitlines()[-1].strip()} "
+                           f"→ {sorted(m for _, _, m in achado)} (esperado {esperado})")
+    r.check(not erradas, "T02.formas_de_chamada",
+            f"{len(erradas)}/{len(_FORMAS)} formas lidas errado: {erradas}")
     pontos = _pontos_de_agendamento()
     r.check(pontos == set(_INVENTARIO), "T02.inventario_exato",
             f"novos={sorted(pontos - set(_INVENTARIO))} sumiram={sorted(set(_INVENTARIO) - pontos)}")
