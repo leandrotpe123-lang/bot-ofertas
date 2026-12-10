@@ -55,7 +55,9 @@ ETAPA = ("pipeline.normalizacao", "pipeline.ingestao", "pipeline.normalizacao_li
          "plataformas", "database", "database_conexao", "globals", "utils.url_resolver",
          "utils.cache_links", "bs4")
 # Quem depende do contrato e passou a não carregar a etapa. decisao e
-# midia_politica entram pelo score; saida, pela montagem.
+# midia_politica entravam pelo score; desde a S3 chegam só à escala
+# (pipeline/score_escala.py, tests/test_fronteira_score.py) e seguem aqui:
+# nenhum caminho até elas pode trazer a etapa. saida, pela montagem.
 ISOLADOS = ("pipeline.mensagem_normalizada", "pipeline.natureza", "pipeline.score",
             "pipeline.midia_politica", "pipeline.decisao", "pipeline.montagem_texto",
             "pipeline.montagem_imagem", "pipeline.montagem", "pipeline.saida")

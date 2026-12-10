@@ -48,8 +48,8 @@ MUTACOES = [
      f"    if str(norm.chat) == {FADA} and tem_orcamento:\n        return {_EVOLUI}\n"
      "    # ── DECISÃO 1: score MAIOR → evolui (edita; fallback substitui) ──\n",
      "Fada prioritária na decisão (substitui)"),
-    (SC, "    return score\n\n\n# ── Escala de score",
-     f"    return score + (1 if str(norm.chat) == {FADA} else 0)\n\n\n# ── Escala de score",
+    (SC, "    return score\n",
+     f"    return score + (1 if str(norm.chat) == {FADA} else 0)\n",
      "Fada prioritária no score (+1)"),
     # 2. fonte não autorizada é bloqueada
     (AP, "    para_cupons = espelho_cupons.vai_para_cupons(\n"

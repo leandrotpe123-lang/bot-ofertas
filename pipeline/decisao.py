@@ -66,7 +66,7 @@ from dataclasses import dataclass
 
 from config import _MAX_EDITS
 from pipeline.midia_politica import PRESERVA_COMPOSICAO, politica_midia
-from pipeline.score import V_LEGADO, score_na_escala
+from pipeline.score_escala import V_LEGADO, score_na_escala
 from pipeline.vida_oferta import viva
 from pipeline.reativacao import eh_reativacao
 
