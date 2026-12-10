@@ -8,7 +8,9 @@ de URL em memória são outro assunto, com outros consumidores:
 _raw_cache (a URL expandida, de utils.url_resolver) e _final_cache (a
 Afiliacao convertida, camada em memória de utils.cache_links), com o
 lock de thread, o limite e os cinco acessores. Moram em cache_urls.py
-(frente S6). database_manutencao.db_limpar apara os dois.
+(frente S6). A poda periódica também é do dono (cache_urls._aparar, sob o
+mesmo lock — frente C1); database_manutencao.db_limpar a chama a cada
+varredura.
 
 O problema que esta frente resolve (reprodução na main 7d357074): os
 consumidores não se cruzam. Na produção, url_resolver, cache_links e
@@ -37,15 +39,36 @@ carregava o estado do processo só para ler o cache de links.
        reordena; _del_final apaga pela chave; os cinco acessores tomam o
        lock de thread do dono
   U06  db_limpar apara os caches dos acessores: acima de 3000, saem os
-       1000 mais antigos, nos dois
+       1000 mais antigos, nos dois (com prazo: uma trava vira falha
+       explícita em segundos, não um processo parado)
   U07  ciclo de vida: _init_globals não zera os caches (nunca zerou)
+  U08  a poda é do dono e toma o lock dele: com o lock do dono seguro por
+       outra thread, db_limpar pede ESSE lock, faz toda mutação dos
+       caches segurando-o e termina quando ele é solto
+  U09  fora do dono, só os acessores: nenhum módulo da produção nem
+       diagnóstico de testes_ml/ toca as estruturas (_raw_cache,
+       _final_cache, _cache_lock, _CACHE_LIMIT) — import, atributo,
+       getattr ou o nome em texto
+  U10  o lock do dono não é reentrante: dentro de `with _cache_lock`, no
+       cache_urls, nada chama função do próprio módulo nem toma o lock de
+       novo (a thread travaria nela mesma — e, no laço único da produção,
+       o bot inteiro pararia)
 
 Na main 7d357074 falham U01, U02, U03 e U04 (a necessidade). U05, U06 e
 U07 valem nas duas: são a preservação (o comportamento não muda). Elas
 acham o dono pelo acessor que url_resolver liga, então rodam igual nas
-duas árvores. Nenhuma fixa o achado do db_limpar sem o lock (registrado
-no mapa para frente própria): a prova de que ele não mudou é a diferença
-de uma linha, o import.
+duas árvores.
+
+Frente C1 (reprodução na main 3bc8ff50): db_limpar aparava os caches por
+fora do dono, apagando direto nas estruturas, sem o lock que os cinco
+acessores tomam. Na produção de hoje não há corrida (um laço só,
+db_limpar síncrono, nenhuma thread no processo), mas o lock do dono não
+protegia o que dizia proteger, e o inventário do T02
+(tests/test_tarefas_de_fundo.py), que fecharia a porta da thread nova,
+não via a chamada escrita com alias. Na 3bc8ff50 falham U08 e U09. U06
+vale nas duas: a regra da poda (acima de 3000, os 1000 mais antigos, na
+mesma varredura) não muda. U10 guarda o risco que a correção cria: a
+poda passa a tomar o lock.
 
     python tests/test_fronteira_cache_urls.py
 """
@@ -58,6 +81,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -66,8 +90,10 @@ from _harness_e5 import RAIZ, ler_fonte, preparar, rodar  # noqa: E402
 preparar()
 
 DONO = "cache_urls"
-CACHE = ("_raw_cache", "_final_cache", "_cache_lock", "_CACHE_LIMIT",
-         "_set_raw", "_get_raw", "_set_final", "_get_final", "_del_final")
+# O que só o dono toca (U09) e o que os outros pedem a ele.
+ESTRUTURAS = ("_raw_cache", "_final_cache", "_cache_lock", "_CACHE_LIMIT")
+ACESSORES = ("_set_raw", "_get_raw", "_set_final", "_get_final", "_del_final", "_aparar")
+CACHE = ESTRUTURAS + ACESSORES
 CONSUMIDORES = ("utils/url_resolver.py", "utils/cache_links.py", "database_manutencao.py")
 # Medido com as dependências reais (import isolado executado) em 7d357074:
 # estes módulos carregavam o pacote plataformas SÓ pelo globals. O
@@ -79,6 +105,7 @@ SEM_PLATAFORMAS = ("globals", "pipeline.completude",
                    "pipeline.publicacao_estado", "pipeline.reinjecao", "pipeline.sucessao")
 LIMITE_7D357074 = 5000
 ESPERA_LOCK_S = 0.5
+ESPERA_PODA_S = 10
 
 _FORA = ("tests", "testes_ml", ".git", ".cache", "venv", ".venv")
 
@@ -321,9 +348,24 @@ def _consumidores():
 
 
 def _limpar(dono) -> None:
-    with dono._cache_lock:
+    # Com prazo: um lock do dono preso (trava) vira falha explícita, não um
+    # processo parado — TIMEOUT nunca conta como detecção.
+    if not dono._cache_lock.acquire(timeout=ESPERA_PODA_S):
+        raise RuntimeError(f"lock do dono preso há {ESPERA_PODA_S}s (trava)")
+    try:
         dono._raw_cache.clear()
         dono._final_cache.clear()
+    finally:
+        dono._cache_lock.release()
+
+
+def _no_prazo(funcao) -> bool:
+    """Roda `funcao` numa thread daemon e espera até ESPERA_PODA_S: devolve
+    se terminou. Uma trava vira falha explícita em segundos."""
+    t = threading.Thread(target=funcao, daemon=True, name="no_prazo")
+    t.start()
+    t.join(ESPERA_PODA_S)
+    return not t.is_alive()
 
 
 def _afiliacao(i):
@@ -491,11 +533,11 @@ def test_U06_db_limpar_apara_os_caches(r):
         for i, u in enumerate(url):
             dono._set_raw(u, f"v{i}")
             dono._set_final(u, _afiliacao(i))
-        manutencao.db_limpar()
+        terminou = _no_prazo(manutencao.db_limpar)
         esperado = [_cache_key(u) for u in url[1000:]]
-        r.check(list(dono._raw_cache) == esperado and list(dono._final_cache) == esperado,
+        r.check(terminou and list(dono._raw_cache) == esperado and list(dono._final_cache) == esperado,
                 "U06.db_limpar_apara_os_caches",
-                f"raw={len(dono._raw_cache)} final={len(dono._final_cache)} "
+                f"terminou={terminou} raw={len(dono._raw_cache)} final={len(dono._final_cache)} "
                 f"primeiro raw={next(iter(dono._raw_cache), None)}")
     _guardado(r, "U06.db_limpar_apara_os_caches", apara)
     _limpar(dono)
@@ -520,6 +562,187 @@ def test_U07_init_globals_nao_zera(r):
                 f"raw={list(dono._raw_cache)} final={list(dono._final_cache)}")
     _guardado(r, "U07.init_globals_nao_zera", vida)
     _limpar(dono)
+
+
+# ── U08: a poda é do dono e toma o lock dele ─────────────────────────
+class _LockVigiado:
+    """Um Lock de verdade que anota quem o pediu e quem o segura agora."""
+
+    def __init__(self):
+        self.real, self.dono, self.quem_pediu = threading.Lock(), None, set()
+
+    def acquire(self, blocking=True, timeout=-1):
+        self.quem_pediu.add(threading.get_ident())
+        ok = self.real.acquire(blocking, timeout)
+        if ok:
+            self.dono = threading.get_ident()
+        return ok
+
+    def release(self):
+        self.dono = None
+        self.real.release()
+
+    def locked(self):
+        return self.real.locked()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *_):
+        self.release()
+        return False
+
+
+class _CacheVigiado(OrderedDict):
+    """OrderedDict que anota toda mutação feita sem segurar o lock vigiado."""
+
+    def __init__(self, lock):
+        self._lock, self.fora = lock, []
+        super().__init__()
+
+    def _anota(self, op):
+        if self._lock.dono != threading.get_ident():
+            self.fora.append(f"{op} na thread {threading.current_thread().name}")
+
+    def __setitem__(self, k, v):
+        self._anota("set")
+        super().__setitem__(k, v)
+
+    def __delitem__(self, k):
+        self._anota("del")
+        super().__delitem__(k)
+
+    def pop(self, *a):
+        self._anota("pop")
+        return super().pop(*a)
+
+    def popitem(self, last=True):
+        self._anota("popitem")
+        return super().popitem(last=last)
+
+    def move_to_end(self, k, last=True):
+        self._anota("move_to_end")
+        super().move_to_end(k, last=last)
+
+    def clear(self):
+        self._anota("clear")
+        super().clear()
+
+    def update(self, *a, **kw):
+        self._anota("update")
+        super().update(*a, **kw)
+
+    def setdefault(self, k, padrao=None):
+        self._anota("setdefault")
+        return super().setdefault(k, padrao)
+
+
+def test_U08_a_poda_toma_o_lock_do_dono(r):
+    try:
+        _url_resolver, _cache_links, manutencao, dono = _consumidores()
+        from database import _init_db
+        _init_db()
+    except Exception as e:                                   # noqa: BLE001
+        r.check(False, "U08.poda_pede_o_lock_do_dono", f"preparo: {type(e).__name__}: {e}")
+        return
+    # O dono passa a ter, durante o teste, um lock e caches VIGIADOS (os
+    # acessores e a poda leem os globais do módulo na hora da chamada). Um
+    # lock novo: uma trava aqui não prende o lock real dos outros testes.
+    originais = (dono._cache_lock, dono._raw_cache, dono._final_cache)
+    lock = _LockVigiado()
+    raw, final = _CacheVigiado(lock), _CacheVigiado(lock)
+    dono._cache_lock, dono._raw_cache, dono._final_cache = lock, raw, final
+
+    def poda_com_o_lock_de_outro():
+        for i in range(3001):
+            u = f"https://exemplo.com.br/poda/{i}"
+            dono._set_raw(u, f"v{i}")
+            dono._set_final(u, _afiliacao(i))
+        lock.acquire()                    # outra thread segura o lock do dono
+        try:
+            t = threading.Thread(target=manutencao.db_limpar, daemon=True, name="poda")
+            t.start()
+            limite = time.monotonic() + ESPERA_PODA_S
+            while t.is_alive() and t.ident not in lock.quem_pediu and time.monotonic() < limite:
+                time.sleep(0.005)
+            pediu = t.ident in lock.quem_pediu
+            antes_de_soltar = (len(raw), len(final))
+        finally:
+            lock.release()
+        t.join(ESPERA_PODA_S)
+        terminou = not t.is_alive()
+        fora = raw.fora + final.fora
+        r.check(pediu, "U08.poda_pede_o_lock_do_dono",
+                f"a thread da poda não pediu o lock do dono; com ele seguro por outra, "
+                f"os caches ficaram {antes_de_soltar} (eram 3001/3001); terminou={terminou}")
+        r.check(not fora, "U08.poda_toda_sob_o_lock",
+                f"{len(fora)} mutações sem segurar o lock do dono: {fora[:3]}")
+        r.check(terminou, "U08.poda_termina",
+                f"a poda não terminou {ESPERA_PODA_S}s depois de o lock ser solto (trava?)")
+    try:
+        _guardado(r, "U08.poda_pede_o_lock_do_dono", poda_com_o_lock_de_outro)
+    finally:
+        dono._cache_lock, dono._raw_cache, dono._final_cache = originais
+
+
+# ── U09: fora do dono, só os acessores ───────────────────────────────
+def _toques_nas_estruturas(rel: str) -> list:
+    """Todo toque nas ESTRUTURAS do dono em `rel`, em qualquer forma: o que
+    _referencias_dos_caches resolve (from/import, alias, getattr,
+    import_module), mais qualquer atributo com o nome delas, seja qual for a
+    base, e o nome delas como texto inteiro (getattr, vars(), __dict__[...])."""
+    achados = {f"{rel}:{ln} {m}.{nome}" for ln, m, nome in _referencias_dos_caches(rel)
+               if nome in ESTRUTURAS}
+    for n in ast.walk(ast.parse(ler_fonte(rel))):
+        if isinstance(n, ast.Attribute) and n.attr in ESTRUTURAS:
+            achados.add(f"{rel}:{n.lineno} .{n.attr}")
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in ESTRUTURAS:
+            achados.add(f"{rel}:{n.lineno} '{n.value}'")
+    return sorted(achados)
+
+
+def test_U09_fora_do_dono_so_os_acessores(r):
+    tocam = []
+    for rel in _arquivos_da_producao() + _arquivos_de_diagnostico():
+        if rel != f"{DONO}.py":
+            tocam += _toques_nas_estruturas(rel)
+    r.check(not tocam, "U09.fora_do_dono_so_os_acessores",
+            f"tocam as estruturas do {DONO} por fora dos acessores: {tocam}")
+
+
+# ── U10: nada sob o lock do dono toma o lock de novo ─────────────────
+def _eh_o_lock(no: ast.AST) -> bool:
+    return isinstance(no, ast.Name) and no.id == "_cache_lock"
+
+
+def _sob_o_lock(rel: str) -> tuple:
+    """(blocos `with _cache_lock`, achados): dentro deles, chamada a função
+    do próprio módulo (todas tomam o lock), `with _cache_lock` aninhado ou
+    `_cache_lock.acquire()`."""
+    arvore = ast.parse(ler_fonte(rel))
+    proprias = {n.name for n in arvore.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+    blocos, achados = 0, []
+    for w in ast.walk(arvore):
+        if not (isinstance(w, (ast.With, ast.AsyncWith)) and any(_eh_o_lock(i.context_expr) for i in w.items)):
+            continue
+        blocos += 1
+        for corpo in w.body:
+            for n in ast.walk(corpo):
+                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id in proprias:
+                    achados.append(f"{rel}:{n.lineno} chama {n.func.id}() com o lock tomado")
+                elif isinstance(n, (ast.With, ast.AsyncWith)) and any(_eh_o_lock(i.context_expr) for i in n.items):
+                    achados.append(f"{rel}:{n.lineno} toma o lock de novo (with)")
+                elif (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+                      and n.func.attr == "acquire" and _eh_o_lock(n.func.value)):
+                    achados.append(f"{rel}:{n.lineno} toma o lock de novo (acquire)")
+    return blocos, achados
+
+
+def test_U10_nada_sob_o_lock_toma_o_lock(r):
+    blocos, achados = _sob_o_lock(f"{DONO}.py")
+    r.check(blocos > 0 and not achados, "U10.nada_sob_o_lock_toma_o_lock",
+            f"blocos `with _cache_lock`={blocos}; {achados}")
 
 
 if __name__ == "__main__":

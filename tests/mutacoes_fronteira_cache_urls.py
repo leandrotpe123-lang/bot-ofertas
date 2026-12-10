@@ -14,8 +14,11 @@ cache_urls; importados sozinhos, o estado do processo e quem só chegava
 pelo cache_urls); os caches são os de 7d357074 (mesmos objetos nos
 consumidores, limite, chave canônica, LRU, ler sem reordenar, remoção,
 o lock nos acessores); db_limpar apara os caches dos acessores; e
-_init_globals não os zera. Cada uma roda tests/test_fronteira_cache_urls.py,
-que tem de falhar NA CHECAGEM DECLARADA.
+_init_globals não os zera. Frente C1: a poda é do dono e toma o lock dele
+(sem o lock, pedindo e podando fora dele, travando num acessor), fora do
+dono só os acessores (import, atributo, getattr com texto, diagnóstico) e
+nada sob o lock toma o lock de novo. Cada uma roda
+tests/test_fronteira_cache_urls.py, que tem de falhar NA CHECAGEM DECLARADA.
 
 Critério (tests/_desfecho.py, julgar): GARANTIA = falha explícita com
 evidência completa E a checagem declarada ":: <nome> ::" na lista de
@@ -53,7 +56,9 @@ _LOG_GL = "from logger import log_db\n"
 _CLI_GL = "    import cliente_http  # dentro da função: importar globals não carrega aiohttp\n"
 _PEDE_UR = "from cache_urls import _get_raw, _set_raw\n"
 _PEDE_CL = "from cache_urls import _del_final, _get_final, _set_final\n"
-_PEDE_MN = "    from cache_urls import _raw_cache, _final_cache\n"
+_PEDE_MN = "    from cache_urls import _aparar\n"
+_CHAMA_PODA = "        _aparar()\n"
+_PODA = "    with _cache_lock:\n        if len(_raw_cache) > 3000:\n"
 _APARA_FINAL = ("        if len(_final_cache) > 3000:\n"
                 "            for k in list(_final_cache.keys())[:1000]:\n"
                 "                del _final_cache[k]\n")
@@ -85,11 +90,9 @@ MUTACOES = [
      'import globals as _g\n_get_final = getattr(_g, "_get_final")\n'
      "from cache_urls import _del_final, _set_final\n",
      T, ":: U03.nada_vem_de_outro_modulo ::", "cache_links pede ao globals (getattr)"),
-    (MN, _PEDE_MN, "    from globals import _raw_cache, _final_cache\n",
+    (MN, _PEDE_MN, "    from globals import _aparar\n",
      T, ":: U03.consumidores_pedem_ao_cache_urls ::", "db_limpar, `from globals` em função"),
-    (MN, _PEDE_MN,
-     '    _raw_cache = __import__("globals")._raw_cache\n'
-     "    from cache_urls import _final_cache\n",
+    (MN, _PEDE_MN, '    _aparar = __import__("globals")._aparar\n',
      T, ":: U03.nada_vem_de_outro_modulo ::", "db_limpar pede ao globals (__import__)"),
     ("testes_ml/teste_ml_lista.py", _PEDE_DIAG, "    _ = g._raw_cache\n" + _PEDE_DIAG,
      T, ":: U03.nada_vem_de_outro_modulo ::", "diagnóstico lê o cache pelo globals"),
@@ -127,16 +130,36 @@ MUTACOES = [
      T, ":: U05.lock__set_raw ::", "_set_raw sem o lock"),
     (CU, _LE_FINAL, "    if True:\n        return _final_cache.get(_cache_key(url))\n",
      T, ":: U05.lock__get_final ::", "_get_final sem o lock"),
-    # ── U06: db_limpar apara os caches dos acessores
-    (MN, _APARA_FINAL, "",
-     T, ":: U06.db_limpar_apara_os_caches ::", "db_limpar deixa de aparar o _final_cache"),
-    (MN, "        if len(_raw_cache) > 3000:\n", "        if len(_raw_cache) > 4000:\n",
-     T, ":: U06.db_limpar_apara_os_caches ::", "db_limpar apara o _raw_cache acima de 4000"),
-    (MN, _PEDE_MN, _PEDE_MN + "    _raw_cache = dict(_raw_cache)\n",
-     T, ":: U06.db_limpar_apara_os_caches ::", "db_limpar apara uma cópia"),
+    # ── U06: db_limpar apara os caches dos acessores (a poda mora no dono)
+    (CU, _APARA_FINAL, "",
+     T, ":: U06.db_limpar_apara_os_caches ::", "a poda deixa de aparar o _final_cache"),
+    (CU, "        if len(_raw_cache) > 3000:\n", "        if len(_raw_cache) > 4000:\n",
+     T, ":: U06.db_limpar_apara_os_caches ::", "a poda apara o _raw_cache acima de 4000"),
+    (MN, _CHAMA_PODA, "",
+     T, ":: U06.db_limpar_apara_os_caches ::", "db_limpar não chama a poda"),
     # ── U07: _init_globals não zera os caches
     (GL, _CLI_GL, _CLI_GL + "    import cache_urls\n    cache_urls._raw_cache.clear()\n",
      T, ":: U07.init_globals_nao_zera ::", "_init_globals zera o _raw_cache"),
+    # ── U08 (C1): a poda é do dono e toma o lock dele
+    (CU, _PODA, "    if True:\n        if len(_raw_cache) > 3000:\n",
+     T, ":: U08.poda_pede_o_lock_do_dono ::", "a poda sem o lock"),
+    (CU, _PODA, "    with _cache_lock:\n        pass\n    if True:\n        if len(_raw_cache) > 3000:\n",
+     T, ":: U08.poda_toda_sob_o_lock ::", "a poda pede o lock e apara fora dele"),
+    (CU, _PODA, '    with _cache_lock:\n        _get_raw("https://exemplo.com.br/trava")\n'
+                "        if len(_raw_cache) > 3000:\n",
+     T, ":: U08.poda_termina ::", "a poda chama um acessor com o lock tomado (trava)"),
+    # ── U09 (C1): fora do dono, só os acessores
+    (MN, _CHAMA_PODA, '        import cache_urls\n        log_db.debug(f"raw={len(cache_urls._raw_cache)}")\n'
+                      + _CHAMA_PODA,
+     T, ":: U09.fora_do_dono_so_os_acessores ::", "db_limpar lê o _raw_cache por fora do dono"),
+    (CL, _PEDE_CL, _PEDE_CL + '_FINAL = getattr(__import__("cache_urls"), "_final_cache")\n',
+     T, ":: U09.fora_do_dono_so_os_acessores ::", "cache_links pega o _final_cache (getattr com texto)"),
+    ("testes_ml/teste_ml_lista.py", _PEDE_DIAG, "    import cache_urls\n    _ = cache_urls._raw_cache\n" + _PEDE_DIAG,
+     T, ":: U09.fora_do_dono_so_os_acessores ::", "diagnóstico lê o _raw_cache do dono"),
+    # ── U10 (C1): nada sob o lock do dono toma o lock de novo
+    (CU, _PODA, '    with _cache_lock:\n        if False:\n            _del_final("https://exemplo.com.br/nunca")\n'
+                "        if len(_raw_cache) > 3000:\n",
+     T, ":: U10.nada_sob_o_lock_toma_o_lock ::", "um ramo da poda chama acessor sob o lock"),
 ]
 
 
