@@ -13,6 +13,11 @@ de 600 s detectava (fila132, pa515, suc90, suc92a/b/c) e a lacuna nova do
 log do Worker (orchestrator_fila._blindado). Com os prazos explícitos dos
 testes, elas têm de morrer por falha EXPLÍCITA, em segundos.
 
+Frente C1: o ponto novo de agendamento escrito por outro nome — alias de
+módulo, nome renomeado, submódulo do asyncio, atribuição, __import__ — e a
+varredura do health levada para uma thread por um alias local. Até a main
+3bc8ff50 essas formas passavam pelo T02 sem quebrá-lo.
+
 Critério (tests/_desfecho.py, julgar): cada sabotagem declara a checagem
 esperada — ":: <nome> ::" (runner do harness) ou "-> <descrição> (" (runner
 main()). GARANTIA = falha explícita com evidência completa E a checagem
@@ -206,6 +211,31 @@ MUTACOES = [
      "import asyncio\n",
      "import asyncio\ndef _novo():\n    asyncio.ensure_future(asyncio.sleep(0))\n",
      TT, ":: T02.inventario_exato ::", "ponto novo de agendamento quebra o inventário"),
+    # ── C1: o mesmo ponto novo, por outro nome (escapava até 3bc8ff50)
+    ("pipeline/sucessao.py", "import asyncio\n",
+     "import asyncio\nimport asyncio as _aio\ndef _novo():\n    _aio.ensure_future(asyncio.sleep(0))\n",
+     TT, ":: T02.inventario_exato ::", "ponto novo por alias de módulo (import asyncio as)"),
+    ("pipeline/sucessao.py", "import asyncio\n",
+     "import asyncio\nfrom asyncio import ensure_future as _ef\ndef _novo():\n    _ef(asyncio.sleep(0))\n",
+     TT, ":: T02.inventario_exato ::", "ponto novo por nome renomeado (from asyncio import as)"),
+    ("pipeline/sucessao.py", "import asyncio\n",
+     "import asyncio\nimport asyncio.tasks as _tk\ndef _novo():\n    _tk.ensure_future(asyncio.sleep(0))\n",
+     TT, ":: T02.inventario_exato ::", "ponto novo por submódulo do asyncio"),
+    ("pipeline/sucessao.py", "import asyncio\n",
+     "import asyncio\nimport threading as _th\ndef _novo():\n    _th.Thread(target=print)\n",
+     TT, ":: T02.inventario_exato ::", "thread nova por alias do threading"),
+    ("pipeline/sucessao.py", "import asyncio\n",
+     "import asyncio\nfrom threading import Thread as _T\ndef _novo():\n    _T(target=print)\n",
+     TT, ":: T02.inventario_exato ::", "thread nova por nome renomeado (from threading import as)"),
+    ("pipeline/sucessao.py", "import asyncio\n",
+     "import asyncio\ndef _novo():\n    _ef = asyncio.ensure_future\n    _ef(asyncio.sleep(0))\n",
+     TT, ":: T02.inventario_exato ::", "ponto novo por atribuição (_ef = asyncio.ensure_future)"),
+    ("pipeline/sucessao.py", "import asyncio\n",
+     "import asyncio\ndef _novo():\n    __import__(\"asyncio\").ensure_future(asyncio.sleep(0))\n",
+     TT, ":: T02.inventario_exato ::", "ponto novo por __import__"),
+    ("main.py", "            db_limpar()\n",
+     "            import asyncio as _aio\n            await _aio.to_thread(db_limpar)\n",
+     TT, ":: T02.inventario_exato ::", "a varredura do health numa thread, por alias local"),
     # ── MR-A: o que só um TIMEOUT detectava vira falha explícita em segundos.
     # As 6 da medição da !28 (reproduzidas pela regra 11: 3/3 timeout de
     # 600 s, controle 3/3 verde) e a lacuna nova do log do Worker.

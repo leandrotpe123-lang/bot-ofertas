@@ -16,6 +16,10 @@ a camada de conexão não deve conhecer as tabelas do sistema.
 
 Usa _db de database_conexao — contrato interno da camada.
 
+Na mesma varredura, e só depois das tabelas, pede ao cache_urls a poda dos
+caches de URL em memória (cache_urls._aparar): a regra e o lock são de lá;
+daqui não se toca estrutura de cache.
+
 Extraído de database sem qualquer alteração de comportamento.
 """
 from __future__ import annotations
@@ -28,7 +32,7 @@ from database_conexao import _db
 
 # ── limpeza ───────────────────────────────────────────────────────
 def db_limpar():
-    from cache_urls import _raw_cache, _final_cache
+    from cache_urls import _aparar
     try:
         agora = time.time()
         with _db() as db:
@@ -45,12 +49,8 @@ def db_limpar():
             db.execute("DELETE FROM curadoria_aval   WHERE ts<?", (agora - 86400,))
             db.execute("DELETE FROM curadoria_retida WHERE ts<?", (agora - 3 * 86400,))
             db.execute("DELETE FROM curadoria_chave  WHERE ts_entrada<?", (agora - 3 * 86400,))
-        if len(_raw_cache) > 3000:
-            for k in list(_raw_cache.keys())[:1000]:
-                del _raw_cache[k]
-        if len(_final_cache) > 3000:
-            for k in list(_final_cache.keys())[:1000]:
-                del _final_cache[k]
+        # Os caches de URL em memória: a poda é do dono, sob o lock dele.
+        _aparar()
         log_db.debug("🗑 Limpeza temp OK")
     except Exception as e:
         log_db.error(f"❌ db_limpar: {e}")

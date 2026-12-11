@@ -7,8 +7,14 @@ utils.urls._cache_key (importada dentro de cada acessor).
 
 Saíram do globals sem mudar uma linha: o globals guarda o estado do
 processo e não precisa conhecer o contrato das plataformas.
-database_manutencao.db_limpar apara os dois. _init_globals não os zera
-(nunca zerou).
+_init_globals não os zera (nunca zerou).
+
+Só este módulo toca as estruturas; os outros pedem pelos acessores. A
+poda periódica também é daqui (_aparar), sob o mesmo lock: até a frente
+C1, database_manutencao.db_limpar apagava direto nos dois caches, sem o
+lock que os acessores tomam. Hoje ela só chama _aparar a cada varredura.
+O lock NÃO é reentrante: nada que roda com ele tomado chama outra função
+daqui (todas o tomam) — a thread travaria nela mesma.
 """
 from __future__ import annotations
 from collections import OrderedDict
@@ -61,3 +67,16 @@ def _get_final(url: str) -> Optional[Afiliacao]:
     from utils.urls import _cache_key
     with _cache_lock:
         return _final_cache.get(_cache_key(url))
+
+
+def _aparar() -> None:
+    """Poda periódica (database_manutencao.db_limpar, a cada varredura):
+    acima de 3000, saem os 1000 mais antigos, nos dois caches — a regra de
+    sempre, agora sob o lock dos acessores."""
+    with _cache_lock:
+        if len(_raw_cache) > 3000:
+            for k in list(_raw_cache.keys())[:1000]:
+                del _raw_cache[k]
+        if len(_final_cache) > 3000:
+            for k in list(_final_cache.keys())[:1000]:
+                del _final_cache[k]
