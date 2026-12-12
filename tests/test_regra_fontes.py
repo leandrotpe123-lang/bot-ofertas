@@ -42,7 +42,9 @@ da sucessão são sintéticos, com os ids, as fontes e a ordem reais.
           10  D2 Samuel PARCIAL/REDUZ ([24423]) → nem texto nem imagem
           11  D3/D4 Samuel líder editando, Samuel com "voltou" → IGNORAR
           12  D5 ciclo morto: edição → JANELA_ENCERRADA; nova → PUBLICAR
-          13  D6 so_imagem=False → as decisões de antes
+          13  D6 so_imagem False × True: sem estado e ciclo morto, iguais
+              campo a campo; ciclo vivo, só imagem (e PRESERVA na
+              composição REDUZ/PARCIAL ou com retenção)
           14  caminho real: o Samuel casa o post do Promotom → texto intacto
   sucessão 15  S1 post 46363 → a Fada dos Cupons assume, o Samuel é pulado
           16  S2/S4 posts 45674, 46703, 46747 → o post sai (SO_IMAGEM), sem
@@ -367,24 +369,46 @@ def test_12_d5_ciclo_morto_igual(r):
             "12.nova", f"{d.acao} {d.motivo} {d.trocar_midia}")
 
 
-def test_13_d6_so_imagem_false_regressao(r):
-    """Com so_imagem=False (o padrão), a decisão é a de antes, campo a campo,
-    em todos os ramos (a fonte só imagem só muda pelo fato)."""
-    casos = []
+def test_13_d6_so_imagem_so_age_no_ciclo_vivo(r):
+    """O fato `so_imagem` comparado de verdade: False × True nas mesmas
+    combinações (fonte × estado × composição × retenção × edição/nova ×
+    texto). Sem estado e com ciclo morto a decisão é a MESMA, campo a campo
+    — o fato só age no ciclo vivo. No ciclo vivo: IGNORAR/FONTE_SO_IMAGEM,
+    nenhum score novo, nada de substituir nem exigir imagem; com REDUZ/
+    PARCIAL ou retenção, a imagem também fica (PRESERVA/composicao)."""
+    estados = {"sem_estado": None, "morto": _estado(PROMOTOM, vivo=False),
+               "vivo_promotom": _estado(PROMOTOM), "vivo_sem_midia": _estado(""),
+               "vivo_lider_samuel": _estado(SAMUEL, lider=SAMUEL)}
+    n = {"igual_fora_do_ciclo": 0, "vivo": 0, "vivo_preserva": 0}
+    erros = []
     for chat in (SAMUEL, PROMOTOM, FADA_CUPONS):
-        for est in (_estado(PROMOTOM), _estado(""), _estado(SAMUEL, lider=SAMUEL),
-                    _estado(PROMOTOM, vivo=False), None):
+        for rot, est in estados.items():
             for comp in (None, "IGUAL", "AMPLIA", "PARCIAL", "REDUZ"):
-                for is_edit in (False, True):
-                    for texto in (T_SAMUEL, "Voltou! " + T_SAMUEL, T_POST):
-                        casos.append((chat, est, comp, is_edit, texto))
-    iguais = 0
-    for chat, est, comp, is_edit, texto in casos:
-        a = _decidir(chat, est or {}, is_edit=is_edit, texto=texto, composicao=comp)
-        b = _decidir(chat, est or {}, is_edit=is_edit, texto=texto, composicao=comp,
-                     so_imagem=False)
-        iguais += vars(a) == vars(b)
-    r.check(iguais == len(casos), "13.mesmas_decisoes", f"{iguais}/{len(casos)}")
+                for retencao in (False, True):
+                    for is_edit in (False, True):
+                        for texto in (T_SAMUEL, "Voltou! " + T_SAMUEL, T_POST):
+                            kw = dict(is_edit=is_edit, texto=texto, composicao=comp,
+                                      retencao=retencao)
+                            a = _decidir(chat, est or {}, so_imagem=False, **kw)
+                            b = _decidir(chat, est or {}, so_imagem=True, **kw)
+                            caso = f"{rot}/{comp}/ret={retencao}/edit={is_edit}"
+                            if not rot.startswith("vivo"):
+                                n["igual_fora_do_ciclo"] += 1
+                                if vars(a) != vars(b):
+                                    erros.append(f"{caso}: {vars(a)} != {vars(b)}")
+                                continue
+                            n["vivo"] += 1
+                            if not ((b.acao, b.motivo) == ("IGNORAR", "FONTE_SO_IMAGEM")
+                                    and b.novo_score == 0 and not b.permite_substituir
+                                    and not b.exigir_imagem):
+                                erros.append(f"{caso}: {b.acao} {b.motivo} {b.novo_score}")
+                            if comp in ("REDUZ", "PARCIAL") or retencao:
+                                n["vivo_preserva"] += 1
+                                if b.trocar_midia or b.motivo_midia != PRESERVA_COMPOSICAO:
+                                    erros.append(f"{caso}: midia {b.trocar_midia} "
+                                                 f"{b.motivo_midia}")
+    r.check(not erros and n["igual_fora_do_ciclo"] and n["vivo"] and n["vivo_preserva"],
+            "13.so_age_no_ciclo_vivo", f"{n} erros={len(erros)} {erros[:3]}")
 
 
 def test_14_caminho_real_samuel_casa_post_do_promotom(r):
