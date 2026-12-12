@@ -170,7 +170,12 @@ async def normalizar(
         medicao_desempenho.links_zero(bruta.chat, bruta.msg_id, len(converter), motivos_zero)
         return None
 
-    plat_dom = max(set(plats), key=plats.count) if plats else ""
+    # Plataforma dominante: a mais frequente; no EMPATE, a do PRIMEIRO link
+    # (plats segue a ordem dos links no texto). `max(set(...))` sorteava o
+    # empate pela ordem do set, que muda a cada processo (PYTHONHASHSEED):
+    # Promotom 117443 saiu MERCADOLIVRE e 117445–117447, do mesmo modelo
+    # (1 meli.la + 1 s.shopee), saíram SHOPEE (11/12/2026).
+    plat_dom = max(plats, key=plats.count) if plats else ""
     cupons   = extrair_todos_cupons(texto_limpo, getattr(bruta, "code_entities", None))
 
     # ── DERIVAÇÃO DE IDENTIDADE ───────────────────────────────────
