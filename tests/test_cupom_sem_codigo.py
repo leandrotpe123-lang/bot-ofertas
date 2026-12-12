@@ -614,4 +614,7 @@ def test_12_replay_01_10(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom', 'SamuelF3lipePromo',), texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "CUPOM SEM CÓDIGO · nome › legado › assinatura › geral"))

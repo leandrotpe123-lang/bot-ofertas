@@ -1355,5 +1355,8 @@ def test_23_remocao_so_tira_o_vinculo_com_prova(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom',), texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "CUPOM · corrida de mídia nos dois canais (Telethon REAL "
                               + telethon.__version__ + ")"))

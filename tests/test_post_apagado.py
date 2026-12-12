@@ -1317,4 +1317,7 @@ def test_18_resposta_com_id_nao_pedido_e_malformada(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom', 'SamuelF3lipePromo',), texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "FRENTE M · post apagado à mão pelo dono"))

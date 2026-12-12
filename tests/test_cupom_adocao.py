@@ -379,4 +379,7 @@ def test_O_contrato_adocao_obsoleta(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom', 'ofertasconvertidas', 'SamuelF3lipePromo',), texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "CUPOM SEM NOME · adoção genérico × assinatura"))

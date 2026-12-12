@@ -27,6 +27,7 @@ import time
 from dataclasses import replace
 from typing import Optional
 
+import config
 import globals as g
 import medicao_desempenho
 
@@ -41,6 +42,7 @@ from pipeline import familia
 from pipeline import origem
 from pipeline import origem_apagada
 from pipeline import retencao_cupons
+from pipeline.cupom_lancamento import candidato as _so_cupom_sem_codigo
 from pipeline.natureza import natureza
 from pipeline.resolucao_identidade import eh_chave_produto
 from pipeline.montagem import MensagemMontada, materializar_imagem
@@ -54,6 +56,28 @@ from pipeline.publicacao_aplicadores import (
 )
 from pipeline.publicacao_estado import destino_vivo_de_origem
 from pipeline.publicacao_log import _log_decisao
+
+
+def _criacao_reservada(montada, norm, ofertas) -> bool:
+    """[Fontes] Regra do dono (12/12/2026): quem NÃO cria post — a fonte
+    só imagem (nunca) e o cupom SEM código (toda âncora `cupb`) de fonte
+    fora de config.CRIADORES_CUPOM_SEM_CODIGO. Vale para as duas rotas de
+    post novo (novo envio e renascimento); somar num post que já existe
+    segue livre. Reservada: registra no log e nada publica."""
+    if norm is None:
+        return False
+    chat = str(getattr(norm, "chat", "") or "")
+    if chat in config.FONTES_SO_IMAGEM:
+        motivo = "FONTE_SO_IMAGEM"
+    elif (_so_cupom_sem_codigo(ofertas)
+          and chat not in config.CRIADORES_CUPOM_SEM_CODIGO):
+        motivo = "CUPOM_SEM_CODIGO"
+    else:
+        return False
+    log_out.info(
+        f"🚫 [CRIACAO_RESERVADA] id={montada.msg_id} chat={chat} "
+        f"motivo={motivo} — esta fonte não cria este post; nada publicado")
+    return True
 
 
 def _mesma_fonte_repostou(norm, msg_id_rel: int, ofertas) -> bool:
@@ -574,6 +598,8 @@ async def _enviar_inner(montada: MensagemMontada,
                             identity)
 
                     if d.acao == "RENASCER":
+                        if _criacao_reservada(montada, norm, ofertas):
+                            return True
                         # Reativação em ciclo vivo → post NOVO. Absorve a
                         # UNIÃO (família antiga + candidato) para que o
                         # INSERT OR REPLACE em oferta_index reaponte TODAS
@@ -650,6 +676,8 @@ async def _enviar_inner(montada: MensagemMontada,
     # passou pelo Portão A (todas chegam com trocar_midia=False ou sem
     # decisão nenhuma), então não há dupla materialização. A fachada
     # tolera norm=None e devolve None sem tocar a rede.
+    if _criacao_reservada(montada, norm, ofertas):
+        return True
     montada = replace(montada, imagem=await materializar_imagem(norm))
     return await _aplicar_novo_envio(
         montada, norm, ofertas, score, identity,
