@@ -13,10 +13,13 @@ ela apagar, no meu também apaga" — a remoção é da pipeline.origem_apagada.
 RESPONSABILIDADE ÚNICA: escolher a sucessora e entregar o post a ela.
   1. só post VIVO (dentro do ciclo de vida_oferta) sem a líder entre as
      origens — post de ciclo encerrado segue congelado (doutrina);
-  2. sucessora = a origem ligada mais recentemente (a repostagem
-     corrigida, quando houver). A mensagem dela é buscada na fonte, FORA
-     de qualquer lock; se não existe mais (exclusão que o Telegram não
-     avisou), é tratada como apagada (ao_sumir) e passa-se à próxima;
+  2. sucessora = a origem de TEXTO ligada mais recentemente (a
+     repostagem corrigida, quando houver). A mensagem dela é buscada na
+     fonte, FORA de qualquer lock; se não existe mais (exclusão que o
+     Telegram não avisou), é tratada como apagada (ao_sumir) e passa-se à
+     próxima. Fonte SÓ IMAGEM (config.FONTES_SO_IMAGEM — regra do dono,
+     12/12/2026) nunca assume: se só ela sobrou, o post sai pelo caminho
+     da exclusão (ao_sumir com motivo SO_IMAGEM);
   3. sob o lock do POST, numa transação, ela vira a líder
      (database.db_transferir_lideranca) — só se tudo ainda vale;
   4. a mensagem dela entra no ponto de entrada de sempre como EDIÇÃO da
@@ -37,6 +40,7 @@ import asyncio
 import time
 from typing import Callable
 
+import config
 import globals as g
 from database import db_get_post, db_origens_do_post, db_transferir_lideranca
 from logger import log_out
@@ -134,6 +138,8 @@ async def _suceder(dest: int) -> None:
             f"post já fechou: segue congelado até a última fonte apagar")
         return
     for chat, msg_id in origens:
+        if str(chat) in config.FONTES_SO_IMAGEM:
+            continue
         try:
             m = await _buscar(chat, msg_id)
         except asyncio.CancelledError:
@@ -158,3 +164,15 @@ async def _suceder(dest: int) -> None:
             f"id={msg_id} assume e o post passa a espelhar a mensagem dela")
         await _estado["despachar"](EventoRecuperado(m, via="SUCESSAO"), is_edit=True)
         return
+    # [Fontes] Regra do dono (12/12/2026): fonte SÓ IMAGEM nunca assume.
+    # Se só ela sobrou, nenhuma fonte de texto segura o post: ele sai pelo
+    # caminho da exclusão, rotulado SO_IMAGEM — ela não apagou nada, então
+    # não é lembrada como apagada e o log não diz que ela apagou.
+    so_imagem = [(c, m) for c, m in origens if str(c) in config.FONTES_SO_IMAGEM]
+    if so_imagem:
+        log_out.info(
+            f"👑 [SUCESSAO] post:{dest} — a chefe apagou e só sobrou fonte "
+            f"só imagem ({', '.join(_nome(c) for c, _ in so_imagem)}): "
+            f"ninguém assume; o post sai")
+        for chat, msg_id in so_imagem:
+            await _estado["ao_sumir"](chat, [msg_id], motivo="SO_IMAGEM")

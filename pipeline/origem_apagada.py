@@ -131,15 +131,23 @@ def agendar(chat_id, ids) -> None:
     t.add_done_callback(_TAREFAS.discard)
 
 
-async def apagadas(chat: str, ids) -> list:
+async def apagadas(chat: str, ids, *, motivo: str = "ORIGEM_APAGADA") -> list:
     """Trata cada id apagado na fonte `chat`. Fora de todos os locks:
     post encerrado → esquece a oferta e agenda a remoção física na hora;
     post mantido → confere a sucessão da chefe. Devolve os posts
-    encerrados."""
+    encerrados.
+
+    `motivo` rotula o caminho. ORIGEM_APAGADA (padrão): a fonte apagou —
+    a origem é lembrada como apagada e os logs são os de sempre.
+    SO_IMAGEM (pipeline.sucessao, regra do dono de 12/12/2026): a chefe
+    apagou e só sobrou fonte só imagem, que não segura o post — o mesmo
+    desvínculo e a mesma remoção, mas ela NÃO apagou nada: não é lembrada
+    como apagada e os logs dizem [SO_IMAGEM]."""
     encerrados = []
     for msg_id in ids:
         try:
-            situacao, dest, _restam = await _uma(chat, int(msg_id))
+            situacao, dest, _restam = await _uma(chat, int(msg_id),
+                                                 motivo=motivo)
         except asyncio.CancelledError:
             raise
         except Exception as e:                      # noqa: BLE001
@@ -150,19 +158,21 @@ async def apagadas(chat: str, ids) -> list:
             esquecimento.origem_saiu(chat, int(msg_id), dest)
         if situacao == "morto":
             await esquecimento.post_saiu(dest)
-            convergencia.agendar_remocao(dest, "ORIGEM_APAGADA")
+            convergencia.agendar_remocao(dest, motivo)
             encerrados.append(dest)
         elif situacao == "mantido":
             sucessao.agendar(dest)
     return encerrados
 
 
-async def _uma(chat: str, msg_id: int) -> tuple:
+async def _uma(chat: str, msg_id: int,
+              motivo: str = "ORIGEM_APAGADA") -> tuple:
     """Uma origem apagada. Devolve (situação, post, n) — situação e n de
     database.db_desvincular_origem (n: as origens que restam, no
-    "mantido")."""
+    "mantido"). Só ORIGEM_APAGADA lembra a origem como apagada."""
     async with await origem.lock_origem(chat, msg_id):
-        _lembrar(chat, msg_id)
+        if motivo == "ORIGEM_APAGADA":
+            _lembrar(chat, msg_id)
         dest = origem.consultar(chat, msg_id)
         situacao, n = "sem_vinculo", 0
         for _ in range(_MAX_REFAZER + 1):
@@ -176,23 +186,23 @@ async def _uma(chat: str, msg_id: int) -> tuple:
             dest = n
         else:
             log_out.warning(
-                f"⚠️ [ORIGEM_APAGADA] {_nome(chat)} id={msg_id} — vínculo "
+                f"⚠️ [{motivo}] {_nome(chat)} id={msg_id} — vínculo "
                 f"mudou {_MAX_REFAZER + 1}x sob o lock; nada removido")
             return "mudou", None, None
     if situacao == "morto":
         log_out.info(
-            f"🗑 [ORIGEM_APAGADA] {_nome(chat)} id={msg_id} → post:{dest} "
+            f"🗑 [{motivo}] {_nome(chat)} id={msg_id} → post:{dest} "
             f"sem nenhuma origem no ar — removendo do canal")
     elif situacao == "mantido":
         log_out.info(
-            f"🗑 [ORIGEM_APAGADA] {_nome(chat)} id={msg_id} → post:{dest} "
+            f"🗑 [{motivo}] {_nome(chat)} id={msg_id} → post:{dest} "
             f"MANTIDO — {n} origem(ns) ainda no ar")
     elif situacao in ("sem_post", "ja_removido"):
         log_out.info(
-            f"🗑 [ORIGEM_APAGADA] {_nome(chat)} id={msg_id} → post:{dest} "
+            f"🗑 [{motivo}] {_nome(chat)} id={msg_id} → post:{dest} "
             f"{situacao}")
     elif situacao == "erro":
         log_out.warning(
-            f"⚠️ [ORIGEM_APAGADA] {_nome(chat)} id={msg_id} → post:{dest} "
+            f"⚠️ [{motivo}] {_nome(chat)} id={msg_id} → post:{dest} "
             f"falha no banco — nada removido")
     return situacao, dest, n

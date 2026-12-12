@@ -44,6 +44,10 @@ da sucessão são sintéticos, com os ids, as fontes e a ordem reais.
           12  D5 ciclo morto: edição → JANELA_ENCERRADA; nova → PUBLICAR
           13  D6 so_imagem=False → as decisões de antes
           14  caminho real: o Samuel casa o post do Promotom → texto intacto
+  sucessão 15  S1 post 46363 → a Fada dos Cupons assume, o Samuel é pulado
+          16  S2/S4 posts 45674, 46703, 46747 → o post sai (SO_IMAGEM), sem
+              lembrar o Samuel como apagado e sem [ORIGEM_APAGADA] dele
+          17  S3 legado: Samuel líder presente, outra origem apaga → nada muda
 
     python tests/test_regra_fontes.py
 """
@@ -55,12 +59,16 @@ import types
 from dataclasses import replace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# A sucessão busca a mensagem na fonte com o Telethon REAL: este import
+# vem ANTES do harness de cupom (que instalaria o Telethon falso).
+import test_sucessao_esquecimento as S                          # noqa: E402
 import test_cupom_sem_codigo as CS                              # noqa: E402
 from _harness_e5 import rodar                                   # noqa: E402
 
 import config                                                   # noqa: E402
 from database import db_get_post                                # noqa: E402
-from pipeline import origem                                     # noqa: E402
+from database_conexao import _db                                # noqa: E402
+from pipeline import origem, origem_apagada                     # noqa: E402
 from pipeline.decisao import decidir                            # noqa: E402
 from pipeline.enriquecimento import enriquecer                  # noqa: E402
 from pipeline.midia_politica import (                           # noqa: E402
@@ -72,6 +80,9 @@ FUMOTOM = str(config.GRUPO_ID["fumotom"])
 SAMUEL = str(config.GRUPO_ID["SamuelF3lipePromo"])
 FADA_PROMOS = str(config.GRUPO_ID["fadapromos"])
 FADA_CUPONS = str(config.GRUPO_ID["fadadoscupons"])
+
+# O Samuel como fonte monitorada da sucessão (o harness dela tem as outras).
+S.ENTS["SamuelF3lipePromo"] = S._canal(1768101197, "SamuelF3lipePromo")
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -396,6 +407,108 @@ def test_14_caminho_real_samuel_casa_post_do_promotom(r):
     e = s["estado"]
     r.check(e["lider"] == PROMOTOM and e["lider_msg"] == 117286 and e["score"] == 13,
             "14.lider_e_score_do_promotom", f"{e['lider']} {e['lider_msg']} {e['score']}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# SUCESSÃO
+# ══════════════════════════════════════════════════════════════════
+def _suc(corpo):
+    LOG.linhas.clear()
+
+    async def com_banco_limpo(d, f, e):
+        CS._zerar_banco()
+        await corpo(d, f, e)
+    return S.cenario(com_banco_limpo)
+
+
+def test_15_s1_post_46363_fada_assume(r):
+    s = {}
+    T = "🔥 Kit Cupons Mercado Livre — Air Fryer R$ 199\n\nhttps://link.amazon/X46363"
+
+    async def corpo(d, f, e):
+        chefe = S.msg(PROMOTOM, T, "46363.1", msg_id=117286)
+        fada = S.msg(FADA_CUPONS, T + "\n(Fada)", "46363.1", msg_id=19368)
+        sam = S.msg(SAMUEL, T + "\n(Samuel)", "46363.1", msg_id=132604)
+        for n in (chefe, fada, sam):
+            await S.na_fonte(f, e, n)
+        p = d.criados[0]
+        s.update(p=p, criados=list(d.criados), edits_antes=list(d.edits),
+                 origens=sorted(origem.consultar(n.chat, n.msg_id) for n in (chefe, fada, sam)))
+        s["r"] = await S.apaga_na_fonte(f, chefe)
+    d, f, e = _suc(corpo)
+    p = s["p"]
+    r.check(s["criados"] == [p] and s["edits_antes"] == [] and s["origens"] == [p] * 3,
+            "15.um_post_tres_origens", str(s))
+    r.check(f.buscas == [(FADA_CUPONS, [19368])], "15.samuel_pulado", str(f.buscas))
+    r.check(S.lider(p) == (FADA_CUPONS, 19368), "15.fada_assume", str(S.lider(p)))
+    r.check(s["r"] == [] and d.deletes == [] and len(d.criados) == 1, "15.post_fica")
+    r.check(len(d.edits) == 1 and "(Fada)" in d.edits[0][1]
+            and "(Samuel)" not in d.edits[0][1], "15.espelha_a_fada", str(d.edits)[:200])
+
+
+def test_16_s2_s4_so_sobrou_o_samuel_o_post_sai(r):
+    for post, chefe_chat, chefe_id, sam_id in (
+            (45674, FADA_CUPONS, 19304, 132181),
+            (46703, PROMOTOM, 117436, 132846),
+            (46747, FADA_CUPONS, 19412, 132868)):
+        s = {}
+        T = f"🔥 Oferta do post {post} R$ 49\n\nhttps://link.amazon/X{post}"
+
+        async def corpo(d, f, e):
+            chefe = S.msg(chefe_chat, T, f"{post}.1", msg_id=chefe_id)
+            sam = S.msg(SAMUEL, T + "\n(Samuel)", f"{post}.1", msg_id=sam_id)
+            await S.na_fonte(f, e, chefe)
+            await S.na_fonte(f, e, sam)
+            s["p"] = d.criados[0]
+            s["vinc"] = origem.consultar(SAMUEL, sam_id)
+            s["r"] = await S.apaga_na_fonte(f, chefe)
+        d, f, e = _suc(corpo)
+        p = s["p"]
+        r.check(s["vinc"] == p, f"16.{post}.samuel_ligado", str(s["vinc"]))
+        r.check(f.buscas == [], f"16.{post}.samuel_nao_buscado", str(f.buscas))
+        r.check(d.deletes == [p] and len(d.criados) == 1 and d.edits == [],
+                f"16.{post}.post_sai_sem_assumir", f"{d.deletes} {d.edits}")
+        r.check((db_get_post(p) or {}).get("delete_status") == "ok",
+                f"16.{post}.encerrado", str(db_get_post(p)))
+        r.check(len(linhas(f"[SO_IMAGEM_REMOVIDO] post:{p}")) == 1,
+                f"16.{post}.remocao_rotulada", str(linhas("REMOVIDO")))
+        r.check(any("só sobrou fonte só imagem" in x and f"post:{p}" in x
+                    for x in linhas("[SUCESSAO]")), f"16.{post}.log_sucessao",
+                str(linhas("[SUCESSAO]")))
+        r.check(not origem_apagada.apagada(SAMUEL, sam_id), f"16.{post}.samuel_nao_lembrado")
+        r.check(origem_apagada.apagada(chefe_chat, chefe_id), f"16.{post}.chefe_lembrada")
+        r.check(not any(("amuel" in x or SAMUEL in x) for x in linhas("[ORIGEM_APAGADA]")),
+                f"16.{post}.s4.sem_origem_apagada_do_samuel", str(linhas("[ORIGEM_APAGADA]")))
+        r.check(len(linhas("[SO_IMAGEM] @")) == 1 and "removendo do canal"
+                in linhas("[SO_IMAGEM] @")[0], f"16.{post}.log_so_imagem",
+                str(linhas("[SO_IMAGEM]")))
+
+
+def test_17_s3_legado_samuel_lider_presente(r):
+    s = {}
+    T = "🔥 Oferta legado R$ 59\n\nhttps://link.amazon/XLEGADO"
+
+    async def corpo(d, f, e):
+        prom = S.msg(PROMOTOM, T, "leg.1", msg_id=117300)
+        sam = S.msg(SAMUEL, T + "\n(Samuel)", "leg.1", msg_id=132700)
+        await S.na_fonte(f, e, prom)
+        await S.na_fonte(f, e, sam)
+        p = d.criados[0]
+        # post de ANTES da regra: o Samuel era o líder (estado gravado como
+        # o banco o guarda; db_transferir_lideranca só transfere da líder
+        # que saiu, então não serve para montar o legado)
+        with _db() as db:
+            s["transf"] = db.execute(
+                "UPDATE post_estado SET lider=?, lider_msg=? WHERE msg_id_dest=?",
+                (SAMUEL, 132700, p)).rowcount == 1
+        s.update(p=p, edits=list(d.edits))
+        s["r"] = await S.apaga_na_fonte(f, prom)
+    d, f, e = _suc(corpo)
+    p = s["p"]
+    r.check(s["transf"], "17.legado_montado")
+    r.check(S.lider(p) == (SAMUEL, 132700), "17.samuel_segue_lider", str(S.lider(p)))
+    r.check(f.buscas == [] and d.deletes == [] and d.edits == s["edits"]
+            and s["r"] == [], "17.nada_muda", f"{f.buscas} {d.deletes} {d.edits}")
 
 
 if __name__ == "__main__":
