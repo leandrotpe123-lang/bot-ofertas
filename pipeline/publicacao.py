@@ -475,6 +475,9 @@ async def _enviar_inner(montada: MensagemMontada,
                 mesma_fonte = (not is_edit
                                and _mesma_fonte_repostou(norm, msg_id_rel,
                                                          ofertas))
+                # [Fontes] FATO de origem, congelado como os outros: a fonte
+                # é SÓ IMAGEM (config.FONTES_SO_IMAGEM). A regra é da decisão.
+                so_imagem = str(norm.chat) in config.FONTES_SO_IMAGEM
                 d = decidir(norm, montada, score, estado, agora, is_edit,
                             midia_key_aceita=chave_aceita,
                             midia_candidata=norm.tem_midia,
@@ -482,7 +485,8 @@ async def _enviar_inner(montada: MensagemMontada,
                             destino_post=destino_post,
                             composicao=composicao,
                             retencao=composta is not None,
-                            mesma_fonte=mesma_fonte)
+                            mesma_fonte=mesma_fonte,
+                            so_imagem=so_imagem)
 
                 # ══ [E5.0] PORTÃO A — MATERIALIZAÇÃO SOB DEMANDA ══
                 # Só quando a política AUTORIZOU tocar a imagem
@@ -510,7 +514,8 @@ async def _enviar_inner(montada: MensagemMontada,
                                     destino_post=destino_post,
                                     composicao=composicao,
                                     retencao=composta is not None,
-                                    mesma_fonte=mesma_fonte)
+                                    mesma_fonte=mesma_fonte,
+                                    so_imagem=so_imagem)
 
                 # [ML lista] Só a EVOLUÇÃO leva o texto composto. Na
                 # SINCRONIZAÇÃO o líder espelha a PRÓPRIA mensagem e o

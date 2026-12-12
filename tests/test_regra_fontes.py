@@ -38,20 +38,34 @@ da sucessão são sintéticos, com os ids, as fontes e a ordem reais.
           06  C7 Samuel, 6 produtos de 06/12 → nenhum post (FONTE_SO_IMAGEM)
           07  C8 Promotom `cupb` que casa post vivo da Fada → soma
           08  C9 Promotom `cupb` com "voltou" num post vivo → nenhum post novo
+  decisão 09  D1 Samuel com score maior e imagem melhor → IGNORAR, só imagem
+          10  D2 Samuel PARCIAL/REDUZ ([24423]) → nem texto nem imagem
+          11  D3/D4 Samuel líder editando, Samuel com "voltou" → IGNORAR
+          12  D5 ciclo morto: edição → JANELA_ENCERRADA; nova → PUBLICAR
+          13  D6 so_imagem=False → as decisões de antes
+          14  caminho real: o Samuel casa o post do Promotom → texto intacto
 
     python tests/test_regra_fontes.py
 """
 import logging
 import os
 import sys
+import time
+import types
+from dataclasses import replace
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_cupom_sem_codigo as CS                              # noqa: E402
 from _harness_e5 import rodar                                   # noqa: E402
 
 import config                                                   # noqa: E402
+from database import db_get_post                                # noqa: E402
 from pipeline import origem                                     # noqa: E402
+from pipeline.decisao import decidir                            # noqa: E402
 from pipeline.enriquecimento import enriquecer                  # noqa: E402
+from pipeline.midia_politica import (                           # noqa: E402
+    PRESERVA_COMPOSICAO, TROCA_UPGRADE)
+from pipeline.score_escala import V_CONTEUDO                    # noqa: E402
 
 PROMOTOM = str(config.GRUPO_ID["promotom"])
 FUMOTOM = str(config.GRUPO_ID["fumotom"])
@@ -252,6 +266,136 @@ def test_08_c9_renascimento_do_promotom_nao_cria(r):
     r.check(no_canal(c) == 1, "08.nenhum_post_novo", str(c.ids))
     r.check(len(rs) == 1 and "motivo=CUPOM_SEM_CODIGO" in rs[0], "08.reservada", str(rs))
     r.check(s["vinc"] == s["post"], "08.soma_no_post_vivo", f"{s['post']} {s['vinc']}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# DECISÃO (pura)
+# ══════════════════════════════════════════════════════════════════
+T_POST = "🔥 Fone JBL Tune 520BT\n\n💵 R$ 199\nhttps://s.shopee.com.br/jbl"
+T_SAMUEL = "🔥 Fone JBL Tune 520BT\n\n💵 R$ 189 no Pix\n🎟 Cupom: JBL10\nhttps://s.shopee.com.br/jbl2"
+
+
+def _estado(midia_chat, lider=PROMOTOM, lider_msg=117286, score=13, vivo=True):
+    agora = time.time()
+    return {"msg_id_dest": 45808, "score": score,
+            "janela_fim": agora + (900 if vivo else -900),
+            "edit_count": 0, "lider": str(lider), "lider_msg": lider_msg,
+            "ts": agora - 60, "midia_chat": midia_chat, "texto": T_POST,
+            "score_versao": V_CONTEUDO}
+
+
+def _decidir(chat, estado, score=16, is_edit=False, texto=T_SAMUEL, msg_id=132604,
+             composicao=None, **fatos):
+    n = replace(CS.msg(chat, texto), msg_id=msg_id, tem_midia=True,
+                midia_key=f"k-{msg_id}")
+    montada = types.SimpleNamespace(imagem=None, texto=texto, msg_id=msg_id)
+    return decidir(n, montada, score, dict(estado), time.time(), is_edit,
+                   midia_candidata=True, composicao=composicao, **fatos)
+
+
+def test_09_d1_samuel_score_maior_so_imagem(r):
+    """45808/45916/46295/46327: o Samuel, com score maior, EVOLUÍA o texto
+    do post do Promotom (imagem ruim). Agora: texto intacto, a imagem sobe."""
+    est = _estado(PROMOTOM)
+    antes = _decidir(SAMUEL, est)
+    r.check((antes.acao, antes.motivo) == ("EVOLUIR", "EVOLUI"), "09.antes_evoluia",
+            f"{antes.acao} {antes.motivo}")
+    for comp in (None, "IGUAL", "AMPLIA"):
+        d = _decidir(SAMUEL, est, composicao=comp, so_imagem=True)
+        r.check((d.acao, d.motivo) == ("IGNORAR", "FONTE_SO_IMAGEM"),
+                f"09.{comp}.ignorar", f"{d.acao} {d.motivo}")
+        r.check(d.trocar_midia and d.motivo_midia == TROCA_UPGRADE,
+                f"09.{comp}.troca_upgrade", f"{d.trocar_midia} {d.motivo_midia}")
+        r.check(d.na_janela and d.score_atual == 13 and d.novo_score == 0,
+                f"09.{comp}.score_do_post_intacto", f"{d.novo_score}")
+
+
+def test_10_d2_samuel_parcial_reduz_preserva(r):
+    """[24423]: a foto do Samuel 118773 subiu no post 110373 do Promotom.
+    PARCIAL/REDUZ (e retenção): nem texto, nem imagem."""
+    for est in (_estado(PROMOTOM), _estado("")):
+        for comp in ("PARCIAL", "REDUZ"):
+            d = _decidir(SAMUEL, est, composicao=comp, msg_id=118773, so_imagem=True)
+            r.check((d.acao, d.motivo) == ("IGNORAR", "FONTE_SO_IMAGEM")
+                    and d.trocar_midia is False and d.motivo_midia == PRESERVA_COMPOSICAO
+                    and not d.permite_substituir and not d.exigir_imagem,
+                    f"10.{comp}.{est['midia_chat'] or 'sem_midia'}",
+                    f"{d.acao} {d.motivo} {d.trocar_midia} {d.motivo_midia}")
+        d = _decidir(SAMUEL, est, composicao="IGUAL", retencao=True, so_imagem=True)
+        r.check(d.trocar_midia is False and d.motivo_midia == PRESERVA_COMPOSICAO,
+                f"10.retencao.{est['midia_chat'] or 'sem_midia'}", d.motivo_midia)
+
+
+def test_11_d3_d4_samuel_nao_sincroniza_nem_renasce(r):
+    legado = _estado(SAMUEL, lider=SAMUEL, lider_msg=None)
+    antes = _decidir(SAMUEL, legado, is_edit=True)
+    r.check(antes.acao == "SINCRONIZAR", "11.antes_sincronizava", antes.acao)
+    for est in (legado, _estado(SAMUEL, lider=SAMUEL, lider_msg=132604)):
+        d = _decidir(SAMUEL, est, is_edit=True, so_imagem=True)
+        r.check((d.acao, d.motivo) == ("IGNORAR", "FONTE_SO_IMAGEM"),
+                f"11.d3.lider_msg={est['lider_msg']}", f"{d.acao} {d.motivo}")
+    voltou = "Voltou! " + T_SAMUEL
+    antes = _decidir(SAMUEL, _estado(PROMOTOM), texto=voltou)
+    r.check(antes.acao == "RENASCER", "11.antes_renascia", antes.acao)
+    d = _decidir(SAMUEL, _estado(PROMOTOM), texto=voltou, so_imagem=True)
+    r.check((d.acao, d.motivo) == ("IGNORAR", "FONTE_SO_IMAGEM"), "11.d4.nao_renasce",
+            f"{d.acao} {d.motivo}")
+    d = _decidir(SAMUEL, _estado(PROMOTOM), composicao="IGUAL", so_imagem=True,
+                 mesma_fonte=True)
+    r.check(d.acao == "IGNORAR", "11.mesma_fonte_nao_renasce", d.acao)
+
+
+def test_12_d5_ciclo_morto_igual(r):
+    morto = _estado(PROMOTOM, vivo=False)
+    d = _decidir(SAMUEL, morto, is_edit=True, so_imagem=True)
+    r.check((d.acao, d.motivo, d.trocar_midia) == ("IGNORAR", "JANELA_ENCERRADA", False),
+            "12.edicao", f"{d.acao} {d.motivo} {d.trocar_midia}")
+    d = _decidir(SAMUEL, morto, so_imagem=True)
+    r.check((d.acao, d.motivo, d.trocar_midia)
+            == ("PUBLICAR", "JANELA_ENCERRADA_NOVO_CICLO", False),
+            "12.nova", f"{d.acao} {d.motivo} {d.trocar_midia}")
+
+
+def test_13_d6_so_imagem_false_regressao(r):
+    """Com so_imagem=False (o padrão), a decisão é a de antes, campo a campo,
+    em todos os ramos (a fonte só imagem só muda pelo fato)."""
+    casos = []
+    for chat in (SAMUEL, PROMOTOM, FADA_CUPONS):
+        for est in (_estado(PROMOTOM), _estado(""), _estado(SAMUEL, lider=SAMUEL),
+                    _estado(PROMOTOM, vivo=False), None):
+            for comp in (None, "IGUAL", "AMPLIA", "PARCIAL", "REDUZ"):
+                for is_edit in (False, True):
+                    for texto in (T_SAMUEL, "Voltou! " + T_SAMUEL, T_POST):
+                        casos.append((chat, est, comp, is_edit, texto))
+    iguais = 0
+    for chat, est, comp, is_edit, texto in casos:
+        a = _decidir(chat, est or {}, is_edit=is_edit, texto=texto, composicao=comp)
+        b = _decidir(chat, est or {}, is_edit=is_edit, texto=texto, composicao=comp,
+                     so_imagem=False)
+        iguais += vars(a) == vars(b)
+    r.check(iguais == len(casos), "13.mesmas_decisoes", f"{iguais}/{len(casos)}")
+
+
+def test_14_caminho_real_samuel_casa_post_do_promotom(r):
+    s = {}
+
+    async def corpo(c):
+        p = produto(PROMOTOM, "45808", texto=T_POST, msg_id=117286)
+        await CS.publicar(p, score=13)
+        s["post"] = origem.consultar(PROMOTOM, 117286)
+        CS.MOTIVOS.clear()
+        sam = produto(SAMUEL, "45808", texto=T_SAMUEL, msg_id=132604)
+        await CS.publicar(sam, score=16)
+        s["motivos"] = list(CS.MOTIVOS)
+        s["vinc"] = origem.consultar(SAMUEL, 132604)
+        s["estado"] = db_get_post(s["post"])
+    c = cenario(corpo)
+    r.check(s["motivos"] == ["FONTE_SO_IMAGEM"], "14.decisao", str(s["motivos"]))
+    r.check(no_canal(c) == 1 and c.edits == [], "14.texto_intacto", str(c.edits)[:200])
+    r.check(s["vinc"] == s["post"], "14.vinculado", f"{s['post']} {s['vinc']}")
+    e = s["estado"]
+    r.check(e["lider"] == PROMOTOM and e["lider_msg"] == 117286 and e["score"] == 13,
+            "14.lider_e_score_do_promotom", f"{e['lider']} {e['lider_msg']} {e['score']}")
 
 
 if __name__ == "__main__":
