@@ -1,15 +1,23 @@
 """
-REGRA DE FONTES — quem CRIA post, quem só soma e quem é só imagem.
+REGRA DE FONTES — quem entra, quem cria e quem é só imagem.
 
 Regra do dono (Léo, 12/12/2026):
-  (a) cupom SEM código (toda âncora `<plat>|cupb|…`) só CRIA post se vier
-      da Fada dos Cupons (config.CRIADORES_CUPOM_SEM_CODIGO); de qualquer
-      outra fonte — Fada Promoções e Promotom inclusive — ele só SOMA num
-      post que já existe. Campanha, cupom com código e produto seguem como
-      antes: quem mandar primeiro cria;
+  (a) cupom SEM código (toda âncora `<plat>|cupb|…`) só entra pela Fada dos
+      Cupons (config.CRIADORES_CUPOM_SEM_CODIGO). De qualquer outra fonte —
+      Promotom, Fada Promoções, quem for — é DESCARTADO na entrada
+      (pipeline.fontes): não cria, não se liga ao post da Fada, não troca
+      texto nem imagem, não assume e não gasta a reserva de reativação.
+      Mensagem MISTA (cupom com código e, junto, cupom sem código) de outra
+      fonte também: "por mais que tenha um código, não deixa passar. Só o
+      da Fada.";
+      Campanha, cupom com código e produto seguem como antes: quem mandar
+      primeiro cria;
   (b) o Samuel (config.FONTES_SO_IMAGEM) é SÓ IMAGEM: nunca cria post, nunca
       troca o texto de um post e nunca assume o post quando a chefe apaga.
-      A imagem dele segue a política de mídia (midia_politica), intacta.
+      A imagem dele segue a política de mídia (midia_politica), intacta:
+      troca a foto da Promotom/Fumotom (imagem ruim) e a de post sem foto;
+      a de outro grupo (Fada Promoções…) fica. Não gasta a reserva de
+      reativação de quem pode.
 
 CASOS REAIS (logs da Railway, 05–12/12/2026; chats reais do GRUPO_ID):
   · Promotom 117443 (11/12 22:59 UTC), cupom sem código do ML, sem post
@@ -30,14 +38,15 @@ para a regra basta que TODA âncora seja `cupb`); os produtos e os textos
 da sucessão são sintéticos, com os ids, as fontes e a ordem reais.
 
   config  01  CRIADORES_CUPOM_SEM_CODIGO e FONTES_SO_IMAGEM
-  criação 02  C1 Promotom 117443 sem post vivo → não cria (CUPOM_SEM_CODIGO)
-          03  C2 Fada dos Cupons 19400/19396 → cria
-          04  C3 Fada Promoções só `cupb` → não cria
-          05  C4/C5/C6 Promotom com código, Promotom campanha, Fumotom
-              produto → criam
+  entrada 02  C1 Promotom 117443 sem post vivo → descartada na entrada
+  (todos  03  C2 Fada dos Cupons 19400/19396 → cria
+  pela    04  C3 Fada Promoções só `cupb` → descartada
+  entrada 05  C4/C5/C6 Promotom com código, Promotom campanha, Fumotom
+  real)       produto → criam
           06  C7 Samuel, 6 produtos de 06/12 → nenhum post (FONTE_SO_IMAGEM)
-          07  C8 Promotom `cupb` que casa post vivo da Fada → soma
-          08  C9 Promotom `cupb` com "voltou" num post vivo → nenhum post novo
+          07  C8 Promotom `cupb` com o post da Fada vivo → não se liga, não
+              decide, não toca o post (nem texto, nem imagem, nem sucessão)
+          08  C9 Promotom `cupb` com "voltou" no post vivo → idem
   decisão 09  D1 Samuel com score maior e imagem melhor → IGNORAR, só imagem
           10  D2 Samuel PARCIAL/REDUZ ([24423]) → nem texto nem imagem
           11  D3/D4 Samuel líder editando, Samuel com "voltou" → IGNORAR
@@ -50,6 +59,23 @@ da sucessão são sintéticos, com os ids, as fontes e a ordem reais.
           16  S2/S4 posts 45674, 46703, 46747 → o post sai (SO_IMAGEM), sem
               lembrar o Samuel como apagado e sem [ORIGEM_APAGADA] dele
           17  S3 legado: Samuel líder presente, outra origem apaga → nada muda
+  reserva 18  "voltou" da Promotom (descartado) não gasta a reserva: o
+              "voltou" da Fada logo depois cria o post
+          19  "voltou" do Samuel (cupom com código) não gasta a reserva: o
+              "voltou" da Promotom logo depois cria o post
+  imagem  20  Samuel × dono da foto: Promotom/Fumotom → TROCA; post sem
+              foto → TROCA; Fada Promoções → PRESERVA
+  edição  21  edição de cupom sem código da Promotom → descartada
+  mista   22  cupom com código + item sem código na MESMA mensagem
+              (Promotom, Fada Promoções, Fumotom, Samuel) → descartada
+              inteira, embora a âncora seja só `cup|CÓDIGO`
+          23  a mesma mista da Fada dos Cupons → cria
+          24  cupons com código REAIS de dois links (Promotom 116810 e
+              116814, Samuel 133191 com dois códigos) e layouts legítimos
+              (código depois do link, o mesmo cupom com outro link) → criam
+          25  edição de mista da Promotom → descartada
+          26  contrato das âncoras: só `cupb` de várias lojas e `cup`+`cupb`
+              → descartadas; produto, ou a Fada dos Cupons → seguem
 
     python tests/test_regra_fontes.py
 """
@@ -74,7 +100,7 @@ from pipeline import origem, origem_apagada                     # noqa: E402
 from pipeline.decisao import decidir                            # noqa: E402
 from pipeline.enriquecimento import enriquecer                  # noqa: E402
 from pipeline.midia_politica import (                           # noqa: E402
-    PRESERVA_COMPOSICAO, TROCA_UPGRADE)
+    PRESERVA_COMPOSICAO, PRESERVA_MESMA_CLASSE, TROCA_POST_SEM_MIDIA, TROCA_UPGRADE)
 from pipeline.score_escala import V_CONTEUDO                    # noqa: E402
 
 PROMOTOM = str(config.GRUPO_ID["promotom"])
@@ -82,6 +108,11 @@ FUMOTOM = str(config.GRUPO_ID["fumotom"])
 SAMUEL = str(config.GRUPO_ID["SamuelF3lipePromo"])
 FADA_PROMOS = str(config.GRUPO_ID["fadapromos"])
 FADA_CUPONS = str(config.GRUPO_ID["fadadoscupons"])
+
+# Como o boot (identidade.precarregar_usernames): id → @username de cada fonte.
+# A política de mídia lê a imagem ruim (Promotom/Fumotom) por aqui.
+from pipeline import identidade                                 # noqa: E402
+identidade._CHAT_USERNAME.update({v: k.lower() for k, v in config.GRUPO_ID.items()})
 
 # O Samuel como fonte monitorada da sucessão (o harness dela tem as outras).
 S.ENTS["SamuelF3lipePromo"] = S._canal(1768101197, "SamuelF3lipePromo")
@@ -100,7 +131,8 @@ class _Linhas(logging.Handler):
 
 
 LOG = _Linhas()
-logging.getLogger("ENVIO").addHandler(LOG)
+for _nome in ("ENVIO", "SISTEMA", "DEDUP"):
+    logging.getLogger(_nome).addHandler(LOG)
 
 
 def linhas(trecho):
@@ -109,6 +141,35 @@ def linhas(trecho):
 
 def reservas():
     return linhas("[CRIACAO_RESERVADA]")
+
+
+def barradas():
+    return linhas("motivo=CUPOM_SEM_CODIGO_SO_DA_FADA")
+
+
+async def pela_entrada(n, is_edit=False):
+    """`n` entra pela ENTRADA real (orchestrator_pipeline._pipeline): só a
+    ingestão e a normalização (rede) são trocadas e entregam esta mensagem."""
+    import datetime as dt
+    from pipeline import orchestrator_pipeline as op
+    bruta = types.SimpleNamespace(chat=str(n.chat), msg_id=n.msg_id, links=["x"],
+                                  texto=n.texto_limpo)
+    ev = types.SimpleNamespace(
+        chat_id=int(n.chat),
+        message=types.SimpleNamespace(id=n.msg_id, edit_date=None,
+                                      date=dt.datetime.now(dt.timezone.utc)))
+
+    async def ingerir(_ev):
+        return bruta
+
+    async def normalizar(_b):
+        return n
+    antes = (op.ingerir, op.normalizar)
+    op.ingerir, op.normalizar = ingerir, normalizar
+    try:
+        await op._pipeline(ev, is_edit=is_edit)
+    finally:
+        op.ingerir, op.normalizar = antes
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -163,16 +224,18 @@ def test_02_c1_promotom_117443_nao_cria(r):
     async def corpo(c):
         n = ml_cupb(PROMOTOM, T_117443, msg_id=117443)
         s["ofertas"] = enriquecer(n).ofertas
-        await CS.publicar(n)
+        await pela_entrada(n)
         s["vinculo"] = origem.consultar(PROMOTOM, 117443)
+        s["motivos"] = list(CS.MOTIVOS)
     c = cenario(corpo)
     r.check(s["ofertas"] and all(o.startswith("mercadolivre|cupb|") for o in s["ofertas"]),
             "02.toda_ancora_e_cupb", str(s["ofertas"]))
     r.check(no_canal(c) == 0, "02.nenhum_post", str(c.ids))
-    r.check(not s["vinculo"], "02.sem_vinculo", str(s["vinculo"]))
-    rs = reservas()
-    r.check(len(rs) == 1 and "id=117443" in rs[0] and f"chat={PROMOTOM}" in rs[0]
-            and "motivo=CUPOM_SEM_CODIGO" in rs[0], "02.log_reservada", str(rs))
+    r.check(not s["vinculo"] and s["motivos"] == [], "02.sem_vinculo_nem_decisao",
+            f"{s['vinculo']} {s['motivos']}")
+    b = barradas()
+    r.check(len(b) == 1 and "id=117443" in b[0] and f"chat={PROMOTOM}" in b[0],
+            "02.descartada_na_entrada", str(b))
 
 
 def test_03_c2_fada_dos_cupons_cria(r):
@@ -183,21 +246,22 @@ def test_03_c2_fada_dos_cupons_cria(r):
             n = ml_cupb(FADA_CUPONS, T_FADA_P30.replace("2Fada30", f"F{mid}"), msg_id=mid)
             s[mid] = enriquecer(n).ofertas
             CS._zerar_banco()                  # cada uma sem post vivo
-            await CS.publicar(n)
+            await pela_entrada(n)
             s[f"v{mid}"] = origem.consultar(FADA_CUPONS, mid)
     c = cenario(corpo)
     r.check(s[19400] == ["mercadolivre|cupb|p:30"], "03.ancora_real", str(s[19400]))
     r.check(no_canal(c) == 2 and s["v19400"] and s["v19396"], "03.cria", str(c.ids))
-    r.check(reservas() == [], "03.sem_reserva", str(reservas()))
+    r.check(barradas() == [] and reservas() == [], "03.sem_descarte",
+            str(barradas() + reservas()))
 
 
 def test_04_c3_fada_promocoes_cupb_nao_cria(r):
     async def corpo(c):
-        await CS.publicar(ml_cupb(FADA_PROMOS, T_FADA_P30))
+        await pela_entrada(ml_cupb(FADA_PROMOS, T_FADA_P30))
     c = cenario(corpo)
-    rs = reservas()
+    b = barradas()
     r.check(no_canal(c) == 0, "04.nenhum_post", str(c.ids))
-    r.check(len(rs) == 1 and "motivo=CUPOM_SEM_CODIGO" in rs[0], "04.reservada", str(rs))
+    r.check(len(b) == 1 and f"chat={FADA_PROMOS}" in b[0], "04.descartada", str(b))
 
 
 def test_05_c4_c5_c6_quem_manda_primeiro_cria(r):
@@ -207,17 +271,17 @@ def test_05_c4_c5_c6_quem_manda_primeiro_cria(r):
         com_codigo = CS.msg(PROMOTOM, "🎟 Cupom Shopee R$ 20 OFF: PROMO20\n"
                             "https://s.shopee.com.br/cod", cupons=["PROMO20"])
         s["cod"] = enriquecer(com_codigo).ofertas
-        await CS.publicar(com_codigo)
+        await pela_entrada(com_codigo)
         s["n_cod"] = no_canal(c)
         campanha = CS.msg(PROMOTOM, "🚨 SHOPEE FIGURINHAS\n\nColecione e ganhe cupons\n"
                           "https://s.shopee.com.br/fig",
                           urls_longas=[CS.m_url("figurinhas", "an_1")])
         s["camp"] = enriquecer(campanha).ofertas
-        await CS.publicar(campanha)
+        await pela_entrada(campanha)
         s["n_camp"] = no_canal(c)
         prod = produto(FUMOTOM, "22593482107")
         s["prod"] = enriquecer(prod).ofertas
-        await CS.publicar(prod)
+        await pela_entrada(prod)
         s["n_prod"] = no_canal(c)
     c = cenario(corpo)
     r.check(any("|cup|" in o for o in s["cod"]), "05.c4.ancora_com_codigo", str(s["cod"]))
@@ -226,7 +290,8 @@ def test_05_c4_c5_c6_quem_manda_primeiro_cria(r):
             str(s["camp"]))
     r.check(s["n_camp"] == 2, "05.c5.promotom_campanha_cria", str(c.ids))
     r.check(s["n_prod"] == 3, "05.c6.fumotom_produto_cria", str(s["prod"]))
-    r.check(reservas() == [], "05.sem_reserva", str(reservas()))
+    r.check(barradas() == [] and reservas() == [], "05.sem_descarte",
+            str(barradas() + reservas()))
 
 
 def test_06_c7_samuel_produtos_06_12_nao_criam(r):
@@ -235,7 +300,7 @@ def test_06_c7_samuel_produtos_06_12_nao_criam(r):
     async def corpo(c):
         for i in range(6):
             n = produto(SAMUEL, f"4525{i}0001")
-            await CS.publicar(n)
+            await pela_entrada(n)
             s.setdefault("vinc", []).append(origem.consultar(SAMUEL, n.msg_id))
     c = cenario(corpo)
     rs = reservas()
@@ -245,40 +310,50 @@ def test_06_c7_samuel_produtos_06_12_nao_criam(r):
             "06.reservadas", str(rs))
 
 
-def test_07_c8_promotom_cupb_soma_no_post_da_fada(r):
+def _post_da_fada_e_promotom(texto_promotom, fada_id):
+    """O post vivo da Fada dos Cupons e, depois, a Promotom com o mesmo
+    cupom sem código (âncora `mercadolivre|cupb|p:30`). `fada_id` único por
+    teste: a idempotência da entrada (chat:msg_id) vive no processo."""
     s = {}
 
     async def corpo(c):
-        await CS.publicar(ml_cupb(FADA_CUPONS, T_FADA_P30, msg_id=19400))
-        s["post"] = origem.consultar(FADA_CUPONS, 19400)
-        p = ml_cupb(PROMOTOM, T_PROMOTOM_P30)
+        fada = ml_cupb(FADA_CUPONS, T_FADA_P30, msg_id=fada_id)
+        await pela_entrada(fada)
+        s["post"] = origem.consultar(FADA_CUPONS, fada_id)
+        s["antes"] = (db_get_post(s["post"]) or {}).get("texto")
+        s["edits_antes"] = len(c.edits)
+        CS.MOTIVOS.clear()
+        p = ml_cupb(PROMOTOM, texto_promotom)
         s["ofertas"] = enriquecer(p).ofertas
-        await CS.publicar(p)
-        s["vinc"] = origem.consultar(PROMOTOM, p.msg_id)
-    c = cenario(corpo)
-    r.check(s["ofertas"] == ["mercadolivre|cupb|p:30"], "07.mesma_ancora", str(s["ofertas"]))
-    r.check(no_canal(c) == 1, "07.um_post", str(c.ids))
-    r.check(s["post"] and s["vinc"] == s["post"], "07.vinculo_registrado",
-            f"{s['post']} {s['vinc']}")
-    r.check(reservas() == [], "07.sem_reserva", str(reservas()))
-
-
-def test_08_c9_renascimento_do_promotom_nao_cria(r):
-    s = {}
-
-    async def corpo(c):
-        await CS.publicar(ml_cupb(FADA_CUPONS, T_FADA_P30, msg_id=19400))
-        s["post"] = origem.consultar(FADA_CUPONS, 19400)
-        p = ml_cupb(PROMOTOM, "Voltou! " + T_PROMOTOM_P30)
-        await CS.publicar(p)
+        await pela_entrada(p)
         s["vinc"] = origem.consultar(PROMOTOM, p.msg_id)
         s["motivos"] = list(CS.MOTIVOS)
-    c = cenario(corpo)
-    rs = reservas()
-    r.check("RENASCIMENTO" in s["motivos"], "08.decisao_renascer", str(s["motivos"]))
-    r.check(no_canal(c) == 1, "08.nenhum_post_novo", str(c.ids))
-    r.check(len(rs) == 1 and "motivo=CUPOM_SEM_CODIGO" in rs[0], "08.reservada", str(rs))
-    r.check(s["vinc"] == s["post"], "08.soma_no_post_vivo", f"{s['post']} {s['vinc']}")
+        e = db_get_post(s["post"]) or {}
+        s.update(depois=e.get("texto"), lider=(e.get("lider"), e.get("lider_msg")),
+                 edits=len(c.edits) - s["edits_antes"])
+    return s, cenario(corpo)
+
+
+def test_07_c8_promotom_cupb_nao_entra_no_post_da_fada(r):
+    s, c = _post_da_fada_e_promotom(T_PROMOTOM_P30 + "\n\n🔥 Corre que acaba!", 19401)
+    r.check(s["ofertas"] == ["mercadolivre|cupb|p:30"], "07.mesma_ancora", str(s["ofertas"]))
+    r.check(no_canal(c) == 1 and s["edits"] == 0, "07.um_post_intocado",
+            f"{c.ids} edits={s['edits']}")
+    r.check(not s["vinc"], "07.nao_se_liga", str(s["vinc"]))
+    r.check(s["motivos"] == [], "07.nem_chega_a_decidir", str(s["motivos"]))
+    r.check(s["post"] and s["depois"] == s["antes"] and s["lider"] == (FADA_CUPONS, 19401),
+            "07.texto_e_lider_da_fada", f"{s['lider']}")
+    r.check(len(barradas()) == 1, "07.descartada", str(barradas()))
+
+
+def test_08_c9_voltou_da_promotom_nao_entra(r):
+    s, c = _post_da_fada_e_promotom("Voltou! " + T_PROMOTOM_P30, 19403)
+    r.check(s["post"] and no_canal(c) == 1 and s["edits"] == 0,
+            "08.nenhum_post_novo_nem_edicao",
+            f"{c.ids} edits={s['edits']}")
+    r.check(not s["vinc"] and s["motivos"] == [], "08.nao_se_liga_nem_decide",
+            f"{s['vinc']} {s['motivos']}")
+    r.check(len(barradas()) == 1, "08.descartada", str(barradas()))
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -533,6 +608,207 @@ def test_17_s3_legado_samuel_lider_presente(r):
     r.check(S.lider(p) == (SAMUEL, 132700), "17.samuel_segue_lider", str(S.lider(p)))
     r.check(f.buscas == [] and d.deletes == [] and d.edits == s["edits"]
             and s["r"] == [], "17.nada_muda", f"{f.buscas} {d.deletes} {d.edits}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# RESERVA DE REATIVAÇÃO — quem não pode criar não gasta a de quem pode
+# ══════════════════════════════════════════════════════════════════
+def test_18_voltou_da_promotom_nao_gasta_a_reserva_da_fada(r):
+    """A deduplicação reserva o "voltou" por identidade (10 min p/ cupom).
+    Barrado só na publicação, o "voltou" da Promotom gastaria a reserva e o
+    da Fada, logo depois, cairia como REATIVACAO_FLOOD: nenhum post."""
+    s = {}
+
+    async def corpo(c):
+        await pela_entrada(ml_cupb(PROMOTOM, "Voltou! " + T_PROMOTOM_P30))
+        s["n_promotom"] = no_canal(c)
+        fada = ml_cupb(FADA_CUPONS, "Voltou! " + T_FADA_P30, msg_id=19402)
+        await pela_entrada(fada)
+        s["post"] = origem.consultar(FADA_CUPONS, 19402)
+    c = cenario(corpo)
+    r.check(s["n_promotom"] == 0 and len(barradas()) == 1, "18.promotom_descartada",
+            str(barradas()))
+    r.check(not linhas("REATIVACAO_FLOOD"), "18.sem_flood", str(linhas("REATIVACAO")))
+    r.check(no_canal(c) == 1 and s["post"], "18.a_fada_cria", str(c.ids))
+
+
+def test_19_voltou_do_samuel_nao_gasta_a_reserva(r):
+    """O Samuel nunca cria nem renasce post: o "voltou" dele (cupom COM
+    código, que entra para a imagem) não reserva a reativação."""
+    s = {}
+    T = "Voltou! 🎟 Cupom Mercado Livre 30% OFF acima de R$119: 7NMELI\nhttps://meli.la/{}"
+
+    async def corpo(c):
+        sam = CS.msg(SAMUEL, T.format("sam"), cupons=["7NMELI"], plat="mercadolivre",
+                     msg_id=132868)
+        s["ofertas"] = enriquecer(sam).ofertas
+        await pela_entrada(sam)
+        s["n_samuel"] = no_canal(c)
+        prom = CS.msg(PROMOTOM, T.format("prom"), cupons=["7NMELI"], plat="mercadolivre")
+        await pela_entrada(prom)
+        s["post"] = origem.consultar(PROMOTOM, prom.msg_id)
+    c = cenario(corpo)
+    r.check(any("|cup|" in o for o in s["ofertas"]), "19.cupom_com_codigo", str(s["ofertas"]))
+    r.check(s["n_samuel"] == 0 and len(reservas()) == 1, "19.samuel_nao_cria",
+            str(reservas()))
+    r.check(not linhas("REATIVACAO_FLOOD"), "19.sem_flood", str(linhas("REATIVACAO")))
+    r.check(no_canal(c) == 1 and s["post"], "19.a_promotom_cria", str(c.ids))
+
+
+# ══════════════════════════════════════════════════════════════════
+# IMAGEM DO SAMUEL — troca a foto ruim (Promotom/Fumotom), a de outro fica
+# ══════════════════════════════════════════════════════════════════
+def test_20_samuel_imagem_por_dono_da_foto(r):
+    casos = ((PROMOTOM, True, TROCA_UPGRADE), (FUMOTOM, True, TROCA_UPGRADE),
+             ("", True, TROCA_POST_SEM_MIDIA),
+             (FADA_PROMOS, False, PRESERVA_MESMA_CLASSE),
+             (FADA_CUPONS, False, PRESERVA_MESMA_CLASSE))
+    for dono, troca, motivo in casos:
+        d = _decidir(SAMUEL, _estado(dono), composicao="IGUAL", so_imagem=True)
+        r.check((d.acao, d.motivo) == ("IGNORAR", "FONTE_SO_IMAGEM")
+                and bool(d.trocar_midia) == troca and d.motivo_midia == motivo,
+                f"20.{dono or 'sem_foto'}", f"{d.acao} {d.trocar_midia} {d.motivo_midia}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# EDIÇÃO
+# ══════════════════════════════════════════════════════════════════
+def test_21_edicao_de_cupom_sem_codigo_da_promotom(r):
+    s = {}
+
+    async def corpo(c):
+        p = ml_cupb(PROMOTOM, T_PROMOTOM_P30)
+        await pela_entrada(p, is_edit=True)
+        s["vinc"] = origem.consultar(PROMOTOM, p.msg_id)
+    c = cenario(corpo)
+    r.check(no_canal(c) == 0 and not s["vinc"] and len(barradas()) == 1,
+            "21.edicao_descartada", f"{c.ids} {barradas()}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# MISTA — cupom com código + cupom sem código na mesma mensagem
+# ══════════════════════════════════════════════════════════════════
+# O exemplo do Léo: com código na mensagem, o item sem código não vira
+# âncora (só `shopee|cup|SHOPEE20`) — a mista é vista pelos itens do texto.
+T_MISTA = ("Próximos Cupons, resgate agora e use meia-noite\n\n"
+           "•30% OFF Mercado Livre\nhttps://meli.la/1M4yad2\n\n"
+           "•R$ 20 OFF em R$ 60 Shopee: `SHOPEE20`\nhttps://s.shopee.com.br/sh20")
+T_MISTA_ML = ("Cupons Mercado Livre\n\n20% OFF em Livros: `MELIRC`\n"
+              "https://meli.la/livros\n\n30% OFF Moda, resgate aqui:\n"
+              "https://meli.la/moda")
+MISTAS = ((T_MISTA, "SHOPEE20", "shopee"), (T_MISTA_ML, "MELIRC", "mercadolivre"))
+
+
+def mistas():
+    return linhas("motivo=CUPOM_SEM_CODIGO_SO_DA_FADA_MISTA")
+
+
+def test_22_mista_de_outra_fonte_e_descartada_inteira(r):
+    s = {"of": [], "vinc": []}
+
+    async def corpo(c):
+        for chat in (PROMOTOM, FADA_PROMOS, FUMOTOM, SAMUEL):
+            for texto, cod, plat in MISTAS:
+                n = CS.msg(chat, texto, cupons=[cod], plat=plat)
+                s["of"].append(enriquecer(n).ofertas)
+                await pela_entrada(n)
+                s["vinc"].append(origem.consultar(chat, n.msg_id))
+    c = cenario(corpo)
+    r.check(all(of and all("|cup|" in o for o in of) for of in s["of"]),
+            "22.ancora_so_do_codigo", str(s["of"]))
+    r.check(no_canal(c) == 0 and not any(s["vinc"]), "22.nenhum_post_nem_vinculo",
+            f"{c.ids} {s['vinc']}")
+    r.check(len(mistas()) == 8 and len(barradas()) == 8, "22.descartadas_como_mista",
+            str(barradas()))
+    r.check(not reservas() and not linhas("REATIVACAO"), "22.nada_alem_do_descarte",
+            str(reservas()))
+
+
+def test_23_mista_da_fada_dos_cupons_cria(r):
+    s = {}
+
+    async def corpo(c):
+        for texto, cod, plat in MISTAS:
+            CS._zerar_banco()
+            n = CS.msg(FADA_CUPONS, texto, cupons=[cod], plat=plat)
+            await pela_entrada(n)
+            s[cod] = origem.consultar(FADA_CUPONS, n.msg_id)
+    c = cenario(corpo)
+    r.check(no_canal(c) == 2 and all(s.values()), "23.cria", f"{c.ids} {s}")
+    r.check(barradas() == [], "23.sem_descarte", str(barradas()))
+
+
+# Cupons COM código de dois ou mais links: textos REAIS do t.me/s (com a
+# crase do código, como o pipeline os vê) e dois layouts legítimos.
+T_116810 = ("Cupom Shopee\n\nR$ 150 OFF em R$ 999: `3SQU3NT41212`\n\n-Resgate aqui:\n"
+            "https://s.shopee.com.br/70GSVaUJxC\n\n-Link carrinho:\n"
+            "https://s.shopee.com.br/7fW9IpEnZG\n\n-Anúncio")
+T_116814 = ("Cupom Mercado Livre 20% OFF, Limite de R$ 300 OFF: `LOGITECHG20`\n\n"
+            "https://meli.la/1WHvKV2\n\n-Mouse Logitech G PRO 2 LIGHTSPEED Wireless "
+            "44K DPI = R$ 387\nhttps://meli.la/14szBCB\n\n-Mouse Logitech G PRO X "
+            "Superlight 2 DEX SE Wireless = R$ 559 (Sem Juros)\nhttps://meli.la/27hDxhW"
+            "\n\n-Anúncio")
+T_133191 = ("🔥 **Cupons Mercado Livre**\n\n🎟 **R$ 250 OFF** acima de **R$ 1599**: "
+            "`57MELI`\n👉 Lista: https://meli.la/1nRRtv3\n\n🎟 **R$ 190 OFF** acima de "
+            "**R$ 899**: `QEMELI1`\n👉 Lista: https://meli.la/17bKPgH\n\nanúncio")
+T_CODIGO_DEPOIS = ("Cupom 10% OFF Amazon\n\nResgate: https://amzn.to/res10\n"
+                   "Código: `AMZ10`\nCarrinho: https://amzn.to/car10")
+T_MESMO_CUPOM = ("Cupom Shopee R$ 20 OFF em R$ 60: `SH0P20`\nhttps://s.shopee.com.br/a20"
+                 "\n\nResgate o cupom de R$ 20 OFF em R$ 60 aqui:\n"
+                 "https://s.shopee.com.br/b20")
+LEGITIMOS = ((116810, T_116810, ["3SQU3NT41212"], "shopee"),
+             (116814, T_116814, ["LOGITECHG20"], "mercadolivre"),
+             # em produção o Samuel 133191 registrou só QEMELI1: o 57MELI
+             # é reconhecido pela posição de código do item
+             (133191, T_133191, ["QEMELI1"], "mercadolivre"),
+             (90001, T_CODIGO_DEPOIS, ["AMZ10"], "amazon"),
+             (90002, T_MESMO_CUPOM, ["SH0P20"], "shopee"))
+
+
+def test_24_cupom_com_codigo_de_varios_links_nao_e_mista(r):
+    s = {}
+
+    async def corpo(c):
+        for mid, texto, cods, plat in LEGITIMOS:
+            CS._zerar_banco()
+            n = CS.msg(PROMOTOM, texto, cupons=cods, plat=plat, msg_id=mid)
+            await pela_entrada(n)
+            s[mid] = origem.consultar(PROMOTOM, mid)
+    c = cenario(corpo)
+    r.check(barradas() == [], "24.nenhum_descarte", str(barradas()))
+    r.check(no_canal(c) == len(LEGITIMOS) and all(s.values()), "24.todos_criam",
+            f"{c.ids} {s}")
+
+
+def test_25_edicao_de_mista_da_promotom(r):
+    s = {}
+
+    async def corpo(c):
+        n = CS.msg(PROMOTOM, T_MISTA, cupons=["SHOPEE20"])
+        await pela_entrada(n, is_edit=True)
+        s["vinc"] = origem.consultar(PROMOTOM, n.msg_id)
+    c = cenario(corpo)
+    r.check(no_canal(c) == 0 and not s["vinc"] and len(mistas()) == 1,
+            "25.edicao_descartada", f"{c.ids} {barradas()}")
+
+
+def test_26_contrato_das_ancoras(r):
+    from pipeline.fontes import cupom_sem_codigo_barrado as barrado
+    casos = (
+        (PROMOTOM, ["mercadolivre|cupb|p:30"], "CUPOM_SEM_CODIGO_SO_DA_FADA"),
+        (PROMOTOM, ["mercadolivre|cupb|p:30", "shopee|cupb|frete"],
+         "CUPOM_SEM_CODIGO_SO_DA_FADA"),
+        (FADA_PROMOS, ["shopee|cup|SH20", "mercadolivre|cupb|p:30"],
+         "CUPOM_SEM_CODIGO_SO_DA_FADA_MISTA"),
+        (PROMOTOM, ["shopee|cup|SH20"], ""),
+        (PROMOTOM, ["shopee|338371559", "shopee|cupb|frete"], ""),
+        (FADA_CUPONS, ["mercadolivre|cupb|p:30", "shopee|cupb|frete"], ""),
+        (FADA_CUPONS, ["shopee|cup|SH20", "mercadolivre|cupb|p:30"], ""),
+        (PROMOTOM, [], ""),
+    )
+    for chat, ofertas, esperado in casos:
+        got = barrado(chat, ofertas)
+        r.check(got == esperado, f"26.{chat}.{'+'.join(ofertas) or 'vazio'}", got)
 
 
 if __name__ == "__main__":

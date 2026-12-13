@@ -29,7 +29,7 @@ from pipeline.identidade import checar_e_marcar
 from pipeline.ingestao import ingerir
 from pipeline.montagem import montar
 from pipeline.normalizacao import normalizar
-from pipeline import curadoria, origem_apagada, reinjecao
+from pipeline import curadoria, fontes, origem_apagada, reinjecao
 from pipeline.publicacao import destino_vivo_de_origem, enviar
 
 
@@ -111,6 +111,12 @@ async def _pipeline(event, is_edit: bool = False) -> None:
     # cupom, exclusivo da publicação nova (P9).
     enr = enriquecer_edicao(norm) if is_edit else enriquecer(norm)
 
+    # ── [Fontes] Cupom sem código só da Fada dos Cupons (regra do dono) ──
+    #    Antes da curadoria e da deduplicação: a barrada não toca em estado
+    #    nenhum — nem na reserva de reativação. O log sai de lá.
+    if not fontes.portao(norm, enr.ofertas, msg_id):
+        return
+
     # ── Curadoria: hardware só com aval (Fada Promoções / Nerd Ofertas) ──
     #    Antes da deduplicação, para a segurada não gastar a reserva de
     #    reativação. Vale também na edição: a de mensagem nunca publicada
@@ -119,7 +125,9 @@ async def _pipeline(event, is_edit: bool = False) -> None:
     if not curadoria.portao(norm, enr, is_edit, event.message,
                             getattr(bruta, "texto", "") or "", getattr(event, "via", None)):
         return
-    if not is_edit:
+    # [Fontes] Fonte SÓ IMAGEM nunca cria nem renasce post: não gasta a
+    # reserva de reativação de quem pode (pipeline.fontes).
+    if not is_edit and not fontes.so_imagem(norm.chat):
         try:
             if not await deve_enviar_async(enr):
                 log_sys.info(

@@ -11,15 +11,18 @@ agora é direta: as camadas são trocadas por falsas que registram cada
 chamada, e o log do funil é gravado.
 
 Pelo caminho REAL de pipeline.orchestrator_pipeline._pipeline; só as
-camadas (ingestão, normalização, enriquecimento, portão da curadoria,
-deduplicação, montagem, publicação) e o log são falsos.
+camadas (ingestão, normalização, enriquecimento, portão de fontes, portão
+da curadoria, deduplicação, montagem, publicação) e o log são falsos.
 
   01  cada caminho de descarte para no ponto certo, com o log de sempre
       (ERRO_INGESTAO, ORIGEM_APAGADA, JA_PROCESSADO, ORIGEM_JA_PUBLICADA,
-      ERRO_NORMALIZAR, NORMALIZACAO_VAZIA, CURADORIA, DEDUP, ERRO_DEDUP,
-      ERRO_MONTAR) e a CONCLUSAO chega a enviar com is_edit=False
+      ERRO_NORMALIZAR, NORMALIZACAO_VAZIA, FONTES, CURADORIA, DEDUP,
+      ERRO_DEDUP, ERRO_MONTAR) e a CONCLUSAO chega a enviar com
+      is_edit=False; o portão de fontes vem ANTES da curadoria e da
+      deduplicação; fonte SÓ IMAGEM pula a deduplicação e vai à publicação
   02  EDIÇÃO: sem idempotência, sem origem-já-publicada, sem deduplicação;
-      enriquecer_edicao; chega a enviar com is_edit=True
+      enriquecer_edicao; o portão de fontes vale; chega a enviar com
+      is_edit=True
   03  NORMALIZACAO_VAZIA com pedido transitório agenda UMA reinjeção; sem
       pedido, nenhuma
   04  a reinjeção da curadoria (prova no banco) pula a idempotência
@@ -56,6 +59,12 @@ class _Bruta:
 class _Norm:
     def __init__(self, chat, mid):
         self.chat, self.mid = chat, mid
+
+
+class _Enr(str):
+    """Enriquecimento falso: compara como o texto de sempre e traz as
+    âncoras que o portão de fontes lê."""
+    ofertas = ("shopee|cup|CAMINHO",)
 
 
 class Camadas:
@@ -99,11 +108,19 @@ class Camadas:
 
     def enriquecer(self, norm):
         self.chamadas.append(("enriquecer", norm.mid))
-        return f"ENR:{norm.mid}"
+        return _Enr(f"ENR:{norm.mid}")
 
     def enriquecer_edicao(self, norm):
         self.chamadas.append(("enriquecer_edicao", norm.mid))
-        return f"ENR_EDICAO:{norm.mid}"
+        return _Enr(f"ENR_EDICAO:{norm.mid}")
+
+    def fontes_portao(self, norm, ofertas, msg_id):
+        self.chamadas.append(("fontes.portao", norm.mid, tuple(ofertas), msg_id))
+        return self.caminho != "FONTES"
+
+    def so_imagem(self, chat):
+        self.chamadas.append(("fontes.so_imagem", chat))
+        return self.caminho == "SO_IMAGEM"
 
     def portao(self, norm, enr, is_edit, mensagem, texto, via):
         self.chamadas.append(("portao", enr, is_edit, texto, via))
@@ -148,7 +165,7 @@ class Log:
 def executar(caminho, mid, *, is_edit=False, via=None, **kw):
     cam, log = Camadas(caminho, **kw), Log()
     nomes = ("ingerir", "origem_apagada", "checar_e_marcar", "destino_vivo_de_origem",
-             "normalizar", "enriquecer", "enriquecer_edicao", "curadoria",
+             "normalizar", "enriquecer", "enriquecer_edicao", "fontes", "curadoria",
              "deve_enviar_async", "montar", "enviar", "reinjecao", "log_sys")
     orig = {n: getattr(op, n) for n in nomes}
     op.ingerir = cam.ingerir
@@ -157,6 +174,7 @@ def executar(caminho, mid, *, is_edit=False, via=None, **kw):
     op.destino_vivo_de_origem = cam.destino_vivo
     op.normalizar = cam.normalizar
     op.enriquecer, op.enriquecer_edicao = cam.enriquecer, cam.enriquecer_edicao
+    op.fontes = _pytypes.SimpleNamespace(portao=cam.fontes_portao, so_imagem=cam.so_imagem)
     op.curadoria = _pytypes.SimpleNamespace(portao=cam.portao, reinjecao=cam.reinjecao)
     op.deve_enviar_async, op.montar, op.enviar = cam.deve_enviar, cam.montar, cam.enviar
     op.reinjecao = _pytypes.SimpleNamespace(agendar=cam.agendar)
@@ -191,11 +209,16 @@ def _novo_ate(mid, ponto):
     seq = [("ingerir", mid), ("apagada", CHAT, mid), ("curadoria.reinjecao", mid),
            ("checar_e_marcar", f"{CHAT}:{mid}"), ("destino_vivo", CHAT, mid),
            ("normalizar", mid), ("enriquecer", mid),
+           ("fontes.portao", mid, _Enr.ofertas, mid),
            ("portao", f"ENR:{mid}", False, "texto da fonte", None),
+           ("fontes.so_imagem", CHAT),
            ("deve_enviar", f"ENR:{mid}"), ("montar", mid),
            ("enviar", f"MONTADA:{mid}", f"ENR:{mid}", False)]
+    if ponto == "so_imagem":            # SÓ IMAGEM: sem deduplicação
+        return seq[:10] + seq[11:]
     fim = {"ingerir": 1, "apagada": 2, "checar_e_marcar": 4, "destino_vivo": 5,
-           "normalizar": 6, "portao": 8, "deve_enviar": 9, "montar": 10, "enviar": 11}[ponto]
+           "normalizar": 6, "fontes": 8, "portao": 9, "deve_enviar": 11, "montar": 12,
+           "enviar": 13}[ponto]
     return seq[:fim]
 
 
@@ -207,11 +230,13 @@ def test_01_caminhos_da_mensagem_nova(r):
         "ORIGEM_JA_PUBLICADA": ("destino_vivo", [None]),
         "ERRO_NORMALIZAR": ("normalizar", ["entrou", ("error", "❌ normalizar: normalização quebrou")]),
         "NORMALIZACAO_VAZIA": ("normalizar", ["entrou", None]),
+        "FONTES": ("fontes", ["entrou"]),
         "CURADORIA": ("portao", ["entrou"]),
         "DEDUP": ("deve_enviar", ["entrou", None]),
         "ERRO_DEDUP": ("deve_enviar", ["entrou", ("error", "❌ deve_enviar: dedup quebrou")]),
         "ERRO_MONTAR": ("montar", ["entrou", ("error", "❌ montar: montagem quebrou")]),
         "CONCLUSAO": ("enviar", ["entrou"]),
+        "SO_IMAGEM": ("so_imagem", ["entrou"]),
     }
     for i, (caminho, (ponto, log_esperado)) in enumerate(casos.items()):
         mid = 7000 + i
@@ -232,13 +257,16 @@ def test_01_caminhos_da_mensagem_nova(r):
 
 def test_02_edicao_sem_idempotencia_sem_dedup(r):
     for i, caminho in enumerate(("CONCLUSAO", "DEDUP", "ERRO_DEDUP", "JA_PROCESSADO",
-                                 "ORIGEM_JA_PUBLICADA")):
+                                 "ORIGEM_JA_PUBLICADA", "SO_IMAGEM", "FONTES")):
         mid = 7100 + i
         chamadas, linhas = executar(caminho, mid, is_edit=True)
         esperado = [("ingerir", mid), ("apagada", CHAT, mid), ("normalizar", mid),
                     ("enriquecer_edicao", mid),
+                    ("fontes.portao", mid, _Enr.ofertas, mid),
                     ("portao", f"ENR_EDICAO:{mid}", True, "texto da fonte", None),
                     ("montar", mid), ("enviar", f"MONTADA:{mid}", f"ENR_EDICAO:{mid}", True)]
+        if caminho == "FONTES":           # a edição barrada para no portão de fontes
+            esperado = esperado[:5]
         r.check(chamadas == esperado, f"02.{caminho}.edicao_vai_a_publicacao", f"{chamadas}")
         r.check(linhas == [_entrou(mid, edit=True)], f"02.{caminho}.log", f"{linhas}")
 

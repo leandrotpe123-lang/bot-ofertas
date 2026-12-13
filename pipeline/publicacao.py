@@ -42,7 +42,6 @@ from pipeline import familia
 from pipeline import origem
 from pipeline import origem_apagada
 from pipeline import retencao_cupons
-from pipeline.cupom_lancamento import candidato as _so_cupom_sem_codigo
 from pipeline.natureza import natureza
 from pipeline.resolucao_identidade import eh_chave_produto
 from pipeline.montagem import MensagemMontada, materializar_imagem
@@ -59,24 +58,19 @@ from pipeline.publicacao_log import _log_decisao
 
 
 def _criacao_reservada(montada, norm, ofertas) -> bool:
-    """[Fontes] Regra do dono (12/12/2026): quem NÃO cria post — a fonte
-    só imagem (nunca) e o cupom SEM código (toda âncora `cupb`) de fonte
-    fora de config.CRIADORES_CUPOM_SEM_CODIGO. Vale para as duas rotas de
-    post novo (novo envio e renascimento); somar num post que já existe
-    segue livre. Reservada: registra no log e nada publica."""
+    """[Fontes] Regra do dono (12/12/2026): a fonte SÓ IMAGEM
+    (config.FONTES_SO_IMAGEM) nunca cria post. Vale para as duas rotas de
+    post novo (novo envio e renascimento). Reservada: registra no log e
+    nada publica. O cupom sem código de fora da Fada dos Cupons nem chega
+    aqui: é descartado na entrada (pipeline.fontes)."""
     if norm is None:
         return False
     chat = str(getattr(norm, "chat", "") or "")
-    if chat in config.FONTES_SO_IMAGEM:
-        motivo = "FONTE_SO_IMAGEM"
-    elif (_so_cupom_sem_codigo(ofertas)
-          and chat not in config.CRIADORES_CUPOM_SEM_CODIGO):
-        motivo = "CUPOM_SEM_CODIGO"
-    else:
+    if chat not in config.FONTES_SO_IMAGEM:
         return False
     log_out.info(
         f"🚫 [CRIACAO_RESERVADA] id={montada.msg_id} chat={chat} "
-        f"motivo={motivo} — esta fonte não cria este post; nada publicado")
+        f"motivo=FONTE_SO_IMAGEM — esta fonte não cria post; nada publicado")
     return True
 
 
