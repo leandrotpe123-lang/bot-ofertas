@@ -27,6 +27,7 @@ import time
 from dataclasses import replace
 from typing import Optional
 
+import config
 import globals as g
 import medicao_desempenho
 
@@ -54,6 +55,23 @@ from pipeline.publicacao_aplicadores import (
 )
 from pipeline.publicacao_estado import destino_vivo_de_origem
 from pipeline.publicacao_log import _log_decisao
+
+
+def _criacao_reservada(montada, norm, ofertas) -> bool:
+    """[Fontes] Regra do dono (12/12/2026): a fonte SÓ IMAGEM
+    (config.FONTES_SO_IMAGEM) nunca cria post. Vale para as duas rotas de
+    post novo (novo envio e renascimento). Reservada: registra no log e
+    nada publica. O cupom sem código de fora da Fada dos Cupons nem chega
+    aqui: é descartado na entrada (pipeline.fontes)."""
+    if norm is None:
+        return False
+    chat = str(getattr(norm, "chat", "") or "")
+    if chat not in config.FONTES_SO_IMAGEM:
+        return False
+    log_out.info(
+        f"🚫 [CRIACAO_RESERVADA] id={montada.msg_id} chat={chat} "
+        f"motivo=FONTE_SO_IMAGEM — esta fonte não cria post; nada publicado")
+    return True
 
 
 def _mesma_fonte_repostou(norm, msg_id_rel: int, ofertas) -> bool:
@@ -451,6 +469,9 @@ async def _enviar_inner(montada: MensagemMontada,
                 mesma_fonte = (not is_edit
                                and _mesma_fonte_repostou(norm, msg_id_rel,
                                                          ofertas))
+                # [Fontes] FATO de origem, congelado como os outros: a fonte
+                # é SÓ IMAGEM (config.FONTES_SO_IMAGEM). A regra é da decisão.
+                so_imagem = str(norm.chat) in config.FONTES_SO_IMAGEM
                 d = decidir(norm, montada, score, estado, agora, is_edit,
                             midia_key_aceita=chave_aceita,
                             midia_candidata=norm.tem_midia,
@@ -458,7 +479,8 @@ async def _enviar_inner(montada: MensagemMontada,
                             destino_post=destino_post,
                             composicao=composicao,
                             retencao=composta is not None,
-                            mesma_fonte=mesma_fonte)
+                            mesma_fonte=mesma_fonte,
+                            so_imagem=so_imagem)
 
                 # ══ [E5.0] PORTÃO A — MATERIALIZAÇÃO SOB DEMANDA ══
                 # Só quando a política AUTORIZOU tocar a imagem
@@ -486,7 +508,8 @@ async def _enviar_inner(montada: MensagemMontada,
                                     destino_post=destino_post,
                                     composicao=composicao,
                                     retencao=composta is not None,
-                                    mesma_fonte=mesma_fonte)
+                                    mesma_fonte=mesma_fonte,
+                                    so_imagem=so_imagem)
 
                 # [ML lista] Só a EVOLUÇÃO leva o texto composto. Na
                 # SINCRONIZAÇÃO o líder espelha a PRÓPRIA mensagem e o
@@ -574,6 +597,8 @@ async def _enviar_inner(montada: MensagemMontada,
                             identity)
 
                     if d.acao == "RENASCER":
+                        if _criacao_reservada(montada, norm, ofertas):
+                            return True
                         # Reativação em ciclo vivo → post NOVO. Absorve a
                         # UNIÃO (família antiga + candidato) para que o
                         # INSERT OR REPLACE em oferta_index reaponte TODAS
@@ -650,6 +675,8 @@ async def _enviar_inner(montada: MensagemMontada,
     # passou pelo Portão A (todas chegam com trocar_midia=False ou sem
     # decisão nenhuma), então não há dupla materialização. A fachada
     # tolera norm=None e devolve None sem tocar a rede.
+    if _criacao_reservada(montada, norm, ofertas):
+        return True
     montada = replace(montada, imagem=await materializar_imagem(norm))
     return await _aplicar_novo_envio(
         montada, norm, ofertas, score, identity,

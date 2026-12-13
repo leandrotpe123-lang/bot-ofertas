@@ -111,7 +111,8 @@ def decidir(norm, montada, score: int, estado: dict | None,
             destino_post: bool | None = None,
             composicao: str | None = None,
             retencao: bool = False,
-            mesma_fonte: bool | None = None) -> Decisao:
+            mesma_fonte: bool | None = None,
+            so_imagem: bool = False) -> Decisao:
     """Decide a ação para um candidato: PUBLICAR (sem estado vivo),
     EVOLUIR ou IGNORAR (com estado). Não executa nada.
 
@@ -150,6 +151,15 @@ def decidir(norm, montada, score: int, estado: dict | None,
     produto, é mensagem NOVA, outra mensagem da MESMA fonte já está
     ligada a este post (esta ainda não) e o texto novo difere do de
     todas elas. `None`/False preserva byte a byte o comportamento
+    anterior.
+
+    [Fontes] `so_imagem` é FATO do orquestrador: o candidato vem de uma
+    fonte SÓ IMAGEM (config.FONTES_SO_IMAGEM — regra do dono, 12/12/2026).
+    O texto dela nunca entra no post (nem evolução, nem sincronização, nem
+    renascimento): a decisão é IGNORAR, e só a imagem segue a política de
+    mídia, com a trava de composição de [24423]. Ciclo morto não muda
+    (edição → IGNORAR; mensagem nova → PUBLICAR, que o portão de criação
+    da publicação barra). False preserva byte a byte o comportamento
     anterior."""
     if not estado:
         return Decisao(PUBLICAR, "SEM_ESTADO")
@@ -216,6 +226,18 @@ def decidir(norm, montada, score: int, estado: dict | None,
                            na_janela=na_janela, score_atual=score_atual)
         return Decisao(PUBLICAR, "JANELA_ENCERRADA_NOVO_CICLO",
                        na_janela=na_janela, score_atual=score_atual)
+
+    # ══ FONTE SÓ IMAGEM — regra do dono (12/12/2026) ══
+    # O TEXTO dela nunca entra no post: nem evolução, nem sincronização,
+    # nem renascimento. A IMAGEM segue a política, com a mesma trava de
+    # composição de [24423]: quem não representa o que o post exibe não
+    # fala pela mídia dele. Ciclo morto saiu acima, congelado.
+    if so_imagem:
+        if composicao in ("REDUZ", "PARCIAL") or retencao:
+            trocar_midia, motivo_midia = False, PRESERVA_COMPOSICAO
+        return _com_midia(Decisao(IGNORAR, "FONTE_SO_IMAGEM",
+                                  na_janela=na_janela,
+                                  score_atual=score_atual))
 
     # ══ RENASCIMENTO — regra de negócio F-R (#1) ══
     # Ciclo vivo + sinal explícito de retorno ("voltou", "restock"...):

@@ -115,4 +115,7 @@ def test_04_teto_de_um_lado_so_continua_juntando(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom',))
     sys.exit(rodar(globals(), "TETO DO PERCENTUAL · 20% limite 50 ≠ 20% limite 100"))

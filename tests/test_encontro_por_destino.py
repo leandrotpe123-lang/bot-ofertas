@@ -459,6 +459,9 @@ def test_11_ponte_so_com_beneficio_provado(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom',))
     t0 = time.monotonic()
     rc = rodar(globals(), "ENCONTRO POR DESTINO · cupom sem código × evento da mesma página")
     sys.exit(rc)

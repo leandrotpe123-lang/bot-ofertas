@@ -257,4 +257,7 @@ def test_14_guardas_da_regra_estreita(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom',))
     sys.exit(rodar(globals(), "CUPOM SEM CÓDIGO · correções da sombra de 14/10"))

@@ -315,4 +315,7 @@ def test_09_pela_entrada_real(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "CANAL DE CUPONS · primeiro vencedor, independente da fonte"))

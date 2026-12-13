@@ -978,11 +978,11 @@ def test_29_excecao_sem_vinculo_e_vinculo_que_nao_para(r):
             origem_apagada.sucessao)
     uma_real = origem_apagada._uma
 
-    async def uma_espia(chat, mid):
+    async def uma_espia(chat, mid, **kw):     # kw: o `motivo` de apagadas
         vistos.append(mid)
         if mid == 990001:
             raise RuntimeError("quebrou")
-        return await uma_real(chat, mid)
+        return await uma_real(chat, mid, **kw)
 
     def desvincular_que_muda(chat, mid, dest, ts):
         desvinc.append(dest)

@@ -33,7 +33,9 @@ CORPUS REAL (t.me/s, texto e códigos monoespaçados fiéis): Promotom
       união; canal de cupons igual
   05  ordem inversa (lista antes): UM post, o mecanismo não substitui
   06  real de 01/10: Promotom 110373 → Samuel 118773 dentro da janela:
-      UM post, editado, nada some (antes: BLOQUEADO)
+      UM post, nada some; desde a regra de fontes (12/12/2026) o Samuel é
+      só imagem e o texto dele não entra (antes: editado para as listas;
+      antes disso: BLOQUEADO)
   07  sincronização do líder (fonte da lista edita): o bloco retido
       fica; código retido que o líder passa a trazer sai do bloco
   08  o líder tira o PRÓPRIO código: some do post (não é retido)
@@ -272,6 +274,7 @@ def test_06_real_promotom_depois_samuel(r):
     async def corpo(c):
         p = real(PROMOTOM, PROMOTOM_110373, COD_110373, [SEC])
         await E.pub(p, score=26)
+        out["antes"] = c.no_canal(E.GRUPO_DESTINO)[E.principal_de(c, p)].message
         s = real(SAMUEL, SAMUEL_118773, COD_118773,
                  [LISTA.format(14380400 + i) for i in range(8)])
         await E.pub(s, score=22)
@@ -280,7 +283,13 @@ def test_06_real_promotom_depois_samuel(r):
     posts = list(c.no_canal(E.GRUPO_DESTINO).values())
     txt = posts[0].message if posts else ""
     r.check(len(posts) == 1 and out["ids"][0] == out["ids"][1], "06.um_post", str(out))
-    r.check("2AnW4cU" in txt and "OPAECONOMIZEI" in txt, "06.editado_para_as_listas_do_samuel")
+    # [Fontes] Regra do dono (12/12/2026): o Samuel é fonte SÓ IMAGEM — o
+    # texto dele (as listas) nunca entra no post. Antes desta regra o
+    # caso real [24423] editava o post do Promotom para as listas do Samuel
+    # (DESTINO_PREVALECE); agora o post segue com o texto do Promotom.
+    r.check("2AnW4cU" not in txt and "OPAECONOMIZEI" not in txt
+            and txt == out.get("antes"), "06.texto_do_samuel_nao_entra",
+            txt[:200])
     todos = {c.strip() for x in COD_110373 for c in x.split(",")}
     r.check(todos <= _codigos(txt) and "/sec/2U6U32Q" in txt,
             "06.nenhum_cupom_do_promotom_some", txt[-400:])

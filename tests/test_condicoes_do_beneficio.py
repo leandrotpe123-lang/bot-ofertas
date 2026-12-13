@@ -582,4 +582,7 @@ def test_11_pipeline_real_frente_m(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('SamuelF3lipePromo',), texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "CONDIÇÕES DO BENEFÍCIO (E4) · piso, teto e compra máxima com estado"))

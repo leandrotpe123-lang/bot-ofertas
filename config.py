@@ -190,3 +190,14 @@ CURADORIA_AVALISTAS_FONTE = frozenset({GRUPO_ID["fadapromos"]})
 # Lojas em que o aval vale: só onde a identidade de produto é exata.
 CURADORIA_LOJAS_AVAL = frozenset({"amazon", "mercadolivre", "shopee"})
 
+# ── FONTES: quem CRIA post (decisão do Léo, 12/12/2026) ────────────
+# Pelo ID REAL do chat (GRUPO_ID), em texto: é como norm.chat e o vínculo
+# de origem guardam o chat. Cupom SEM código (toda âncora `<plat>|cupb|…`)
+# só entra pela Fada dos Cupons: de outra fonte é descartado na entrada
+# (pipeline.fontes), assim como a mensagem MISTA — cupom com código e, junto,
+# cupom sem código. Campanha, cupom com código e produto: quem mandar primeiro.
+CRIADORES_CUPOM_SEM_CODIGO = frozenset({str(GRUPO_ID["fadadoscupons"])})
+# Fonte SÓ IMAGEM: nunca cria post, nunca troca o texto e nunca assume o
+# post quando a chefe apaga — só a imagem, pela política de mídia.
+FONTES_SO_IMAGEM = frozenset({str(GRUPO_ID["SamuelF3lipePromo"])})
+
