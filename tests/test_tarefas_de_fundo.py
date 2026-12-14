@@ -217,7 +217,13 @@ _INVENTARIO = {
     ("main.py", "_encerrar", "wait"): "shutdown: drena tasks já existentes (aguardado)",
     ("main.py", "_encerrar", "gather"): "shutdown: tasks de fundo já existentes (aguardado)",
     ("heartbeat_sessao.py", "iniciar", "create_task"): "boot: laço do heartbeat",
-    ("heartbeat_sessao.py", "_laco", "wait_for"): "AGUARDADA (timeout > 0: sem task nova no 3.13)",
+    # [Heartbeat] o ping corre num executor para o timeout nunca o cancelar
+    # (pong de ping cancelado = InvalidStateError no _handle_container do
+    # Telethon, e o resto do contêiner se perde): nasce no 1º ping e a cada
+    # timeout, nunca por ciclo; herda o contexto do laço (boot, sem pedido
+    # transitório — o heartbeat não passa pelo pipeline)
+    ("heartbeat_sessao.py", "pingar", "create_task"): "DO HEARTBEAT: executor dos pings (contexto do laço, boot)",
+    ("heartbeat_sessao.py", "pingar", "wait"): "AGUARDADA com prazo, sem cancelar o ping",
     ("ack_imediato.py", "_ao_update", "call_later"): "CALLBACK: contexto do laço de updates do Telethon (raiz)",
     ("pipeline/orchestrator_fila.py", "_enfileirar", "create_task"): "DONA: a task da fila (lane)",
     ("pipeline/orchestrator_fila.py", "_enfileirar", "add_done_callback"): "CALLBACK: g._buf.discard",

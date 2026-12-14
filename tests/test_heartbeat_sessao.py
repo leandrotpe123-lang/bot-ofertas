@@ -29,6 +29,8 @@ from telethon import TelegramClient, errors, functions  # noqa: E402
 from telethon.network.mtprotosender import MTProtoSender  # noqa: E402
 from telethon.sessions import StringSession  # noqa: E402
 from telethon.tl import types  # noqa: E402
+from telethon.tl.core import TLMessage  # noqa: E402
+from telethon.tl.core.messagecontainer import MessageContainer  # noqa: E402
 
 assert hasattr(TelegramClient, "_dispatch_update"), "telethon FALSO — abortado"
 
@@ -625,6 +627,240 @@ def t21_sem_internals_e_integracao(r):
     r.ok(corpo[i_ack + 1] == "_TASKS_FUNDO['heartbeat'] = heartbeat_sessao.iniciar(client)",
          "instalado logo depois do ack_imediato")
     r.ok(sum("heartbeat_sessao.iniciar" in s for s in corpo) == 1, "uma única instalação")
+
+
+# ── ping estourado: nunca cancelado (prod 14/12/2026 03:02 UTC) ────
+# O Telethon 1.45.0 entrega o pong em `_handle_pong` com set_result SEM
+# conferir cancelled(). Um ping cancelado pelo heartbeat (o wait_for
+# cancelava no timeout) fica pendente no Telethon; o pong que chega depois
+# levanta InvalidStateError DENTRO de `_handle_container`, e o resto do
+# contêiner — updates incluídos — se perde. Prod: 2 timeouts → 2
+# "Unhandled error while processing msgs".
+class _ConexaoQueFecha(_ConexaoFalsa):
+    async def disconnect(self):
+        self._connected = False
+
+
+def _cliente_real():
+    """TelegramClient REAL com o _send_loop REAL sobre uma conexão falsa
+    que nunca responde: o pong só chega quando o teste o entrega."""
+    cli = TelegramClient(StringSession(), 1, "0" * 32)
+    sender = cli._sender
+    sender.auth_key.key = os.urandom(256)
+    sender._connection = _ConexaoQueFecha()
+    sender._user_connected = True
+    envio = asyncio.get_running_loop().create_task(sender._send_loop())
+    return cli, sender, envio
+
+
+def _pings_pendentes(sender):
+    return sorted((s for s in sender._pending_state.values()
+                   if isinstance(s.request, functions.PingRequest)),
+                  key=lambda s: s.msg_id)
+
+
+async def _ate(cond, limite=2.0):
+    fim = time.monotonic() + limite
+    while not cond():
+        if time.monotonic() > fim:
+            raise AssertionError("condição não veio no prazo")
+        await asyncio.sleep(0.005)
+
+
+def _executores():
+    return [t for t in asyncio.all_tasks()
+            if getattr(t.get_coro(), "__qualname__", "").endswith("_executar")]
+
+
+class _CapturaAsyncio(logging.Handler):
+    """'Future/Task exception was never retrieved' e afins do asyncio."""
+
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.linhas = []
+
+    def emit(self, record):
+        if record.levelno >= logging.ERROR:
+            self.linhas.append(record.getMessage())
+
+    def __enter__(self):
+        logging.getLogger("asyncio").addHandler(self)
+        return self
+
+    def __exit__(self, *exc):
+        logging.getLogger("asyncio").removeHandler(self)
+        return False
+
+
+def t22_pong_tardio_nao_perde_o_update_do_mesmo_conteiner(r):
+    """O caso de produção, com o MTProtoSender REAL: o 1º ping estoura o
+    timeout; depois chega UM contêiner com o pong dele e um update."""
+    async def cenario():
+        cli, sender, envio = _cliente_real()
+        hb_t = asyncio.get_running_loop().create_task(
+            hb._laco(cli, 0.01, timeout=0.05, pausa_base=5.0, pausa_max=5.0))
+        try:
+            await _ate(lambda: len(_pings_pendentes(sender)) >= 2)   # 1º estourou
+            p1 = _pings_pendentes(sender)[0]
+            cancelado = p1.future.cancelled()
+            cont = pytypes.SimpleNamespace(msg_id=900, obj=MessageContainer([
+                TLMessage(901, 0, types.Pong(msg_id=p1.msg_id, ping_id=p1.request.ping_id)),
+                TLMessage(902, 0, types.UpdateShort(update=None, date=None))]))
+            try:
+                await sender._process_message(cont)        # o que o _recv_loop faz
+                erro = None
+            except Exception as e:                         # noqa: BLE001
+                erro = type(e).__name__
+            updates = []
+            while not sender._updates_queue.empty():
+                updates.append(type(sender._updates_queue.get_nowait()).__name__)
+            return cancelado, erro, updates, p1.future.done() and not p1.future.cancelled()
+        finally:
+            hb_t.cancel()
+            await asyncio.gather(hb_t, return_exceptions=True)
+            envio.cancel()
+            await asyncio.gather(envio, return_exceptions=True)
+    cancelado, erro, updates, resolvido = _rodar(cenario())
+    r.ok(not cancelado, "o ping que estourou o timeout NÃO foi cancelado")
+    r.ok(erro is None, f"o pong tardio não levanta nada no _handle_container (obtido {erro})")
+    r.ok(updates == ["UpdateShort"], f"o update do mesmo contêiner chega ao bot (obtido {updates})")
+    r.ok(resolvido, "o ping tardio é resolvido com o pong")
+
+
+def t23_cancelar_o_heartbeat_nao_cancela_o_ping_e_nada_fica_orfao(r):
+    """Shutdown com ping em voo (main._encerrar cancela o heartbeat ANTES
+    de desconectar o Telegram): o ping não é cancelado; o pong que chegue
+    antes da desconexão é entregue sem erro; a desconexão resolve o que
+    sobrar; nenhum executor fica vivo; nada 'never retrieved'."""
+    async def cenario():
+        cli, sender, envio = _cliente_real()
+        hb_t = asyncio.get_running_loop().create_task(hb._laco(cli, 0.01, timeout=5.0))
+        await _ate(lambda: len(_pings_pendentes(sender)) >= 1)
+        p1 = _pings_pendentes(sender)[0]
+        hb_t.cancel()
+        res = await asyncio.gather(hb_t, return_exceptions=True)
+        cancelado = p1.future.cancelled()
+        msg = pytypes.SimpleNamespace(
+            msg_id=910, obj=types.Pong(msg_id=p1.msg_id, ping_id=p1.request.ping_id))
+        try:
+            await sender._process_message(msg)
+            erro = None
+        except Exception as e:                             # noqa: BLE001
+            erro = type(e).__name__
+        await asyncio.sleep(0.02)
+        vivos_pos_pong = len(_executores())
+
+        # 2º round: o ping fica em voo até a desconexão do Telegram
+        hb2 = asyncio.get_running_loop().create_task(hb._laco(cli, 0.01, timeout=5.0))
+        await _ate(lambda: len(_pings_pendentes(sender)) >= 1)
+        p2 = _pings_pendentes(sender)[0]
+        hb2.cancel()
+        await asyncio.gather(hb2, return_exceptions=True)
+        cancelado2 = p2.future.cancelled()
+        envio.cancel()
+        await asyncio.gather(envio, return_exceptions=True)
+        await sender._disconnect(error=ConnectionError("fim"))
+        await asyncio.sleep(0.02)
+        return res, cancelado, erro, vivos_pos_pong, cancelado2, len(_executores())
+    import gc
+    with _CapturaAsyncio() as cap:
+        res, cancelado, erro, vivos1, cancelado2, vivos2 = _rodar(cenario())
+        gc.collect()
+    r.ok(res == [None], f"o heartbeat termina limpo (res={res})")
+    r.ok(not cancelado and not cancelado2, "cancelar o heartbeat NÃO cancela o ping em voo")
+    r.ok(erro is None, f"pong depois do cancelamento: sem erro no Telethon (obtido {erro})")
+    r.ok(vivos1 == 0, f"pong entregue: nenhum executor vivo (obtido {vivos1})")
+    r.ok(vivos2 == 0, f"desconexão: nenhum executor vivo (obtido {vivos2})")
+    r.ok(not cap.linhas, f"nada 'never retrieved' no asyncio ({cap.linhas})")
+
+
+class _ClienteRoteiro(_ClienteFalso):
+    """Roteiro por chamada: número = latência (s); exceção = levanta;
+    'cancela' = o cliente cancela o próprio ping (desconexão do Telethon)."""
+
+    def __init__(self, roteiro):
+        super().__init__()
+        self.roteiro = list(roteiro)
+
+    async def __call__(self, request):
+        self.chamadas.append((time.monotonic(), request))
+        self.em_voo += 1
+        self.max_em_voo = max(self.max_em_voo, self.em_voo)
+        try:
+            passo = self.roteiro.pop(0) if self.roteiro else 0.0
+            if passo == "cancela":
+                raise asyncio.CancelledError
+            if isinstance(passo, BaseException):
+                await asyncio.sleep(0.1)
+                raise passo
+            await asyncio.sleep(passo)
+            return types.Pong(msg_id=1, ping_id=request.ping_id)
+        finally:
+            self.em_voo -= 1
+
+
+def _contar_tasks(laco):
+    criadas = []
+    padrao = laco.get_task_factory()
+
+    def fabrica(loop, coro, **kw):
+        criadas.append(getattr(coro, "__qualname__", "?"))
+        return (padrao(loop, coro, **kw) if padrao else asyncio.Task(coro, loop=loop, **kw))
+    laco.set_task_factory(fabrica)
+    return criadas
+
+
+def t24_task_so_no_timeout_nunca_por_ciclo_e_pong_tardio_contado(r):
+    """Dinâmico: dezenas de pings saudáveis → UM executor; cada timeout →
+    +1. O ping que estourou e respondeu depois entra no RESUMO como tardio;
+    o abandonado com erro é lido (nada 'never retrieved')."""
+    cli = _ClienteRoteiro([0.15, ConnectionError("x")] + [0.0] * 200)
+
+    async def cenario():
+        criadas = _contar_tasks(asyncio.get_running_loop())
+        t = asyncio.get_running_loop().create_task(
+            hb._laco(cli, 0.01, timeout=0.05, resumo_s=0.5))
+        await asyncio.sleep(0.75)
+        t.cancel()
+        await asyncio.gather(t, return_exceptions=True)
+        await asyncio.sleep(0.02)
+        return [c for c in criadas if c != "_laco"], len(_executores())
+    import gc
+    with _Captura() as cap, _CapturaAsyncio() as cap_aio:
+        executores, vivos = _rodar(cenario())
+        gc.collect()
+    n = len(cli.chamadas)
+    r.ok(n >= 30, f"dezenas de pings no cenário (obtido {n})")
+    r.ok(executores == ["_Voo._executar"] * 3,
+         f"task nova só no 1º ping e a cada timeout (2): 3 no total (obtido {executores})")
+    resumo = next((x for x in cap.linhas if "HEARTBEAT|RESUMO|" in x), "")
+    campos = dict(c.split("=", 1) for c in resumo.split("|") if "=" in c)
+    r.ok(campos.get("timeouts") == "2" and campos.get("tardios") == "1"
+         and campos.get("orfaos") == "0",
+         f"RESUMO: 2 timeouts, 1 pong tardio, 0 órfão em voo ({resumo})")
+    r.ok(vivos == 0, f"heartbeat encerrado: nenhum executor vivo (obtido {vivos})")
+    r.ok(not cap_aio.linhas, f"nada 'never retrieved' no asyncio ({cap_aio.linhas})")
+
+
+def t25_ping_cancelado_pelo_cliente_e_falha_transitoria(r):
+    """O Telethon cancela os pings pendentes ao desconectar sem erro: para o
+    heartbeat é falha de conexão (conta e segue), não o fim da task."""
+    cli = _ClienteRoteiro(["cancela", 0.0, 0.0, 0.0])
+
+    async def cenario():
+        t = asyncio.get_running_loop().create_task(hb._laco(cli, 0.02, resumo_s=0.15))
+        await asyncio.sleep(0.25)
+        vivo = not t.done()
+        t.cancel()
+        await asyncio.gather(t, return_exceptions=True)
+        return vivo
+    with _Captura() as cap:
+        vivo = _rodar(cenario())
+    resumo = next((x for x in cap.linhas if "HEARTBEAT|RESUMO|" in x), "")
+    campos = dict(c.split("=", 1) for c in resumo.split("|") if "=" in c)
+    r.ok(vivo and len(cli.chamadas) >= 4, f"segue pingando (chamadas={len(cli.chamadas)})")
+    r.ok(campos.get("erros_conn") == "1", f"contado como erro de conexão ({resumo})")
+    r.ok(not any("DESATIVADO" in x for x in cap.linhas), "não desativa")
 
 
 # ── runner ────────────────────────────────────────────────────────
