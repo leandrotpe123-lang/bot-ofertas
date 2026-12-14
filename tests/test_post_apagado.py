@@ -113,6 +113,11 @@ CASOS REAIS (prévia pública e logs da Railway):
       (intenção PENDENTE) não conta, o delete prova que não foi o worker →
       o post sai do principal, uma vez; mas com tentativa anterior do
       worker sem resposta, a mesma prova NÃO basta → nada sai (o lado seguro)
+  38  4ª revisão: SEM TETO e sem inanição — 1.200 pendentes; as 1.000
+      primeiras com resposta malformada; as 200 seguintes são conferidas na
+      MESMA chamada; no ciclo seguinte, com resposta boa, as 1.000 também
+  39  falha de leitura num lote não para os seguintes; FloodWait para a
+      chamada e a próxima começa DEPOIS do último lote tentado (dá a volta)
 
     python tests/test_post_apagado.py
 """
@@ -1937,11 +1942,7 @@ def test_34_boot_falha_o_ciclo_seguinte_resolve(r):
         with _CanalLigado():
             # a leitura falha em TODAS as tentativas do saida.operar (3)
             c.get_messages = _Canais(roteiro=[{ca}], falha=3)
-            try:
-                await espelho_cupons.reconciliar_intencoes()   # o boot falha
-                out["boot"] = "ok"
-            except ConnectionError:
-                out["boot"] = "falhou"
+            out["boot"] = await espelho_cupons.reconciliar_intencoes()   # o boot falha
             out["pendente_depois_do_boot"] = de.db_espelho_apagando_pendentes()
             with _Espelho():
                 await post_apagado.conferir()           # o ciclo seguinte
@@ -1954,7 +1955,7 @@ def test_34_boot_falha_o_ciclo_seguinte_resolve(r):
         out["ids"] = (pa, ca)
     cenario(corpo)
     pa, ca = out["ids"]
-    r.check(out["boot"] == "falhou" and out["pendente_depois_do_boot"] == [ca],
+    r.check(out["boot"] == (0, 0) and out["pendente_depois_do_boot"] == [ca],
             "34.boot_falhou_e_ficou_pendente", str(out))
     r.check(out["pendente_depois_do_ciclo"] == [], "34.o_ciclo_resolve",
             str(out["pendente_depois_do_ciclo"]))
@@ -2002,6 +2003,108 @@ def test_36_sem_teto_de_100(r):
     cenario(corpo)
     r.check(out["res"] == (250, 0) and out["pendentes"] == [], "36.as_250", str(out["res"]))
     r.check(out["perguntas"] == [100, 100, 50], "36.lotes_de_100", str(out["perguntas"]))
+
+
+class _PorLote:
+    """get_messages do canal de cupons por id: `ruins` → resposta malformada
+    (um id não pedido); `levanta` → exceção; `flood` → FloodWait longo; o
+    resto, no ar."""
+    def __init__(self, ruins=(), levanta=(), flood=()):
+        self.ruins, self.levanta, self.flood = set(ruins), set(levanta), set(flood)
+        self.perguntas = []
+
+    async def __call__(self, dest, ids=None):
+        from telethon import errors
+        lote = ids if isinstance(ids, list) else [ids]
+        self.perguntas.append(list(lote))
+        if self.flood & set(lote):
+            raise errors.FloodWaitError(seconds=999999)    # o FloodWait do harness
+        if self.levanta & set(lote):
+            raise RuntimeError("leitura falhou")
+        if self.ruins & set(lote):
+            return [_M(10 ** 9)]                         # id que ninguém pediu
+        return [_M(i) for i in lote]
+
+
+def test_38_sem_teto_e_sem_inanicao(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        ids = [70000 + i for i in range(1200)]
+        for i in ids:
+            de.db_espelho_apagando(i)
+        with _CanalLigado():
+            fake = _PorLote(ruins=ids[:1000])
+            c.get_messages = fake
+            out["1"] = await espelho_cupons.reconciliar_intencoes()
+            out["perguntas_1"] = len(fake.perguntas)
+            out["pendentes_1"] = de.db_espelho_apagando_pendentes()
+            c.get_messages = _PorLote()                   # o ciclo seguinte, resposta boa
+            out["2"] = await espelho_cupons.reconciliar_intencoes()
+            out["pendentes_2"] = de.db_espelho_apagando_pendentes()
+        out["ids"] = ids
+    cenario(corpo)
+    ids = out["ids"]
+    r.check(out["1"] == (200, 0) and out["pendentes_1"] == ids[:1000],
+            "38.as_200_seguintes_na_mesma_chamada", f"{out['1']} {len(out['pendentes_1'])}")
+    r.check(out["perguntas_1"] == 12, "38.os_12_lotes_perguntados", str(out["perguntas_1"]))
+    r.check(out["2"] == (1000, 0) and out["pendentes_2"] == [], "38.ciclo_seguinte_resolve_as_1000",
+            f"{out['2']} {len(out['pendentes_2'])}")
+
+
+def test_39_lote_com_falha_nao_para_os_outros_e_floodwait_da_a_volta(r):
+    import database_espelho as de
+    from database_conexao import _db
+    out = {}
+
+    def limpar():
+        with _db() as db:
+            db.execute("DELETE FROM espelho_apagando")
+
+    async def corpo(c):
+        a = [80000 + i for i in range(300)]
+        with _CanalLigado():
+            # (1) a leitura do 1º lote falha: os outros dois seguem
+            limpar()
+            for i in a:
+                de.db_espelho_apagando(i)
+            espelho_cupons._CURSOR_INTENCOES["apos"] = None
+            c.get_messages = _PorLote(levanta=a[:100])
+            out["falha"] = await espelho_cupons.reconciliar_intencoes()
+            out["pend_falha"] = de.db_espelho_apagando_pendentes()
+            # (2) FloodWait no 1º lote, com os TRÊS pendentes: a chamada para...
+            limpar()
+            for i in a:
+                de.db_espelho_apagando(i)
+            flood = _PorLote(flood=a[:100])
+            c.get_messages = flood
+            out["flood"] = await espelho_cupons.reconciliar_intencoes()
+            out["flood_lotes"] = [p[0] for p in flood.perguntas]
+            # ...e a próxima começa DEPOIS do lote tentado, dando a volta (aqui
+            # todas as respostas vêm malformadas: a volta fica completa, nada sai)
+            depois = _PorLote(ruins=a)
+            c.get_messages = depois
+            out["volta"] = await espelho_cupons.reconciliar_intencoes()
+            out["volta_lotes"] = [p[0] for p in depois.perguntas]
+            # (3) volta completa, sem FloodWait: a seguinte recomeça do começo
+            recomeco = _PorLote()
+            c.get_messages = recomeco
+            out["recomeco"] = await espelho_cupons.reconciliar_intencoes()
+            out["recomeco_lotes"] = [p[0] for p in recomeco.perguntas]
+            out["pend_fim"] = de.db_espelho_apagando_pendentes()
+        out["a"] = a
+    cenario(corpo)
+    a = out["a"]
+    r.check(out["falha"] == (200, 0) and out["pend_falha"] == a[:100],
+            "39.falha_num_lote_os_outros_seguem", f"{out['falha']} {len(out['pend_falha'])}")
+    r.check(out["flood"] == (0, 0) and out["flood_lotes"] == [a[0]],
+            "39.floodwait_para_a_chamada", str(out["flood_lotes"]))
+    r.check(out["volta_lotes"] == [a[100], a[200], a[0]] and out["volta"] == (0, 0),
+            "39.a_proxima_comeca_depois_e_da_a_volta", f"{out['volta_lotes']} {out['volta']}")
+    r.check(out["recomeco_lotes"] == [a[0], a[100], a[200]] and out["recomeco"] == (300, 0)
+            and out["pend_fim"] == [], "39.volta_completa_recomeca_do_comeco",
+            f"{out['recomeco_lotes']} {out['recomeco']}")
 
 
 def test_37_corrida_o_dono_apaga_no_meio_do_delete(r):

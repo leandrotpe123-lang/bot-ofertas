@@ -66,16 +66,17 @@ def db_espelho_apagou(msg_id_espelho: int) -> None:
         pass
 
 
-def db_espelho_apagando_pendentes(limite: int = 1000) -> list:
-    """As intenções ainda PENDENTES (o worker caiu antes de provar o
-    delete, ou o delete ficou sem resposta), das mais antigas — a
-    conferência (espelho_cupons.reconciliar_intencoes) as pergunta em
-    lotes de 100."""
+def db_espelho_apagando_pendentes() -> list:
+    """TODAS as intenções ainda PENDENTES (o worker caiu antes de provar o
+    delete, ou o delete ficou sem resposta), em ordem de id — sem teto: a
+    conferência (espelho_cupons.reconciliar_intencoes) as pergunta em lotes
+    de 100. A tabela não cresce sem limite: intenção com mais de
+    _GUARDAR_S sai a cada gravação."""
     try:
         with _db() as db:
             return [int(r[0]) for r in db.execute(
                 "SELECT msg_id_espelho FROM espelho_apagando WHERE feito=0"
-                " ORDER BY ts LIMIT ?", (int(limite),))]
+                " ORDER BY msg_id_espelho")]
     except Exception:
         return []
 

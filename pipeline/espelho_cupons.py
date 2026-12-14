@@ -147,6 +147,7 @@ _AUSENTE = 0              # vínculo de cópia AUSENTE (ver FALHA): nunca recria
 _AO_DONO: list = []       # [callback(msg_id_dest)] — quem tira o post do principal (no máximo um)
 _LOTE_INTENCOES = 100     # ids por pergunta ao Telegram (o teto da chamada)
 _CONFIRMAR_S = 2.0        # pausa entre as duas perguntas da conferência
+_CURSOR_INTENCOES = {"apos": None}   # onde a conferência parou (FloodWait): a próxima começa depois
 
 
 class CopiaNoAr(Exception):
@@ -800,24 +801,52 @@ async def _conferir_lote(ids: list) -> tuple:
 
 
 async def reconciliar_intencoes() -> tuple:
-    """Confere as intenções PENDENTES (o processo caiu antes de provar o
-    delete, ou o delete ficou sem resposta), TODAS, em lotes de
-    _LOTE_INTENCOES. Roda no boot, antes do handler do canal de cupons, e
-    de novo a cada ciclo da conferência do destino (post_apagado.conferir)
-    — uma falha aqui é retomada sozinha. Cópia no ar → a intenção sai (o
-    worker não a apagou: a exclusão do dono, depois, conta). Sumida — só
-    com a falta CONFIRMADA (_conferir_lote) → FEITA (pode ter sido o worker:
-    na dúvida, nada sai do principal). Lote com resposta malformada não
-    muda nada (fica para o próximo ciclo). Falha de leitura sobe. Devolve
+    """Confere TODAS as intenções PENDENTES (o processo caiu antes de provar
+    o delete, ou o delete ficou sem resposta) — sem teto —, em lotes de
+    _LOTE_INTENCOES. Roda no boot, antes do handler do canal de cupons, e de
+    novo a cada ciclo da conferência do destino (post_apagado.conferir).
+
+    Cópia no ar → a intenção sai (o worker não a apagou: a exclusão do dono,
+    depois, conta). Sumida — só com a falta CONFIRMADA (_conferir_lote) →
+    FEITA (pode ter sido o worker: na dúvida, nada sai do principal).
+
+    Nenhum lote prende os outros: resposta malformada ou falha de leitura
+    num lote fica para o próximo ciclo e a conferência SEGUE para o lote
+    seguinte. Só o FloodWait (o Telegram pediu para parar) interrompe a
+    chamada — e a próxima começa DEPOIS do último lote tentado, dando a
+    volta: nenhuma pendente fica para sempre sem pergunta. Devolve
     (no ar, sumidas)."""
     pendentes = db_espelho_apagando_pendentes()
-    total_no_ar = total_sumidas = 0
+    if not pendentes:
+        return 0, 0
+    apos = _CURSOR_INTENCOES["apos"]
+    if apos is not None:                        # retoma depois de onde parou, dando a volta
+        k = next((i for i, x in enumerate(pendentes) if x > apos), 0)
+        pendentes = pendentes[k:] + pendentes[:k]
+    _CURSOR_INTENCOES["apos"] = None
+    total_no_ar = total_sumidas = sem_resposta = 0
     for k in range(0, len(pendentes), _LOTE_INTENCOES):
         ids = pendentes[k:k + _LOTE_INTENCOES]
-        no_ar, sumidas = await _conferir_lote(ids)
+        try:
+            no_ar, sumidas = await _conferir_lote(ids)
+        except asyncio.CancelledError:
+            raise
+        except FloodWaitError as e:
+            _CURSOR_INTENCOES["apos"] = ids[-1]
+            sem_resposta += len(pendentes) - k
+            log_sys.warning(f"⚠️ [CUPONS_INTENCAO] FloodWait {e.seconds}s — "
+                            f"{len(pendentes) - k} pendente(s) no próximo ciclo, "
+                            f"a partir daqui")
+            break
+        except Exception as e:                          # noqa: BLE001
+            sem_resposta += len(ids)
+            log_sys.warning(f"⚠️ [CUPONS_INTENCAO] {type(e).__name__}: {e} — "
+                            f"{len(ids)} pendente(s) no próximo ciclo; segue")
+            continue
         if no_ar is None:
+            sem_resposta += len(ids)
             log_sys.warning(f"⚠️ [CUPONS_INTENCAO] resposta malformada — "
-                            f"{len(ids)} pendente(s) ficam para o próximo ciclo")
+                            f"{len(ids)} pendente(s) no próximo ciclo; segue")
             continue
         for i in no_ar:
             db_espelho_nao_apagou(i)
@@ -825,10 +854,10 @@ async def reconciliar_intencoes() -> tuple:
             db_espelho_apagou(i)
         total_no_ar += len(no_ar)
         total_sumidas += len(sumidas)
-    if total_no_ar or total_sumidas:
-        log_sys.info(f"🧹 [CUPONS_INTENCAO] {total_no_ar + total_sumidas} pendente(s) "
-                     f"conferida(s): {total_no_ar} no ar (o worker não apagou), "
-                     f"{total_sumidas} sumida(s)")
+    if total_no_ar or total_sumidas or sem_resposta:
+        log_sys.info(f"🧹 [CUPONS_INTENCAO] {len(pendentes)} pendente(s): "
+                     f"{total_no_ar} no ar (o worker não apagou), {total_sumidas} "
+                     f"sumida(s), {sem_resposta} sem resposta (próximo ciclo)")
     return total_no_ar, total_sumidas
 
 
