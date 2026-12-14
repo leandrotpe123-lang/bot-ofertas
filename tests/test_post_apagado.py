@@ -89,6 +89,12 @@ CASOS REAIS (prévia pública e logs da Railway):
   26  queda antes da remoção: 'pendente' → retomada no boot
   27  boot: o handler do canal de cupons só com o canal ligado, depois do
       do destino
+  28  queda entre o delete da cópia e o banco (revisão independente): o
+      worker grava a intenção, o Telegram confirma, o processo cai antes de
+      tirar o vínculo, o bot reinicia (banco fechado e reaberto), o aviso
+      atrasado chega → o principal NÃO é apagado
+  29  a intenção fica gravada 30 dias e é esquecida depois (sem crescer)
+  30  sem a intenção gravada, o worker não apaga a cópia
 
     python tests/test_post_apagado.py
 """
@@ -1652,6 +1658,85 @@ def test_27_boot_liga_o_handler_do_canal_de_cupons(r):
             and "await client.get_entity(espelho_cupons.canal())" in corpo[i_cup]
             and sum("instalar_cupons" in x for x in corpo) == 1,
             "27.so_com_o_canal_ligado_uma_vez", corpo[i_cup] if i_cup >= 0 else "ausente")
+
+
+def test_28_queda_entre_o_delete_da_copia_e_o_banco(r):
+    from database_conexao import _fechar_db, _init_db
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        # 1–2. o worker grava a intenção e o Telegram confirma a exclusão
+        out["apagou"] = await espelho_cupons._apagar_copia(ca)
+        # 3. o processo cai ANTES de tirar o vínculo (o _apagar o tiraria depois)
+        out["vinculo"] = db_espelho_get(pa)
+        # 4. reinício: o banco fecha e reabre (o mesmo arquivo) e a memória do
+        #    módulo se perde (reload recria o estado do módulo do zero)
+        import importlib
+        _fechar_db()
+        _init_db()
+        importlib.reload(espelho_cupons)
+        espelho_cupons.iniciar()
+        # 5. o aviso atrasado da exclusão chega
+        antes = len(c.deletes)
+        with _Espelho():
+            out["feitos"] = await post_apagado.copias_apagadas([ca])
+            await _remocoes()
+        out["deletes"] = c.deletes[antes:]
+        out["fim"] = (_vivo(pa), db_espelho_get(pa), pa)
+    cenario(corpo)
+    vivo, vinculo, pa = out["fim"]
+    r.check(out["apagou"] == "apagada" and out["vinculo"] is not None, "28.cenario_montado",
+            f"{out['apagou']} {out['vinculo']}")
+    r.check(out["feitos"] == [] and out["deletes"] == [], "28.principal_nao_e_apagado",
+            f"{out['feitos']} {out['deletes']}")
+    r.check(vivo and vinculo == out["vinculo"], "28.post_e_vinculo_intactos", f"{vivo} {vinculo}")
+
+
+def test_29_intencao_esquecida_depois_de_30_dias(r):
+    import database_espelho as de
+    from database_conexao import _db
+
+    async def corpo(c):
+        de.db_espelho_apagando(7001)
+        with _db() as db:
+            db.execute("UPDATE espelho_apagando SET ts = ts - ? WHERE msg_id_espelho=7001",
+                       (de._GUARDAR_S + 1,))
+        de.db_espelho_apagando(7002)
+        with _db() as db:
+            return [x for (x,) in db.execute(
+                "SELECT msg_id_espelho FROM espelho_apagando ORDER BY 1")]
+    out = {}
+
+    async def run(c):
+        out["ids"] = await corpo(c)
+    cenario(run)
+    r.check(out["ids"] == [7002], "29.velha_sai_nova_fica", str(out["ids"]))
+
+
+def test_30_sem_intencao_gravada_nao_apaga(r):
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        antes = len(c.deletes)
+        orig = espelho_cupons.db_espelho_apagando
+        espelho_cupons.db_espelho_apagando = lambda _mid: False   # o banco recusou
+        try:
+            try:
+                await espelho_cupons._apagar_copia(ca)
+                out["levantou"] = False
+            except RuntimeError:
+                out["levantou"] = True
+            await espelho_cupons._apagar_mensagem(ca)
+        finally:
+            espelho_cupons.db_espelho_apagando = orig
+        out["deletes"] = c.deletes[antes:]
+    cenario(corpo)
+    r.check(out["levantou"] and out["deletes"] == [], "30.nao_apaga_sem_intencao",
+            f"{out['levantou']} {out['deletes']}")
 
 
 if __name__ == "__main__":

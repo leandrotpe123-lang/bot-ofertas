@@ -14,6 +14,40 @@ from typing import Optional
 
 from database_conexao import _db
 
+# [Frente M — cupons] Intenção de exclusão do PRÓPRIO worker no canal de
+# cupons, gravada ANTES do delete: o aviso dessa exclusão nunca é do dono,
+# nem depois de uma queda entre o delete e o banco. Guardada por 30 dias
+# (um aviso atrasado chega em horas; a cópia apagada não volta).
+_GUARDAR_S = 30 * 24 * 3600
+
+
+def db_espelho_apagando(msg_id_espelho: int) -> bool:
+    """Grava que o worker VAI apagar a mensagem `msg_id_espelho` do canal
+    de cupons (e esquece as intenções com mais de _GUARDAR_S). True só com
+    a intenção gravada: sem ela, quem chama não apaga."""
+    try:
+        agora = time.time()
+        with _db() as db:
+            db.execute("DELETE FROM espelho_apagando WHERE ts < ?",
+                       (agora - _GUARDAR_S,))
+            db.execute(
+                "INSERT OR REPLACE INTO espelho_apagando(msg_id_espelho, ts)"
+                " VALUES(?,?)", (int(msg_id_espelho), agora))
+        return True
+    except Exception:
+        return False
+
+
+def db_espelho_nao_apagou(msg_id_espelho: int) -> None:
+    """A cópia provadamente SEGUE no ar (o delete não a apagou): a
+    intenção sai, para que uma exclusão do dono depois conte."""
+    try:
+        with _db() as db:
+            db.execute("DELETE FROM espelho_apagando WHERE msg_id_espelho=?",
+                       (int(msg_id_espelho),))
+    except Exception:
+        pass
+
 
 def db_espelho_get(msg_id_dest: int) -> Optional[int]:
     """msg_id do espelho do post, ou None quando não há espelho."""
@@ -47,11 +81,13 @@ def db_espelho_del(msg_id_dest: int) -> None:
 
 
 def db_espelho_ausentar(msg_id_espelho: int) -> Optional[int]:
-    """[Frente M — cupons] O DONO apagou a mensagem `msg_id_espelho` do
-    canal de cupons. Numa transação só, o vínculo que aponta para ELA vira
-    AUSENTE (0: a cópia sumiu sem ter sido o worker) e devolve o post do
-    canal principal. None quando nenhum vínculo aponta para esse id (não é
-    cópia nossa, o vínculo já mudou de mensagem ou já está AUSENTE)."""
+    """[Frente M — cupons] Aviso de exclusão da mensagem `msg_id_espelho`
+    do canal de cupons. Numa transação só: se o PRÓPRIO worker gravou a
+    intenção de apagá-la (espelho_apagando — persistente, vale depois de
+    reinício), None e nada muda; senão foi o DONO: o vínculo que aponta
+    para ELA vira AUSENTE (0) e devolve o post do canal principal. None
+    também quando nenhum vínculo aponta para esse id (não é cópia nossa, o
+    vínculo já mudou de mensagem ou já está AUSENTE)."""
     try:
         mid = int(msg_id_espelho)
     except (TypeError, ValueError):
@@ -62,7 +98,10 @@ def db_espelho_ausentar(msg_id_espelho: int) -> Optional[int]:
         with _db() as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                row = db.execute(
+                do_worker = db.execute(
+                    "SELECT 1 FROM espelho_apagando WHERE msg_id_espelho=?",
+                    (mid,)).fetchone()
+                row = None if do_worker else db.execute(
                     "SELECT msg_id_dest FROM espelho_post WHERE msg_id_espelho=?",
                     (mid,)).fetchone()
                 if row is not None:
