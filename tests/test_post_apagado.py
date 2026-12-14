@@ -67,9 +67,79 @@ CASOS REAIS (prévia pública e logs da Railway):
       caminho unitário (quarentena e suspeita): nada funde, nada silencia,
       não é controle positivo; resposta válida segue fundindo
 
+  Apagar no canal de CUPONS apaga no principal (decisão do dono, 14/12/2026;
+  antes só o principal → cupons funcionava — 12/12: o dono apagou as cópias
+  cupons/1972, 2007, 2028, 2053 e os posts 46713, 46902, 47034, 47128
+  ficaram no principal):
+  19  a cópia do post da Promotom (par de 18/10) apagada no canal de cupons
+      → a mesma decisão (fundido no da Fada) e o principal sai pela remoção
+      de sempre (anotada como do worker: o aviso do principal é ignorado);
+      a mensagem seguinte vai para o que ficou
+  20  sem par → silenciado e sai do principal; a edição da fonte é absorvida
+  21  o que o PRÓPRIO worker apaga no canal de cupons não conta; a cópia que
+      provadamente segue lá (CopiaNoAr) tira a anotação
+  22  aviso de mensagem que não é cópia, de vínculo AUSENTE, id inválido ou
+      repetido → nada
+  23  sem limite (decisão do dono): 21 cópias apagadas de uma vez → os 21
+      posts saem do principal, cada um uma vez
+  24  handler: instalar_cupons registra só sobre o canal de cupons, só
+      agenda e chega à remoção
+  25  dono apaga nos dois canais, em qualquer ordem → um tratamento, uma
+      remoção
+  26  queda antes da remoção: 'pendente' → retomada no boot
+  27  boot: o handler do canal de cupons só com o canal ligado, depois do
+      do destino; o boot NÃO espera o Telegram pelas intenções pendentes
+      (FloodWait seguraria o resto do boot): a conferência periódica as
+      confere no 1º ciclo
+  28  queda entre o delete da cópia e o banco (revisão independente): o
+      worker grava a intenção, o Telegram confirma, o processo cai antes de
+      tirar o vínculo, o bot reinicia (banco fechado e reaberto), o aviso
+      atrasado chega → o principal NÃO é apagado
+  29  a intenção fica gravada 30 dias e é esquecida depois (sem crescer);
+      o estado anterior volta (nova/pendente/feita) e FEITA nunca rebaixa
+  30  sem a intenção gravada, o worker não apaga a cópia
+  31  queda ANTES do delete (revisão independente, 2ª): a intenção fica
+      PENDENTE, o bot reinicia, a conferência (1º ciclo) acha a cópia no ar
+      e tira a intenção → o dono apaga a cópia → o post sai do principal
+  32  pendente e a cópia sumiu (não dá para saber quem): FEITA → nada sai do
+      principal (o lado seguro)
+  33  delete sem resposta: a leitura decide na hora (no ar → a exclusão do
+      dono depois conta; sumiu → FEITA); resposta malformada → nada muda
+  34  3ª revisão: a conferência FALHA → nada cai, a pendente fica → o ciclo
+      seguinte da conferência periódica resolve → a exclusão do dono conta
+  35  resposta truncada não prova ausência: a cópia omitida na 1ª pergunta
+      e presente na 2ª → no ar; omitida nas duas → sumida
+  36  sem teto de 100: 250 pendentes, todas conferidas numa chamada (lotes)
+  37  a cópia some NO MEIO do delete do worker e ele responde pts 0: o dono
+      OU o reenvio do próprio delete pelo Telethon depois de uma reconexão —
+      as mesmas entradas, sem prova de autoria → os avisos não contam, FEITA,
+      o principal FICA e o log diz qual cópia (5ª revisão: a versão anterior
+      tirava o post do principal e podia apagar um post que o dono não
+      apagou); tentativa anterior sem resposta → idem
+  38  4ª revisão: SEM TETO e sem inanição — 1.200 pendentes; as 1.000
+      primeiras com resposta malformada; as 200 seguintes são conferidas na
+      MESMA chamada; no ciclo seguinte, com resposta boa, as 1.000 também
+  39  falha de leitura num lote não para os seguintes; FloodWait para a
+      chamada e a próxima começa DEPOIS do último lote tentado (dá a volta)
+  40  5ª revisão: a conferência começa NO MEIO do delete do worker (esperando
+      o Telegram), lê a cópia no ar e NÃO tira a intenção; o worker apaga,
+      o aviso chega (antes e depois da resposta) → é do worker, o principal
+      fica; na mesma janela o dono apaga OUTRA cópia → essa conta
+  41  resultado obsoleto: a conferência observa "no ar", o worker tenta de
+      novo antes de ela gravar → (a) a prova dele vence, FEITA fica; (b) sem
+      resposta e sem leitura, a PENDENTE dele fica → o aviso não conta
+  42  o delete do worker já em curso quando a conferência lê as pendentes:
+      a intenção nem é perguntada (a observação "no ar" de antes do delete
+      tiraria a PENDENTE de mesma geração que o worker deixa ao falhar)
+  43  intenção vencida (> 30 dias, PENDENTE ou FEITA) não bloqueia o dono nem
+      entra na conferência; com 29 dias ainda vale
+  44  defesa em profundidade: a linha da intenção se perde no meio do delete
+      → o aviso de cópia EM CURSO não conta; a prova grava FEITA mesmo assim
+
     python tests/test_post_apagado.py
 """
 import asyncio
+import contextlib
 import os
 import sys
 import time
@@ -1314,6 +1384,1129 @@ def test_18_resposta_com_id_nao_pedido_e_malformada(r):
     cenario(corpo_susp)
     r.check(out["feitos"] == [] and out["vivo"], "18.suspeita_unitaria.nada_muda",
             f"feitos={out['feitos']} vivo={out['vivo']}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# APAGAR NO CANAL DE CUPONS APAGA NO PRINCIPAL (decisão do dono, 14/12/2026)
+# ══════════════════════════════════════════════════════════════════
+from database import db_espelho_get, db_espelho_set, db_remocoes_pendentes  # noqa: E402
+from pipeline import convergencia                                          # noqa: E402
+
+_COPIA = {"n": 9000}
+
+
+def _copia(mid):
+    """O vínculo da cópia do post `mid` no canal de cupons (a projeção que
+    espelho_cupons grava quando a cópia sai)."""
+    _COPIA["n"] += 1
+    db_espelho_set(mid, _COPIA["n"])
+    return _COPIA["n"]
+
+
+async def _remocoes():
+    """Espera as remoções físicas agendadas (convergencia.agendar_remocao)."""
+    for _ in range(50):
+        tarefas = [t for t in list(convergencia._EM_CURSO.values()) if not t.done()]
+        if not tarefas:
+            return
+        await asyncio.gather(*tarefas, return_exceptions=True)
+
+
+class _Log:
+    def __init__(self, nome="ENVIO"):
+        import logging
+        self.lg, self.linhas = logging.getLogger(nome), []
+        self.h = logging.Handler()
+        self.h.emit = lambda rec: self.linhas.append(rec.getMessage())
+
+    def __enter__(self):
+        self.lg.addHandler(self.h)
+        return self
+
+    def __exit__(self, *_):
+        self.lg.removeHandler(self.h)
+
+    def com(self, trecho):
+        return [x for x in self.linhas if trecho in x]
+
+
+def test_19_copia_apagada_no_cupons_tira_o_post_do_principal(r):
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        edits_antes = len(c.edits)
+        with _Espelho() as esp, _Log() as log:
+            out["feitos"] = await post_apagado.copias_apagadas([ca])
+            await _remocoes()
+            out["espelho"] = list(esp.removidos)
+            out["deletes"] = list(c.deletes)
+            out["anotado"] = apagados_pelo_worker.foi_o_worker(pa)
+            # o aviso do principal (a remoção do worker) chega depois: nada muda
+            out["aviso_principal"] = await post_apagado.apagados([pa], "TELEGRAM")
+            out["logs"] = (log.com("via=CUPONS"), log.com("[APAGADO_CUPONS_REMOVIDO]"))
+        ea = db_get_post(pa)
+        out["banco"] = (ea.get("fused_into"), ea.get("delete_status"))
+        out["vinculos"] = (db_espelho_get(pa), db_espelho_get(pb), cb)
+        out["b_intocado"] = (_vivo(pb), all(m != pb for m, _t in c.edits[edits_antes:]))
+        # a mensagem seguinte da campanha vai para o que ficou, sem post novo
+        n = c.novos
+        _recuar(34 * 60 + 31)
+        s = msg(SAMUEL, S_121892, urls_longas=TUTORIAL_P, plat=ML)
+        await publicar(s)
+        out["samuel"] = (_post_de(s), c.novos == n)
+        out["ids"] = (pa, pb)
+    cenario(corpo)
+    pa, pb = out["ids"]
+    r.check(out["feitos"] == [(pa, "fundido", pb)], "19.mesma_decisao_fundido", str(out["feitos"]))
+    r.check(out["deletes"] == [pa], "19.sai_do_principal", str(out["deletes"]))
+    r.check(out["banco"] == (pb, "ok"), "19.banco_fundido_e_ok", str(out["banco"]))
+    r.check(out["espelho"] == [pa], "19.vinculo_sai_pelo_caminho_de_sempre", str(out["espelho"]))
+    r.check(out["vinculos"][0] == 0 and out["vinculos"][1] == out["vinculos"][2],
+            "19.copia_ausente_e_a_do_que_ficou_intacta", str(out["vinculos"]))
+    r.check(out["anotado"] and out["aviso_principal"] == [], "19.aviso_do_principal_ignorado",
+            str(out["aviso_principal"]))
+    r.check(out["b_intocado"] == (True, True), "19.o_que_ficou_intocado", str(out["b_intocado"]))
+    r.check(out["samuel"] == (pb, True), "19.mensagem_seguinte_vai_para_o_que_ficou",
+            str(out["samuel"]))
+    via, rem = out["logs"]
+    r.check(len(via) == 1 and "sai do principal" in via[0] and len(rem) == 1,
+            "19.logs", str(out["logs"]))
+
+
+def test_20_sem_par_silenciado_e_sai_do_principal(r):
+    out = {}
+
+    async def corpo(c):
+        a = msg(PROMOTOM, P_111543, urls_longas=TUTORIAL_P, plat=ML)
+        await publicar(a)
+        pa = _post_de(a)
+        with _Espelho():
+            out["feitos"] = await post_apagado.copias_apagadas([_copia(pa)])
+            await _remocoes()
+        out["deletes"] = list(c.deletes)
+        out["status"] = (db_get_post(pa) or {}).get("delete_status")
+        antes = (c.novos, len(c.edits), len(c.deletes))
+        a2 = msg(PROMOTOM, P_111543.replace("Próximo Cupom", "Cupom LIBERADO"),
+                 urls_longas=TUTORIAL_P, plat=ML, msg_id=a.msg_id)
+        await _editar(a2)
+        out["edicao_absorvida"] = _intocado(c, antes, pa)
+        out["pa"] = pa
+    cenario(corpo)
+    pa = out["pa"]
+    r.check([(m, s) for m, s, _o in out["feitos"]] == [(pa, "silenciado")], "20.silenciado",
+            str(out["feitos"]))
+    r.check(out["deletes"] == [pa] and out["status"] == "ok", "20.sai_do_principal",
+            f"{out['deletes']} {out['status']}")
+    r.check(out["edicao_absorvida"], "20.edicao_da_fonte_absorvida")
+
+
+def test_21_o_que_o_worker_apaga_no_cupons_nao_conta(r):
+    from _telethon_fakes import afetadas
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        # o worker apaga a cópia de pa (refazer a cópia, post que deixou de ser cupom)
+        out["apagou"] = await espelho_cupons._apagar_copia(ca)
+        with _Espelho():
+            out["aviso_a"] = await post_apagado.copias_apagadas([ca])
+        out["a"] = (_vivo(pa), list(c.deletes), db_espelho_get(pa))
+        # delete sem prova e a cópia de pb segue lá (CopiaNoAr): a anotação sai
+        orig_del, orig_get = c.delete_messages, getattr(c, "get_messages", None)
+
+        async def sem_prova(dest, ids):
+            return afetadas(ids, 0)
+
+        async def ainda_la(dest, ids=None):
+            return _M(ids)
+        c.delete_messages, c.get_messages = sem_prova, ainda_la
+        try:
+            await espelho_cupons._apagar_copia(cb)
+            out["copia_no_ar"] = False
+        except espelho_cupons.CopiaNoAr:
+            out["copia_no_ar"] = True
+        finally:
+            c.delete_messages = orig_del
+            if orig_get is None:
+                del c.get_messages
+            else:
+                c.get_messages = orig_get
+        # o dono apaga a cópia de pb depois: conta
+        antes = len(c.deletes)
+        with _Espelho():
+            out["aviso_b"] = await post_apagado.copias_apagadas([cb])
+            await _remocoes()
+        out["b"] = c.deletes[antes:]
+        out["ids"] = (pa, pb)
+    cenario(corpo)
+    pa, pb = out["ids"]
+    r.check(out["apagou"] == "apagada" and out["aviso_a"] == [], "21.do_worker_ignorado",
+            f"{out['apagou']} {out['aviso_a']}")
+    r.check(out["a"][0] and pa not in out["a"][1] and out["a"][2] is not None,
+            "21.post_e_vinculo_intactos", str(out["a"]))
+    r.check(out["copia_no_ar"] and len(out["aviso_b"]) == 1 and out["b"] == [pb],
+            "21.copia_no_ar_desanota_e_o_dono_conta", f"{out['aviso_b']} {out['b']}")
+
+
+def test_22_aviso_sem_copia_nada(r):
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        with _Espelho():
+            out["estranha"] = await post_apagado.copias_apagadas([ca + 777, "x", None, 0, -1])
+            out["primeiro"] = await post_apagado.copias_apagadas([ca, ca])
+            await _remocoes()
+            out["repetido"] = await post_apagado.copias_apagadas([ca])
+            await _remocoes()
+        out["deletes"] = list(c.deletes)
+        out["pa"] = pa
+    cenario(corpo)
+    pa = out["pa"]
+    r.check(out["estranha"] == [], "22.nao_e_copia", str(out["estranha"]))
+    r.check(len(out["primeiro"]) == 1 and out["repetido"] == [] and out["deletes"] == [pa],
+            "22.uma_vez_so", f"{out['primeiro']} {out['repetido']} {out['deletes']}")
+
+
+def test_23_sem_limite_todas_saem(r):
+    out = {}
+
+    async def corpo(c):
+        posts = []
+        for i in range(21):
+            n = msg(FADA, f"Cupom MASSA{i} na Shopee", cupons=[f"MASSA{i}"], plat=SHP)
+            await publicar(n)
+            posts.append(_post_de(n))
+        copias = [_copia(m) for m in posts]
+        with _Espelho():
+            out["feitos"] = await post_apagado.copias_apagadas(copias)
+            await _remocoes()
+            out["repetido"] = await post_apagado.copias_apagadas(copias)
+            await _remocoes()
+        out["deletes"] = list(c.deletes)
+        out["status"] = {(db_get_post(m) or {}).get("delete_status") for m in posts}
+        out["posts"] = posts
+    cenario(corpo)
+    posts = out["posts"]
+    r.check(len(out["feitos"]) == 21 and out["repetido"] == [], "23.as_21_uma_vez",
+            f"{len(out['feitos'])} {out['repetido']}")
+    r.check(sorted(out["deletes"]) == sorted(posts) and out["status"] == {"ok"},
+            "23.as_21_saem_do_principal", f"{sorted(out['deletes'])} {out['status']}")
+
+
+def test_24_handler_do_canal_de_cupons(r):
+    from types import SimpleNamespace
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        regs = []
+        cliente = SimpleNamespace(add_event_handler=lambda fn, ev: regs.append((fn, ev)))
+        post_apagado.instalar_cupons(cliente, "canal_cupons")
+        out["filtro"] = [type(ev).__name__ for _fn, ev in regs]
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        with _Espelho():
+            await regs[0][0](SimpleNamespace(deleted_ids=[ca]))
+            out["so_agenda"] = (loop.time() - t0) < 0.05 and len(post_apagado._TAREFAS) == 1
+            await _drenar()
+            await _remocoes()
+        out["fim"] = ((db_get_post(pa) or {}).get("fused_into"), pb, list(c.deletes), pa)
+    cenario(corpo)
+    r.check(out["filtro"] == ["MessageDeleted"], "24.um_handler_de_exclusao", str(out["filtro"]))
+    r.check(out["so_agenda"], "24.handler_so_agenda")
+    fused, pb, deletes, pa = out["fim"]
+    r.check(fused == pb and deletes == [pa], "24.chega_a_remocao", str(out["fim"]))
+
+
+def test_25_dono_apaga_nos_dois_canais(r):
+    out = {}
+
+    async def corpo(c):
+        for ordem in ("cupons_depois_principal", "principal_depois_cupons"):
+            a = msg(PROMOTOM, P_111543.replace("20%", "25%" if ordem[0] == "c" else "35%"),
+                    urls_longas=TUTORIAL_P, plat=ML)
+            await publicar(a)
+            pa = _post_de(a)
+            ca = _copia(pa)
+            antes = len(c.deletes)
+            with _Espelho():
+                if ordem == "cupons_depois_principal":
+                    um = await post_apagado.copias_apagadas([ca])
+                    await _remocoes()
+                    dois = await post_apagado.apagados([pa], "TELEGRAM")
+                else:
+                    um = await post_apagado.apagados([pa], "TELEGRAM")
+                    dois = await post_apagado.copias_apagadas([ca])
+                    await _remocoes()
+            out[ordem] = (len(um), dois, c.deletes[antes:], pa,
+                          (db_get_post(pa) or {}).get("delete_status"))
+    cenario(corpo)
+    n1, d1, del1, pa1, st1 = out["cupons_depois_principal"]
+    r.check(n1 == 1 and d1 == [] and del1 == [pa1] and st1 == "ok",
+            "25.cupons_depois_principal", str(out["cupons_depois_principal"]))
+    n2, d2, del2, pa2, st2 = out["principal_depois_cupons"]
+    r.check(n2 == 1 and d2 == [] and del2 == [] and st2 == "ok",
+            "25.principal_depois_cupons", str(out["principal_depois_cupons"]))
+
+
+def test_26_queda_antes_da_remocao_retoma_no_boot(r):
+    import globals as g
+    out = {}
+
+    async def corpo(c):
+        a = msg(PROMOTOM, P_111543, urls_longas=TUTORIAL_P, plat=ML)
+        await publicar(a)
+        pa = _post_de(a)
+        ca = _copia(pa)
+        orig = convergencia.agendar_remocao
+        convergencia.agendar_remocao = lambda *a, **k: None      # o processo cai aqui
+        try:
+            with _Espelho():
+                await post_apagado.copias_apagadas([ca])
+        finally:
+            convergencia.agendar_remocao = orig
+        out["pendente"] = (pa in db_remocoes_pendentes(), list(c.deletes))
+        g._encerrando = False
+        with _Espelho():
+            out["retomadas"] = convergencia.retomar_remocoes()
+            await _remocoes()
+        out["fim"] = (list(c.deletes), (db_get_post(pa) or {}).get("delete_status"), pa)
+    cenario(corpo)
+    r.check(out["pendente"] == (True, []), "26.fica_pendente", str(out["pendente"]))
+    deletes, st, pa = out["fim"]
+    r.check(out["retomadas"] >= 1 and deletes == [pa] and st == "ok", "26.boot_retoma",
+            str(out["fim"]))
+
+
+def test_27_boot_liga_o_handler_do_canal_de_cupons(r):
+    import ast
+    from _harness_e5 import ler_fonte
+    arv = ast.parse(ler_fonte("main.py"))
+    prep = next(n for n in ast.walk(arv)
+                if isinstance(n, ast.AsyncFunctionDef) and n.name == "_preparar_processo")
+    corpo = [ast.unparse(s) for s in prep.body]
+    i_dest = next(i for i, x in enumerate(corpo) if "post_apagado.instalar(client" in x)
+    i_cup = next((i for i, x in enumerate(corpo) if "post_apagado.instalar_cupons" in x), -1)
+    i_esp = corpo.index("espelho_cupons.iniciar()")
+    r.check(i_esp < i_dest < i_cup, "27.depois_do_destino_e_do_espelho", str((i_esp, i_dest, i_cup)))
+    r.check(i_cup >= 0 and corpo[i_cup].startswith("if espelho_cupons.canal() is not None:")
+            and "await client.get_entity(espelho_cupons.canal())" in corpo[i_cup]
+            and sum("instalar_cupons" in x for x in corpo) == 1,
+            "27.so_com_o_canal_ligado_uma_vez", corpo[i_cup] if i_cup >= 0 else "ausente")
+    # O boot nunca espera o Telegram pelas intenções pendentes: quem as
+    # confere é a conferência periódica do destino, já no 1º ciclo.
+    conferir = next(n for n in ast.walk(ast.parse(ler_fonte("pipeline/post_apagado.py")))
+                    if isinstance(n, ast.AsyncFunctionDef) and n.name == "conferir")
+    r.check(not any("reconciliar_intencoes" in x for x in corpo)
+            and "await espelho_cupons.reconciliar_intencoes()" in ast.unparse(conferir)
+            and post_apagado._PRIMEIRA_S <= 60,
+            "27.o_boot_nao_espera_as_intencoes_o_1o_ciclo_confere",
+            str([x[:80] for x in corpo if "reconciliar" in x]))
+
+
+def test_28_queda_entre_o_delete_da_copia_e_o_banco(r):
+    from database_conexao import _fechar_db, _init_db
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        # 1–2. o worker grava a intenção e o Telegram confirma a exclusão
+        out["apagou"] = await espelho_cupons._apagar_copia(ca)
+        # 3. o processo cai ANTES de tirar o vínculo (o _apagar o tiraria depois)
+        out["vinculo"] = db_espelho_get(pa)
+        # 4. reinício: o banco fecha e reabre (o mesmo arquivo) e a memória do
+        #    módulo se perde (reload recria o estado do módulo do zero)
+        import importlib
+        _fechar_db()
+        _init_db()
+        importlib.reload(espelho_cupons)
+        espelho_cupons.iniciar()
+        # 5. o aviso atrasado da exclusão chega
+        antes = len(c.deletes)
+        with _Espelho():
+            out["feitos"] = await post_apagado.copias_apagadas([ca])
+            await _remocoes()
+        out["deletes"] = c.deletes[antes:]
+        out["fim"] = (_vivo(pa), db_espelho_get(pa), pa)
+    cenario(corpo)
+    vivo, vinculo, pa = out["fim"]
+    r.check(out["apagou"] == "apagada" and out["vinculo"] is not None, "28.cenario_montado",
+            f"{out['apagou']} {out['vinculo']}")
+    r.check(out["feitos"] == [] and out["deletes"] == [], "28.principal_nao_e_apagado",
+            f"{out['feitos']} {out['deletes']}")
+    r.check(vivo and vinculo == out["vinculo"], "28.post_e_vinculo_intactos", f"{vivo} {vinculo}")
+
+
+def test_29_intencao_esquecida_depois_de_30_dias(r):
+    import database_espelho as de
+    from database_conexao import _db
+
+    async def corpo(c):
+        de.db_espelho_apagando(7001)
+        with _db() as db:
+            db.execute("UPDATE espelho_apagando SET ts = ts - ? WHERE msg_id_espelho=7001",
+                       (de._GUARDAR_S + 1,))
+        de.db_espelho_apagando(7002)
+        with _db() as db:
+            ids = [x for (x,) in db.execute(
+                "SELECT msg_id_espelho FROM espelho_apagando ORDER BY 1")]
+        estados = [de.db_espelho_apagando(7003), de.db_espelho_apagando(7003)]
+        de.db_espelho_apagou(7003)
+        estados.append(de.db_espelho_apagando(7003))       # nova tentativa do worker
+        return ids, estados, 7003 in de.db_espelho_apagando_pendentes()
+    out = {}
+
+    async def run(c):
+        out["ids"], out["estados"], out["voltou_pendente"] = await corpo(c)
+    cenario(run)
+    r.check(out["ids"] == [7002], "29.velha_sai_nova_fica", str(out["ids"]))
+    r.check(out["estados"] == ["nova", "pendente", "feita"] and not out["voltou_pendente"],
+            "29.estado_anterior_e_feita_nunca_rebaixa", str(out))
+
+
+def test_30_sem_intencao_gravada_nao_apaga(r):
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        antes = len(c.deletes)
+        orig = espelho_cupons.db_espelho_apagando
+        espelho_cupons.db_espelho_apagando = lambda _mid: False   # o banco recusou
+        try:
+            try:
+                await espelho_cupons._apagar_copia(ca)
+                out["levantou"] = False
+            except RuntimeError:
+                out["levantou"] = True
+            await espelho_cupons._apagar_mensagem(ca)
+        finally:
+            espelho_cupons.db_espelho_apagando = orig
+        out["deletes"] = c.deletes[antes:]
+    cenario(corpo)
+    r.check(out["levantou"] and out["deletes"] == [], "30.nao_apaga_sem_intencao",
+            f"{out['levantou']} {out['deletes']}")
+
+
+def _reiniciar():
+    """O processo cai e volta: o banco fecha e reabre (o mesmo arquivo) e
+    a memória do módulo se perde."""
+    import importlib
+    from database_conexao import _fechar_db, _init_db
+    _fechar_db()
+    _init_db()
+    importlib.reload(espelho_cupons)
+    espelho_cupons.iniciar()
+
+
+class _Canal:
+    """get_messages do canal de cupons: devolve as `no_ar` pedidas."""
+    def __init__(self, no_ar=(), falha=False):
+        self.no_ar, self.falha, self.perguntas = set(no_ar), falha, []
+
+    async def __call__(self, dest, ids=None):
+        self.perguntas.append(ids)
+        if self.falha:
+            raise ConnectionError("rede")
+        if isinstance(ids, list):
+            return [_M(i) if i in self.no_ar else None for i in ids]
+        return _M(ids) if ids in self.no_ar else None
+
+
+def test_31_queda_antes_do_delete_o_boot_confere(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        de.db_espelho_apagando(ca)          # 1. intenção gravada; 2. cai ANTES do delete
+        _reiniciar()                        # 3. reinício
+        c.get_messages = _Canal(no_ar=[ca])
+        out["boot"] = await espelho_cupons.reconciliar_intencoes()   # 4. a cópia está no ar
+        antes = len(c.deletes)
+        with _Espelho():                    # 5. o DONO apaga a cópia; o aviso chega
+            out["feitos"] = await post_apagado.copias_apagadas([ca])
+            await _remocoes()
+        out["deletes"] = c.deletes[antes:]
+        out["pa"] = pa
+    cenario(corpo)
+    pa = out["pa"]
+    r.check(out["boot"] == (1, 0), "31.boot_acha_a_copia_no_ar", str(out["boot"]))
+    r.check(len(out["feitos"]) == 1 and out["deletes"] == [pa],
+            "31.a_exclusao_do_dono_conta", f"{out['feitos']} {out['deletes']}")
+
+
+def test_32_pendente_e_sumiu_nada_sai_do_principal(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        de.db_espelho_apagando(ca)
+        _reiniciar()
+        c.get_messages = _Canal(no_ar=[])   # sumiu: worker ou dono, não dá para saber
+        out["boot"] = await espelho_cupons.reconciliar_intencoes()
+        antes = len(c.deletes)
+        with _Espelho():
+            out["feitos"] = await post_apagado.copias_apagadas([ca])
+            await _remocoes()
+        out["deletes"] = c.deletes[antes:]
+        out["vivo"] = _vivo(pa)
+    cenario(corpo)
+    r.check(out["boot"] == (0, 1) and out["feitos"] == [] and out["deletes"] == []
+            and out["vivo"], "32.lado_seguro", str(out))
+
+
+def test_33_delete_sem_resposta_a_leitura_decide(r):
+    import database_espelho as de
+    from database_conexao import _db
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        orig = c.delete_messages
+
+        async def sem_resposta(dest, ids):
+            raise ConnectionError("rede caiu no meio do delete")
+        c.delete_messages = sem_resposta
+        try:
+            c.get_messages = _Canal(no_ar=[ca])          # ca segue no ar
+            for cx in (ca, cb):
+                try:
+                    await espelho_cupons._apagar_copia(cx)
+                except Exception:                         # noqa: BLE001
+                    pass
+        finally:
+            c.delete_messages = orig
+        with _db() as db:
+            out["intencoes"] = sorted(db.execute(
+                "SELECT msg_id_espelho, feito FROM espelho_apagando").fetchall())
+        antes = len(c.deletes)
+        with _Espelho():
+            out["a"] = await post_apagado.copias_apagadas([ca])   # o dono apaga ca depois
+            out["b"] = await post_apagado.copias_apagadas([cb])   # cb sumiu no delete sem resposta
+            await _remocoes()
+        out["deletes"] = c.deletes[antes:]
+        # resposta malformada no boot: nada muda
+        de.db_espelho_apagando(9999001)
+        c.get_messages = lambda dest, ids=None: _ret("isto não é lista")
+        out["malformada"] = await espelho_cupons.reconciliar_intencoes()
+        with _db() as db:
+            out["pendente"] = db.execute(
+                "SELECT feito FROM espelho_apagando WHERE msg_id_espelho=9999001").fetchone()
+        out["ids"] = (pa, pb, ca, cb)
+    cenario(corpo)
+    pa, pb, ca, cb = out["ids"]
+    r.check(out["intencoes"] == [(cb, 1)], "33.no_ar_sai_sumiu_feita", str(out["intencoes"]))
+    r.check(len(out["a"]) == 1 and out["b"] == [] and out["deletes"] == [pa],
+            "33.so_a_do_dono_conta", f"{out['a']} {out['b']} {out['deletes']}")
+    r.check(out["malformada"] == (0, 0) and out["pendente"] == (0,),
+            "33.malformada_nao_muda", f"{out['malformada']} {out['pendente']}")
+
+
+async def _ret(v):
+    return v
+
+
+class _Canais:
+    """get_messages dos DOIS canais: o principal sempre no ar; o de cupons
+    conforme `roteiro` — uma lista de conjuntos "no ar", um por pergunta
+    (a última vale para as seguintes); `falha` = quantas perguntas ao canal
+    de cupons levantam antes."""
+    def __init__(self, roteiro=(set(),), falha=0):
+        self.roteiro, self.falha, self.cupons = list(roteiro), falha, []
+
+    async def __call__(self, dest, ids=None):
+        import config
+        if dest == config.GRUPO_DESTINO:
+            return [_M(i) for i in ids] if isinstance(ids, list) else _M(ids)
+        self.cupons.append(ids)
+        if self.falha:
+            self.falha -= 1
+            raise ConnectionError("rede")
+        no_ar = self.roteiro.pop(0) if len(self.roteiro) > 1 else self.roteiro[0]
+        if isinstance(ids, list):
+            return [_M(i) for i in ids if i in no_ar]           # omite o resto (truncada)
+        return _M(ids) if ids in no_ar else None
+
+
+class _CanalLigado:
+    """O canal de cupons ligado no processo do teste (a conferência só
+    confere as intenções com ele ligado)."""
+    def __enter__(self):
+        self.antes = (espelho_cupons._canal, espelho_cupons._aberto)
+        espelho_cupons._canal, espelho_cupons._aberto = "cupons_teste", True
+        espelho_cupons._CONFIRMAR_S = 0.0
+        return self
+
+    def __exit__(self, *_):
+        espelho_cupons._canal, espelho_cupons._aberto = self.antes
+
+
+def test_34_boot_falha_o_ciclo_seguinte_resolve(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        de.db_espelho_apagando(ca)                      # queda antes do delete
+        _reiniciar()
+        with _CanalLigado():
+            # a leitura falha em TODAS as tentativas do saida.operar (3)
+            c.get_messages = _Canais(roteiro=[{ca}], falha=3)
+            out["boot"] = await espelho_cupons.reconciliar_intencoes()   # o boot falha
+            out["pendente_depois_do_boot"] = de.db_espelho_apagando_pendentes()
+            with _Espelho():
+                await post_apagado.conferir()           # o ciclo seguinte
+            out["pendente_depois_do_ciclo"] = de.db_espelho_apagando_pendentes()
+            antes = len(c.deletes)
+            with _Espelho():
+                out["feitos"] = await post_apagado.copias_apagadas([ca])
+                await _remocoes()
+            out["deletes"] = c.deletes[antes:]
+        out["ids"] = (pa, ca)
+    cenario(corpo)
+    pa, ca = out["ids"]
+    r.check(out["boot"] == (0, 0) and out["pendente_depois_do_boot"] == [ca],
+            "34.boot_falhou_e_ficou_pendente", str(out))
+    r.check(out["pendente_depois_do_ciclo"] == [], "34.o_ciclo_resolve",
+            str(out["pendente_depois_do_ciclo"]))
+    r.check(len(out["feitos"]) == 1 and out["deletes"] == [pa], "34.a_exclusao_do_dono_conta",
+            f"{out['feitos']} {out['deletes']}")
+
+
+def test_35_resposta_truncada_nao_prova_ausencia(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        with _CanalLigado():
+            de.db_espelho_apagando(7101)
+            c.get_messages = _Canais(roteiro=[set(), {7101}])   # omitida, depois no ar
+            out["uma"] = await espelho_cupons.reconciliar_intencoes()
+            de.db_espelho_apagando(7102)
+            c.get_messages = _Canais(roteiro=[set(), set()])    # omitida duas vezes
+            out["duas"] = await espelho_cupons.reconciliar_intencoes()
+            de.db_espelho_apagando(7103)
+            c.get_messages = lambda dest, ids=None: _ret([_M(424242)])   # id não pedido
+            out["estranha"] = await espelho_cupons.reconciliar_intencoes()
+            out["pendentes"] = de.db_espelho_apagando_pendentes()
+    cenario(corpo)
+    r.check(out["uma"] == (1, 0), "35.omitida_uma_vez_esta_no_ar", str(out["uma"]))
+    r.check(out["duas"] == (0, 1), "35.omitida_duas_vezes_sumiu", str(out["duas"]))
+    r.check(out["estranha"] == (0, 0) and out["pendentes"] == [7103],
+            "35.malformada_nao_muda", f"{out['estranha']} {out['pendentes']}")
+
+
+def test_36_sem_teto_de_100(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        ids = [7200 + i for i in range(250)]
+        for i in ids:
+            de.db_espelho_apagando(i)
+        with _CanalLigado():
+            canais = _Canais(roteiro=[set(ids)])
+            c.get_messages = canais
+            out["res"] = await espelho_cupons.reconciliar_intencoes()
+            out["perguntas"] = [len(x) for x in canais.cupons]
+        out["pendentes"] = de.db_espelho_apagando_pendentes()
+    cenario(corpo)
+    r.check(out["res"] == (250, 0) and out["pendentes"] == [], "36.as_250", str(out["res"]))
+    r.check(out["perguntas"] == [100, 100, 50], "36.lotes_de_100", str(out["perguntas"]))
+
+
+class _PorLote:
+    """get_messages do canal de cupons por id: `ruins` → resposta malformada
+    (um id não pedido); `levanta` → exceção; `flood` → FloodWait longo; o
+    resto, no ar."""
+    def __init__(self, ruins=(), levanta=(), flood=()):
+        self.ruins, self.levanta, self.flood = set(ruins), set(levanta), set(flood)
+        self.perguntas = []
+
+    async def __call__(self, dest, ids=None):
+        from telethon import errors
+        lote = ids if isinstance(ids, list) else [ids]
+        self.perguntas.append(list(lote))
+        if self.flood & set(lote):
+            raise errors.FloodWaitError(seconds=999999)    # o FloodWait do harness
+        if self.levanta & set(lote):
+            raise RuntimeError("leitura falhou")
+        if self.ruins & set(lote):
+            return [_M(10 ** 9)]                         # id que ninguém pediu
+        return [_M(i) for i in lote]
+
+
+def test_38_sem_teto_e_sem_inanicao(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        ids = [70000 + i for i in range(1200)]
+        for i in ids:
+            de.db_espelho_apagando(i)
+        with _CanalLigado():
+            fake = _PorLote(ruins=ids[:1000])
+            c.get_messages = fake
+            out["1"] = await espelho_cupons.reconciliar_intencoes()
+            out["perguntas_1"] = len(fake.perguntas)
+            out["pendentes_1"] = de.db_espelho_apagando_pendentes()
+            c.get_messages = _PorLote()                   # o ciclo seguinte, resposta boa
+            out["2"] = await espelho_cupons.reconciliar_intencoes()
+            out["pendentes_2"] = de.db_espelho_apagando_pendentes()
+        out["ids"] = ids
+    cenario(corpo)
+    ids = out["ids"]
+    r.check(out["1"] == (200, 0) and out["pendentes_1"] == ids[:1000],
+            "38.as_200_seguintes_na_mesma_chamada", f"{out['1']} {len(out['pendentes_1'])}")
+    r.check(out["perguntas_1"] == 12, "38.os_12_lotes_perguntados", str(out["perguntas_1"]))
+    r.check(out["2"] == (1000, 0) and out["pendentes_2"] == [], "38.ciclo_seguinte_resolve_as_1000",
+            f"{out['2']} {len(out['pendentes_2'])}")
+
+
+def test_39_lote_com_falha_nao_para_os_outros_e_floodwait_da_a_volta(r):
+    import database_espelho as de
+    from database_conexao import _db
+    out = {}
+
+    def limpar():
+        with _db() as db:
+            db.execute("DELETE FROM espelho_apagando")
+
+    async def corpo(c):
+        a = [80000 + i for i in range(300)]
+        with _CanalLigado():
+            # (1) a leitura do 1º lote falha: os outros dois seguem
+            limpar()
+            for i in a:
+                de.db_espelho_apagando(i)
+            espelho_cupons._CURSOR_INTENCOES["apos"] = None
+            c.get_messages = _PorLote(levanta=a[:100])
+            out["falha"] = await espelho_cupons.reconciliar_intencoes()
+            out["pend_falha"] = de.db_espelho_apagando_pendentes()
+            # (2) FloodWait no 1º lote, com os TRÊS pendentes: a chamada para...
+            limpar()
+            for i in a:
+                de.db_espelho_apagando(i)
+            flood = _PorLote(flood=a[:100])
+            c.get_messages = flood
+            out["flood"] = await espelho_cupons.reconciliar_intencoes()
+            out["flood_lotes"] = [p[0] for p in flood.perguntas]
+            # ...e a próxima começa DEPOIS do lote tentado, dando a volta (aqui
+            # todas as respostas vêm malformadas: a volta fica completa, nada sai)
+            depois = _PorLote(ruins=a)
+            c.get_messages = depois
+            out["volta"] = await espelho_cupons.reconciliar_intencoes()
+            out["volta_lotes"] = [p[0] for p in depois.perguntas]
+            # (3) volta completa, sem FloodWait: a seguinte recomeça do começo
+            recomeco = _PorLote()
+            c.get_messages = recomeco
+            out["recomeco"] = await espelho_cupons.reconciliar_intencoes()
+            out["recomeco_lotes"] = [p[0] for p in recomeco.perguntas]
+            out["pend_fim"] = de.db_espelho_apagando_pendentes()
+        out["a"] = a
+    cenario(corpo)
+    a = out["a"]
+    r.check(out["falha"] == (200, 0) and out["pend_falha"] == a[:100],
+            "39.falha_num_lote_os_outros_seguem", f"{out['falha']} {len(out['pend_falha'])}")
+    r.check(out["flood"] == (0, 0) and out["flood_lotes"] == [a[0]],
+            "39.floodwait_para_a_chamada", str(out["flood_lotes"]))
+    r.check(out["volta_lotes"] == [a[100], a[200], a[0]] and out["volta"] == (0, 0),
+            "39.a_proxima_comeca_depois_e_da_a_volta", f"{out['volta_lotes']} {out['volta']}")
+    r.check(out["recomeco_lotes"] == [a[0], a[100], a[200]] and out["recomeco"] == (300, 0)
+            and out["pend_fim"] == [], "39.volta_completa_recomeca_do_comeco",
+            f"{out['recomeco_lotes']} {out['recomeco']}")
+
+
+def test_37_copia_some_no_meio_do_delete_lado_seguro(r):
+    """A cópia some ENQUANTO o delete do worker está em curso e o delete
+    responde pts 0. Duas leituras, com as MESMAS entradas para o código:
+    (a) o dono a apagou no meio; (b) o próprio delete já tinha sido executado
+    numa transmissão anterior e a resposta se perdeu — o Telethon 1.45.0
+    reenvia os pedidos pendentes depois de reconectar
+    (MTProtoSender._reconnect: _send_queue.extend(_pending_state.values())),
+    e o reenvio acha a cópia já apagada (pts 0). O aviso do Telegram não diz
+    quem apagou (e é a mesma conta). Sem prova de autoria: o lado seguro —
+    a intenção vira FEITA, o principal FICA, a cópia não volta, e o log diz
+    qual cópia foi (o dono decide à mão)."""
+    from _telethon_fakes import afetadas
+    from types import SimpleNamespace
+    import database_espelho as de
+    from database_conexao import _db
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        post_apagado.instalar_cupons(SimpleNamespace(add_event_handler=lambda *a: None),
+                                     "canal_cupons")
+        orig_del = c.delete_messages
+        avisos = []
+
+        import config
+
+        async def some_no_meio(dest, ids):
+            if dest == config.GRUPO_DESTINO:            # o principal: o de sempre
+                return await orig_del(dest, ids)
+            avisos.append(await post_apagado.copias_apagadas([ids]))   # chega em curso
+            return afetadas(ids, 0)                     # esta resposta não apagou nada
+        c.get_messages = _Canais(roteiro=[set()])       # a cópia sumiu
+        c.delete_messages = some_no_meio
+        antes = len(c.deletes)
+        try:
+            with _Log("SISTEMA") as log, _Espelho():
+                out["a_res"] = await espelho_cupons._apagar_copia(ca)
+                await _drenar()
+                await _remocoes()
+                # o aviso atrasado (o vínculo ainda existe): também não conta
+                avisos.append(await post_apagado.copias_apagadas([ca]))
+                await _remocoes()
+        finally:
+            c.delete_messages = orig_del
+        with _db() as db:
+            out["a_feito"] = db.execute("SELECT feito FROM espelho_apagando"
+                                        " WHERE msg_id_espelho=?", (ca,)).fetchone()
+        out["a"] = (avisos, c.deletes[antes:], _vivo(pa),
+                    len(log.com(f"[CUPONS_AUTORIA_INCERTA] cópia:{ca}")))
+        # o lado seguro: tentativa anterior do worker ficou sem resposta
+        async def sem_resposta(dest, ids):
+            raise ConnectionError("rede")
+        c.get_messages = _Canais(roteiro=[set()], falha=1)   # nem a leitura respondeu
+        c.delete_messages = sem_resposta
+        try:
+            await espelho_cupons._apagar_copia(cb)
+        except ConnectionError:
+            pass
+        async def ja_sumiu(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            return afetadas(ids, 0)
+        c.delete_messages = ja_sumiu
+        antes = len(c.deletes)
+        with _Espelho():
+            out["b_res"] = await espelho_cupons._apagar_copia(cb)
+            await _drenar()
+            await _remocoes()
+        c.delete_messages = orig_del
+        out["b"] = (c.deletes[antes:], _vivo(pb))
+    cenario(corpo)
+    avisos, deletes, vivo, logs = out["a"]
+    r.check(avisos == [[], []], "37.os_avisos_nao_contam", str(avisos))
+    r.check(out["a_res"] == "ausente" and deletes == [] and vivo and out["a_feito"] == (1,),
+            "37.sem_prova_de_autoria_o_principal_fica",
+            f"{out['a_res']} {deletes} {vivo} {out['a_feito']}")
+    r.check(logs == 1, "37.o_log_diz_qual_copia", str(logs))
+    r.check(out["b_res"] == "ausente" and out["b"] == ([], True), "37.tentativa_anterior_lado_seguro",
+            f"{out['b_res']} {out['b']}")
+
+
+def test_40_conferencia_no_meio_do_delete_do_worker(r):
+    """5ª revisão. O worker grava PENDENTE e fica esperando o Telegram
+    (FloodWait, semáforo, reconexão). A conferência periódica começa no
+    meio, lê a cópia AINDA no ar — e não pode tirar a intenção. O worker
+    retoma e apaga; o aviso chega (antes e depois da resposta): é do
+    worker, o principal fica. O inverso, na mesma janela: o DONO apaga
+    OUTRA cópia — essa conta (a proteção é por cópia, não trava o resto)."""
+    from _telethon_fakes import afetadas
+    import database_espelho as de
+    from database_conexao import _db
+    import config
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        orig_del = c.delete_messages
+        portao, esperando = asyncio.Event(), asyncio.Event()
+        avisos = []
+
+        async def delete_que_espera(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            esperando.set()
+            await portao.wait()                          # o Telegram ainda não respondeu
+            avisos.append(await post_apagado.copias_apagadas([ids]))   # aviso antes da resposta
+            return afetadas(ids, 1)                      # o worker apagou
+        with _CanalLigado():
+            c.delete_messages = delete_que_espera
+            c.get_messages = _Canais(roteiro=[{ca, cb}])  # as duas cópias ainda no ar
+            try:
+                with _Espelho():
+                    worker = asyncio.ensure_future(espelho_cupons._apagar_copia(ca))
+                    await esperando.wait()
+                    out["conferencia"] = await espelho_cupons.reconciliar_intencoes()
+                    out["pendentes_no_meio"] = de.db_espelho_apagando_pendentes()
+                    antes = len(c.deletes)
+                    out["dono_outra"] = await post_apagado.copias_apagadas([cb])
+                    await _remocoes()
+                    out["deletes_outra"] = c.deletes[antes:]
+                    portao.set()
+                    out["res"] = await worker
+                    avisos.append(await post_apagado.copias_apagadas([ca]))   # aviso atrasado
+                    antes = len(c.deletes)
+                    await _drenar()
+                    await _remocoes()
+                    out["deletes_fim"] = c.deletes[antes:]
+            finally:
+                c.delete_messages = orig_del
+        with _db() as db:
+            out["feito"] = db.execute("SELECT feito FROM espelho_apagando"
+                                      " WHERE msg_id_espelho=?", (ca,)).fetchone()
+        out["avisos"], out["vivo"], out["ids"] = avisos, _vivo(pa), (pa, pb, ca)
+    cenario(corpo)
+    pa, pb, ca = out["ids"]
+    r.check(out["conferencia"] == (0, 0) and out["pendentes_no_meio"] == [ca],
+            "40.a_conferencia_nao_tira_a_intencao_em_curso",
+            f"{out['conferencia']} {out['pendentes_no_meio']}")
+    r.check(len(out["dono_outra"]) == 1 and out["deletes_outra"] == [pb],
+            "40.o_dono_apaga_outra_copia_e_conta", f"{out['dono_outra']} {out['deletes_outra']}")
+    r.check(out["res"] == "apagada" and out["avisos"] == [[], []] and out["vivo"]
+            and out["deletes_fim"] == [] and out["feito"] == (1,),
+            "40.o_aviso_e_do_worker_o_principal_fica",
+            f"{out['res']} {out['avisos']} {out['vivo']} {out['deletes_fim']} {out['feito']}")
+
+
+def test_41_resultado_obsoleto_da_conferencia_nao_vale(r):
+    """5ª revisão. A conferência OBSERVA a cópia no ar; antes de ela gravar,
+    o worker começa (e termina) uma tentativa nova. A transição da
+    conferência vale só para a GERAÇÃO da intenção que ela observou:
+    (a) o worker provou o delete → FEITA fica; (b) o worker falhou sem
+    resposta e sem leitura → a PENDENTE dele fica (não se sabe se apagou).
+    Em ambos o aviso que chega depois é do worker: o principal fica."""
+    from _telethon_fakes import afetadas
+    import database_espelho as de
+    from database_conexao import _db
+    import config
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        orig_del, orig_lote = c.delete_messages, espelho_cupons._conferir_lote
+
+        async def apaga_com_prova(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            return afetadas(ids, 1)
+
+        async def falha_sem_resposta(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            raise RuntimeError("sem resposta")       # não é de rede: o operar não repete
+
+        async def rodar(copia, delete, leitura_falha):
+            async def lote_e_worker(ids):
+                res = await orig_lote(ids)           # 1. a conferência observa: no ar
+                c.delete_messages = delete           # 2. o worker começa DEPOIS e termina
+                if leitura_falha:
+                    c.get_messages = _Canal(falha=True)
+                try:
+                    await espelho_cupons._apagar_copia(copia)
+                except Exception:                     # noqa: BLE001
+                    pass
+                finally:
+                    c.delete_messages = orig_del
+                return res                            # 3. a conferência grava o que viu
+            de.db_espelho_apagando(copia)             # sobra de uma queda: PENDENTE
+            c.get_messages = _Canais(roteiro=[{copia}])
+            espelho_cupons._conferir_lote = lote_e_worker
+            try:
+                conf = await espelho_cupons.reconciliar_intencoes()
+            finally:
+                espelho_cupons._conferir_lote = orig_lote
+            with _db() as db:
+                linha = db.execute("SELECT feito FROM espelho_apagando"
+                                   " WHERE msg_id_espelho=?", (copia,)).fetchone()
+            antes = len(c.deletes)
+            with _Espelho():
+                aviso = await post_apagado.copias_apagadas([copia])   # o aviso do worker
+                await _remocoes()
+            return conf, linha, aviso, c.deletes[antes:]
+
+        with _CanalLigado():
+            out["a"] = await rodar(ca, apaga_com_prova, False)
+            out["b"] = await rodar(cb, falha_sem_resposta, True)
+        out["vivos"] = (_vivo(pa), _vivo(pb))
+    cenario(corpo)
+    r.check(out["a"] == ((0, 0), (1,), [], []), "41.prova_do_worker_vence_a_observacao_velha",
+            str(out["a"]))
+    r.check(out["b"] == ((0, 0), (0,), [], []), "41.tentativa_nova_sem_resposta_fica_pendente",
+            str(out["b"]))
+    r.check(out["vivos"] == (True, True), "41.o_principal_fica", str(out["vivos"]))
+
+
+def test_42_em_curso_na_leitura_da_conferencia_nem_e_perguntada(r):
+    """5ª revisão. O delete do worker JÁ está em curso quando a conferência
+    lê as pendentes. A cópia ainda está no ar; depois o delete do worker
+    falha sem resposta e nem a leitura dele responde — a intenção dele fica
+    PENDENTE, com a MESMA geração que a conferência teria lido. Por isso a
+    intenção em curso nem entra na conferência: se entrasse, a observação
+    "no ar" (de antes do delete) a tiraria, e o aviso do delete — que pode
+    ter sido executado — contaria como do dono."""
+    import database_espelho as de
+    from database_conexao import _db
+    import config
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        orig_del, orig_lote = c.delete_messages, espelho_cupons._conferir_lote
+        portao, esperando = asyncio.Event(), asyncio.Event()
+
+        async def delete_que_falha(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            esperando.set()
+            await portao.wait()
+            c.get_messages = _Canal(falha=True)      # nem a leitura do worker responde
+            raise RuntimeError("sem resposta")
+
+        perguntadas = []
+
+        async def lote_e_solta_o_worker(ids):
+            perguntadas.extend(ids)
+            res = await orig_lote(ids)               # a conferência viu: no ar
+            portao.set()                             # o worker falha e termina
+            with contextlib.suppress(Exception):
+                await worker
+            return res
+        with _CanalLigado():
+            c.delete_messages = delete_que_falha
+            c.get_messages = _Canais(roteiro=[{ca}])
+            espelho_cupons._conferir_lote = lote_e_solta_o_worker
+            try:
+                worker = asyncio.ensure_future(espelho_cupons._apagar_copia(ca))
+                await esperando.wait()
+                out["conferencia"] = await espelho_cupons.reconciliar_intencoes()
+                portao.set()
+                with contextlib.suppress(Exception):
+                    await worker
+            finally:
+                espelho_cupons._conferir_lote = orig_lote
+                c.delete_messages = orig_del
+            with _db() as db:
+                out["linha"] = db.execute("SELECT feito FROM espelho_apagando"
+                                          " WHERE msg_id_espelho=?", (ca,)).fetchone()
+            antes = len(c.deletes)
+            with _Espelho():
+                out["aviso"] = await post_apagado.copias_apagadas([ca])
+                await _remocoes()
+            out["deletes"] = c.deletes[antes:]
+        out["perguntadas"], out["vivo"] = perguntadas, _vivo(pa)
+    cenario(corpo)
+    r.check(out["perguntadas"] == [] and out["conferencia"] == (0, 0),
+            "42.em_curso_nem_e_perguntada", f"{out['perguntadas']} {out['conferencia']}")
+    r.check(out["linha"] == (0,) and out["aviso"] == [] and out["deletes"] == [] and out["vivo"],
+            "42.a_pendente_do_worker_fica_e_o_aviso_nao_conta",
+            f"{out['linha']} {out['aviso']} {out['deletes']} {out['vivo']}")
+
+
+def test_43_intencao_vencida_nao_bloqueia_o_dono(r):
+    """5ª revisão. A intenção vale 30 dias (_GUARDAR_S) — também na decisão
+    de autoria, não só na limpeza que roda quando outra é gravada. PENDENTE
+    ou FEITA com mais de 30 dias: a exclusão do dono conta (e a conferência
+    não pergunta por ela). Com 29 dias ainda bloqueia."""
+    import database_espelho as de
+    from database_conexao import _db
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        de.db_espelho_apagando(ca)                       # PENDENTE (o worker nunca concluiu)
+        de.db_espelho_apagando(cb)
+        de.db_espelho_apagou(cb)                         # FEITA
+        with _db() as db:
+            db.execute("UPDATE espelho_apagando SET ts = ts - ?", (de._GUARDAR_S + 3600,))
+        out["pendentes"] = de.db_espelho_apagando_pendentes()
+        antes = len(c.deletes)
+        with _Espelho():
+            out["feitos"] = await post_apagado.copias_apagadas([ca, cb])
+            await _remocoes()
+        out["deletes"] = sorted(c.deletes[antes:])
+        # 29 dias: ainda vale
+        pc, _pd = await _dois_posts(out)()
+        cc = _copia(pc)
+        de.db_espelho_apagando(cc)
+        with _db() as db:
+            db.execute("UPDATE espelho_apagando SET ts = ts - ? WHERE msg_id_espelho=?",
+                       (de._GUARDAR_S - 86400, cc))
+        antes = len(c.deletes)
+        with _Espelho():
+            out["feitos_29"] = await post_apagado.copias_apagadas([cc])
+            await _remocoes()
+        out["deletes_29"] = c.deletes[antes:]
+        out["ids"] = (pa, pb)
+    cenario(corpo)
+    pa, pb = out["ids"]
+    r.check(out["pendentes"] == [], "43.a_conferencia_nao_pergunta_pela_vencida",
+            str(out["pendentes"]))
+    r.check(len(out["feitos"]) == 2 and out["deletes"] == sorted([pa, pb]),
+            "43.vencida_nao_bloqueia_o_dono", f"{out['feitos']} {out['deletes']}")
+    r.check(out["feitos_29"] == [] and out["deletes_29"] == [], "43.com_29_dias_ainda_vale",
+            f"{out['feitos_29']} {out['deletes_29']}")
+
+
+def test_44_delete_em_curso_nunca_e_do_dono(r):
+    """Defesa em profundidade. Mesmo que a linha da intenção se perca no
+    meio (qualquer falha de banco), o aviso de uma cópia com delete do
+    worker EM CURSO não conta como do dono; e a prova do worker grava a
+    FEITA mesmo sem a linha — o aviso atrasado também não conta."""
+    from _telethon_fakes import afetadas
+    from database_conexao import _db
+    import config
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        orig_del = c.delete_messages
+        portao, esperando = asyncio.Event(), asyncio.Event()
+
+        async def delete_que_espera(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            esperando.set()
+            await portao.wait()
+            return afetadas(ids, 1)
+        c.delete_messages = delete_que_espera
+        try:
+            with _Espelho():
+                worker = asyncio.ensure_future(espelho_cupons._apagar_copia(ca))
+                await esperando.wait()
+                with _db() as db:
+                    db.execute("DELETE FROM espelho_apagando")     # a linha se perdeu
+                antes = len(c.deletes)
+                out["no_meio"] = await post_apagado.copias_apagadas([ca])
+                portao.set()
+                out["res"] = await worker
+                out["depois"] = await post_apagado.copias_apagadas([ca])
+                await _remocoes()
+                out["deletes"] = c.deletes[antes:]
+        finally:
+            c.delete_messages = orig_del
+        with _db() as db:
+            out["feito"] = db.execute("SELECT feito FROM espelho_apagando"
+                                      " WHERE msg_id_espelho=?", (ca,)).fetchone()
+        out["vivo"] = _vivo(pa)
+    cenario(corpo)
+    r.check(out["no_meio"] == [], "44.em_curso_nao_e_do_dono", str(out["no_meio"]))
+    r.check(out["res"] == "apagada" and out["feito"] == (1,) and out["depois"] == []
+            and out["deletes"] == [] and out["vivo"], "44.a_prova_grava_feita_sem_a_linha",
+            f"{out['res']} {out['feito']} {out['depois']} {out['deletes']} {out['vivo']}")
 
 
 if __name__ == "__main__":

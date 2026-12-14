@@ -260,6 +260,10 @@ def _init_db():
         CREATE TABLE IF NOT EXISTS espelho_post(
             msg_id_dest INTEGER PRIMARY KEY,
             msg_id_espelho INTEGER NOT NULL, ts REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS espelho_apagando(
+            ger INTEGER PRIMARY KEY AUTOINCREMENT,
+            msg_id_espelho INTEGER NOT NULL UNIQUE, ts REAL NOT NULL,
+            feito INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS completude_canal(
             chat INTEGER PRIMARY KEY, maior INTEGER NOT NULL,
             pendentes TEXT NOT NULL DEFAULT '[]', ts REAL NOT NULL);

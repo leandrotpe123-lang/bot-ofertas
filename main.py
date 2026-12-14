@@ -420,6 +420,21 @@ async def _preparar_processo() -> bool:
         post_apagado.instalar(client, await client.get_entity(GRUPO_DESTINO))
     except Exception as e:
         log_sys.error(f"❌ handler do destino (frente M): {e}")
+    # [Frente M — cupons] O DONO apagou a CÓPIA no canal de cupons → o post
+    # sai do principal também (a mesma decisão de quando ele apaga lá e a
+    # remoção de sempre). Só com o canal de cupons ligado. As intenções de
+    # exclusão que uma queda deixou PENDENTES NÃO são conferidas aqui — o
+    # boot nunca espera o Telegram por elas (FloodWait seguraria tudo o que
+    # vem depois, o encurtador inclusive): a conferência periódica do destino
+    # as confere já no 1º ciclo (post_apagado._PRIMEIRA_S). Até lá, o aviso
+    # de uma cópia com intenção pendente não conta como do dono (o lado
+    # seguro).
+    if espelho_cupons.canal() is not None:
+        try:
+            post_apagado.instalar_cupons(
+                client, await client.get_entity(espelho_cupons.canal()))
+        except Exception as e:
+            log_sys.error(f"❌ handler do canal de cupons (frente M): {e}")
     # [Curadoria] Hardware só com aval (Fada Promoções / Nerd Ofertas): o
     # portão roda no pipeline; aqui liga a leitura do canal de aval e a
     # liberação das seguradas pelo MESMO ponto de entrada (processar).
