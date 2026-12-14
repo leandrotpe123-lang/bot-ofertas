@@ -93,6 +93,12 @@ CAMPOS_3B72BC8 = [
     ("is_reply", "bool", "False", None),
     ("reply_to", "int", "0", None),
     ("is_override", "bool", "False", None),
+    # [Mista, 14/12/2026] campo NOVO, deliberado (revisão independente): os
+    # itens sem código de uma mensagem com código, derivados pela
+    # normalização (plataforma do link, texto) — a identidade dá a cada um
+    # a âncora que ele teria sozinho. No fim, com padrão: nenhuma posição
+    # nem construção muda.
+    ("itens_sem_codigo", "List[Tuple[str, str]]", "SEM", "list"),
 ]
 PARAMS_3B72BC8 = {"init": True, "repr": True, "eq": True, "order": False,
                   "unsafe_hash": False, "frozen": False}

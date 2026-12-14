@@ -130,10 +130,17 @@ def _evidencias(norm: "MensagemNormalizada") -> Evidencias:
     (natureza, assunto, adaptadores); esta função apenas reúne.
     """
     texto = norm.texto_analise
+    entidade = eh_entidade_cupom(norm)
     return Evidencias(
         plataforma      = norm.plat,
-        entidade_cupom  = eh_entidade_cupom(norm),
+        entidade_cupom  = entidade,
         codigos         = tuple(norm.cupons),
+        # [Mista] cada item SEM código como chegaria sozinho: a
+        # normalização já disse a plataforma do link de cada um.
+        itens_sem_codigo = tuple(
+            (p, tema_da_campanha(t, p), tuple(assinatura_do_beneficio(t)))
+            for p, t in (getattr(norm, "itens_sem_codigo", ()) or ())
+        ) if entidade and norm.cupons else (),
         tema_campanha   = tema_da_campanha(texto, norm.plat),
         assinaturas_beneficio = assinatura_do_beneficio(texto),
         produtos        = tuple(norm.idents),

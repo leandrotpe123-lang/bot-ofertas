@@ -61,6 +61,7 @@ from pipeline.ingestao import MensagemBruta
 from pipeline.mensagem_normalizada import MensagemNormalizada
 from pipeline.normalizacao_identidade import (
     derivar_ancora_url,
+    derivar_itens_sem_codigo,
     derivar_pagina_raiz,
     derivar_campanha,
     derivar_produto,
@@ -248,6 +249,7 @@ async def normalizar(
         destinos_declarados=destinos_declarados,
         ancora_url=ancora_url,
         pagina_raiz=pagina_raiz,
+        itens_sem_codigo=derivar_itens_sem_codigo(texto_limpo, cupons, plat_dom),
         code_entities=bruta.code_entities,
         midia_key=getattr(bruta, "midia_key", ""),
         is_reply=bruta.is_reply,

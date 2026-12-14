@@ -231,6 +231,25 @@ def derivar_campanha(
         tem_sinal_cashback, declarados,
     )
 
+def derivar_itens_sem_codigo(texto_limpo: str, cupons, plat: str) -> List[tuple]:
+    """[Mista] (plataforma, texto) de cada item SEM código de uma mensagem
+    COM código — os itens que a fazem mista (pipeline.itens_cupom, a mesma
+    análise do portão de fontes). Item cujo link não é de plataforma
+    conhecida não entra: a plataforma errada daria a chave de OUTRA
+    oferta. Vazio sem código ou fora da mista."""
+    if not cupons:
+        return []
+    from pipeline.itens_cupom import itens_sem_codigo
+    from pipeline.normalizacao_texto import sem_marcacao
+    out = []
+    for texto_item, url in itens_sem_codigo(texto_limpo, cupons, {plat},
+                                            sem_marcacao):
+        plataforma = registry.resolver(url)
+        if plataforma is not None:
+            out.append((plataforma.identificador, texto_item))
+    return out
+
+
 def derivar_ancora_url(urls_longas: List[str]) -> str:
     """
     Identidade de FALLBACK: a chave de URL que ancora o post quando

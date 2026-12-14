@@ -198,6 +198,11 @@ class Evidencias:
     # (assunto_oferta.assinatura_do_beneficio). OPACAS: o resolvedor
     # não sabe o que "v:30-299" significa; só as usa como chave.
     assinaturas_beneficio: Tuple[str, ...] = ()
+    # [Mista] os itens SEM código de uma mensagem COM código
+    # (pipeline.itens_cupom.itens_sem_codigo), cada um como chegaria
+    # SOZINHO: (plataforma do link do item, tema, assinaturas). Vazio
+    # quando a mensagem não é mista.
+    itens_sem_codigo: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = ()
     # produtos identificados pelos adaptadores: (plataforma, id, tipo)
     produtos:        Tuple[Tuple[str, str, str], ...] = ()
     # o post tem produto identificado? (espelha ids_globais)
@@ -307,6 +312,17 @@ def resolver(ev: Evidencias) -> List[Entidade]:
             # campanha é responsabilidade do Motor de Estado, Fase 3).
             for cod in ev.codigos:
                 _add("cupom", f"{plat}|cup|{cod.upper()}")
+            # [Mista] O item SEM código da mesma mensagem leva a âncora
+            # que ele teria SOZINHO (as mesmas regras do ramo sem código
+            # abaixo), na plataforma do link dele — nunca a genérica
+            # "geral": item sem nome nem benefício não ancora. Sem isto,
+            # a mesma oferta, depois, sozinha, abria outro post (revisão
+            # independente de 14/12/2026: Ofertas Convertidas com a mista
+            # × Fada dos Cupons com o item, nos dois sentidos).
+            for plat_item, tema, assinaturas in ev.itens_sem_codigo:
+                for chave in _chaves_sem_codigo(plat_item, tema, assinaturas,
+                                                com_geral=False):
+                    _add("cupom-beneficio", chave)
         elif ev.natureza_cash and ev.percentual and not ev.tem_produto:
             # [INV-E2 REFINADO] Cashback SEM código e SEM produto: não
             # existe identificador mais forte, e o TEMA é instável.
@@ -364,17 +380,10 @@ def resolver(ev: Evidencias) -> List[Entidade]:
             # campanhas diferentes na mesma hora. O outro lado da regra — o
             # valor completo DIFERENTE separa, mesmo com o mesmo nome — mora
             # na família (familia._filtrar_valor).
-            if ev.tema_campanha == TEMA_GERAL and ev.assinaturas_beneficio:
-                for a in ev.assinaturas_beneficio:
-                    _add("cupom-beneficio",
-                         f"{prefixo_cupom_sem_codigo(plat)}{a}")
-            else:
-                _add("cupom-beneficio",
-                     f"{prefixo_cupom_sem_codigo(plat)}{ev.tema_campanha}")
-                for a in ev.assinaturas_beneficio:
-                    if eh_valor_completo(a):
-                        _add("cupom-beneficio",
-                             f"{prefixo_cupom_sem_codigo(plat)}{a}")
+            for chave in _chaves_sem_codigo(plat, ev.tema_campanha,
+                                            ev.assinaturas_beneficio,
+                                            com_geral=True):
+                _add("cupom-beneficio", chave)
         return saida
 
     # C3 — quando o CUPOM é o assunto, o produto no link é VEÍCULO e não
@@ -443,6 +452,20 @@ def resolver(ev: Evidencias) -> List[Entidade]:
     if ev.link_canonico:
         return [Entidade("fallback", f"{plat}|url|{ev.link_canonico}")]
     return [Entidade("fallback", f"{plat}|txt|{_fp_do_texto(ev)}")]
+
+
+def _chaves_sem_codigo(plat: str, tema: str, assinaturas, com_geral: bool) -> List[str]:
+    """As chaves `cupb` de um cupom SEM código (ver o ramo F-C4 em
+    resolver): o tema e os valores COMPLETOS; sem tema, uma por
+    assinatura; sem nada, "geral" — só se `com_geral` (a mensagem
+    inteira; o item de uma mista nunca leva a genérica)."""
+    prefixo = prefixo_cupom_sem_codigo(plat)
+    if tema == TEMA_GERAL and assinaturas:
+        return [f"{prefixo}{a}" for a in assinaturas]
+    if tema == TEMA_GERAL and not com_geral:
+        return []
+    return [f"{prefixo}{tema}"] + [f"{prefixo}{a}" for a in assinaturas
+                                    if eh_valor_completo(a)]
 
 
 def _fp_do_texto(ev: Evidencias) -> str:

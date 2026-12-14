@@ -64,7 +64,7 @@ from pipeline.enriquecimento import enriquecer                  # noqa: E402
 from pipeline.identidade_oferta import identidades              # noqa: E402
 from pipeline.montagem import montar                            # noqa: E402
 from pipeline.normalizacao import MensagemNormalizada           # noqa: E402
-from pipeline.normalizacao_identidade import (                  # noqa: E402
+from pipeline.normalizacao_identidade import (derivar_itens_sem_codigo,                   # noqa: E402
     derivar_produto, derivar_campanha, derivar_ancora_url, derivar_pagina_raiz,
     remover_cupons_da_entidade)
 from pipeline.resolucao_identidade import (                     # noqa: E402
@@ -198,7 +198,8 @@ def msg(chat, texto, urls_longas=(), cupons=(), plat="shopee", msg_id=None):
         tem_sinal_cashback=c.tem_sinal_cashback,
         destinos_declarados=list(c.destinos_declarados),
         ancora_url=derivar_ancora_url(urls_longas),
-        pagina_raiz=derivar_pagina_raiz(urls_longas))
+        pagina_raiz=derivar_pagina_raiz(urls_longas),
+        itens_sem_codigo=derivar_itens_sem_codigo(texto, cupons, plat))
 
 
 async def publicar(n, score=None):
