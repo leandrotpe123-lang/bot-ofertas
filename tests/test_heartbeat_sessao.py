@@ -99,8 +99,11 @@ class _ClienteFalso:
         self.max_em_voo = max(self.max_em_voo, self.em_voo)
         try:
             falha = self.falhas.pop(0) if self.falhas else None
-            if falha == "trava":
+            if falha == "trava":                   # o pong nunca chega
                 await asyncio.sleep(3600)
+            if isinstance(falha, tuple) and falha[0] == "lento":
+                await asyncio.sleep(falha[1])      # o pong chega atrasado
+                return types.Pong(msg_id=1, ping_id=request.ping_id)
             if isinstance(falha, BaseException):
                 raise falha
             await asyncio.sleep(self.latencia)
@@ -212,8 +215,12 @@ def t09_ping_request_publico(r):
 
 
 def t10_timeout_e_reset(r):
-    """timeout, sucesso, timeout, timeout, sucesso: nunca 3 SEGUIDOS."""
-    cli = _ClienteFalso(falhas=["trava", None, "trava", "trava", None, None])
+    """Ping que estoura UM ciclo e responde no seguinte (pong atrasado),
+    intercalado com pings normais: o sucesso zera o contador, nunca 3
+    SEGUIDOS. (Um ping estourado não é duplicado: os ciclos seguintes
+    esperam por ele — ver t26.)"""
+    cli = _ClienteFalso(falhas=[("lento", 0.08), None, ("lento", 0.08),
+                                ("lento", 0.08), None, None])
 
     async def cenario():
         t = asyncio.get_running_loop().create_task(hb._laco(cli, 0.01, timeout=0.05))
@@ -226,6 +233,7 @@ def t10_timeout_e_reset(r):
         vivo = _rodar(cenario())
     r.ok(vivo, "sucesso intercalado zera o contador: segue ativo")
     r.ok(not any("DESATIVADO" in x for x in cap.linhas), "não desativou")
+    r.ok(not any("PAUSA" in x for x in cap.linhas), "nunca 3 seguidos: sem pausa")
 
 
 # Pausas curtas para teste (produção: 30 s → 300 s). Mesma lógica.
@@ -243,7 +251,7 @@ def _pausas(linhas):
 
 
 def t11_um_timeout_nao_pausa(r):
-    cli = _ClienteFalso(falhas=["trava", None, None])
+    cli = _ClienteFalso(falhas=[("lento", 0.08), None, None])
 
     async def cenario():
         t = asyncio.get_running_loop().create_task(
@@ -260,7 +268,10 @@ def t11_um_timeout_nao_pausa(r):
 
 
 def t12_tres_timeouts_pausam_e_retomam(r):
-    cli = _ClienteFalso(falhas=["trava", "trava", "trava", None, None])
+    """O MESMO ping sem resposta por 3 ciclos (0,05 s cada) → PAUSA; o pong
+    chega durante a pausa → RETOMADO; o 2º ping só sai depois da pausa —
+    nenhum ping novo enquanto o 1º não respondeu."""
+    cli = _ClienteFalso(falhas=[("lento", 0.18), None, None])
 
     async def cenario():
         t = asyncio.get_running_loop().create_task(
@@ -275,8 +286,8 @@ def t12_tres_timeouts_pausam_e_retomam(r):
     r.ok(vivo, "3 timeouts NÃO matam a task")
     r.ok(_pausas(cap.linhas)[:1] == [("3_falhas_seguidas", _PB)], f"PAUSA logada ({_pausas(cap.linhas)})")
     inicios = [c[0] for c in cli.chamadas]
-    r.ok(len(inicios) >= 5 and inicios[3] - inicios[2] >= 0.05 + _PB - 0.02,
-         "a 4ª tentativa só sai depois da pausa")
+    r.ok(len(inicios) >= 3 and inicios[1] - inicios[0] >= 3 * 0.05 + _PB - 0.02,
+         f"o 2º ping só sai depois da pausa ({[round(b - a, 3) for a, b in zip(inicios, inicios[1:])]})")
     r.ok(any("HEARTBEAT|RETOMADO|apos=3_falhas_seguidas|pausas=1" in x for x in cap.linhas),
          "RETOMADO logado no 1º sucesso")
     r.ok(not any("DESATIVADO" in x for x in cap.linhas), "nunca desativa por timeout")
@@ -693,15 +704,19 @@ class _CapturaAsyncio(logging.Handler):
 
 
 def t22_pong_tardio_nao_perde_o_update_do_mesmo_conteiner(r):
-    """O caso de produção, com o MTProtoSender REAL: o 1º ping estoura o
-    timeout; depois chega UM contêiner com o pong dele e um update."""
+    """O caso de produção, com o MTProtoSender REAL: o ping estoura o prazo
+    em dois ciclos (14/12 03:02: 2 timeouts) — e NENHUM ping novo sai
+    enquanto ele não responde; depois chega UM contêiner com o pong dele e
+    um update; o heartbeat segue."""
     async def cenario():
         cli, sender, envio = _cliente_real()
         hb_t = asyncio.get_running_loop().create_task(
             hb._laco(cli, 0.01, timeout=0.05, pausa_base=5.0, pausa_max=5.0))
         try:
-            await _ate(lambda: len(_pings_pendentes(sender)) >= 2)   # 1º estourou
-            p1 = _pings_pendentes(sender)[0]
+            await _ate(lambda: len(_pings_pendentes(sender)) >= 1)
+            await asyncio.sleep(0.13)                     # 2 ciclos estourados
+            pendentes = _pings_pendentes(sender)
+            p1 = pendentes[0]
             cancelado = p1.future.cancelled()
             cont = pytypes.SimpleNamespace(msg_id=900, obj=MessageContainer([
                 TLMessage(901, 0, types.Pong(msg_id=p1.msg_id, ping_id=p1.request.ping_id)),
@@ -714,17 +729,20 @@ def t22_pong_tardio_nao_perde_o_update_do_mesmo_conteiner(r):
             updates = []
             while not sender._updates_queue.empty():
                 updates.append(type(sender._updates_queue.get_nowait()).__name__)
-            return cancelado, erro, updates, p1.future.done() and not p1.future.cancelled()
+            resolvido = p1.future.done() and not p1.future.cancelled()
+            await _ate(lambda: any(x is not p1 for x in _pings_pendentes(sender)))
+            return len(pendentes), cancelado, erro, updates, resolvido
         finally:
             hb_t.cancel()
             await asyncio.gather(hb_t, return_exceptions=True)
             envio.cancel()
             await asyncio.gather(envio, return_exceptions=True)
-    cancelado, erro, updates, resolvido = _rodar(cenario())
+    em_voo, cancelado, erro, updates, resolvido = _rodar(cenario())
+    r.ok(em_voo == 1, f"estourado, NENHUM ping novo: 1 em voo (obtido {em_voo})")
     r.ok(not cancelado, "o ping que estourou o timeout NÃO foi cancelado")
     r.ok(erro is None, f"o pong tardio não levanta nada no _handle_container (obtido {erro})")
     r.ok(updates == ["UpdateShort"], f"o update do mesmo contêiner chega ao bot (obtido {updates})")
-    r.ok(resolvido, "o ping tardio é resolvido com o pong")
+    r.ok(resolvido, "o ping tardio é resolvido com o pong e o heartbeat segue (ping novo)")
 
 
 def t23_cancelar_o_heartbeat_nao_cancela_o_ping_e_nada_fica_orfao(r):
@@ -810,10 +828,11 @@ def _contar_tasks(laco):
     return criadas
 
 
-def t24_task_so_no_timeout_nunca_por_ciclo_e_pong_tardio_contado(r):
-    """Dinâmico: dezenas de pings saudáveis → UM executor; cada timeout →
-    +1. O ping que estourou e respondeu depois entra no RESUMO como tardio;
-    o abandonado com erro é lido (nada 'never retrieved')."""
+def t24_um_executor_e_pong_tardio_contado(r):
+    """Dinâmico: dezenas de pings, um atrasado (3 ciclos estourados) e um
+    que estoura e falha → UM executor só, nenhuma task por ciclo nem por
+    timeout. O RESUMO conta os timeouts e o pong tardio; nada 'never
+    retrieved'."""
     cli = _ClienteRoteiro([0.15, ConnectionError("x")] + [0.0] * 200)
 
     async def cenario():
@@ -830,14 +849,14 @@ def t24_task_so_no_timeout_nunca_por_ciclo_e_pong_tardio_contado(r):
         executores, vivos = _rodar(cenario())
         gc.collect()
     n = len(cli.chamadas)
-    r.ok(n >= 30, f"dezenas de pings no cenário (obtido {n})")
-    r.ok(executores == ["_Voo._executar"] * 3,
-         f"task nova só no 1º ping e a cada timeout (2): 3 no total (obtido {executores})")
+    r.ok(n >= 30 and cli.max_em_voo == 1, f"dezenas de pings, 1 em voo (n={n}, max={cli.max_em_voo})")
+    r.ok(executores == ["_Voo._executar"], f"UM executor no processo todo (obtido {executores})")
     resumo = next((x for x in cap.linhas if "HEARTBEAT|RESUMO|" in x), "")
     campos = dict(c.split("=", 1) for c in resumo.split("|") if "=" in c)
-    r.ok(campos.get("timeouts") == "2" and campos.get("tardios") == "1"
-         and campos.get("orfaos") == "0",
-         f"RESUMO: 2 timeouts, 1 pong tardio, 0 órfão em voo ({resumo})")
+    r.ok(campos.get("timeouts") == "3" and campos.get("tardios") == "1"
+         and campos.get("erros_conn") == "1" and campos.get("em_voo") == "0"
+         and campos.get("abandonados") == "0",
+         f"RESUMO: 3 timeouts, 1 tardio, 1 erro de conexão, 0 em voo ({resumo})")
     r.ok(vivos == 0, f"heartbeat encerrado: nenhum executor vivo (obtido {vivos})")
     r.ok(not cap_aio.linhas, f"nada 'never retrieved' no asyncio ({cap_aio.linhas})")
 
@@ -861,6 +880,97 @@ def t25_ping_cancelado_pelo_cliente_e_falha_transitoria(r):
     r.ok(vivo and len(cli.chamadas) >= 4, f"segue pingando (chamadas={len(cli.chamadas)})")
     r.ok(campos.get("erros_conn") == "1", f"contado como erro de conexão ({resumo})")
     r.ok(not any("DESATIVADO" in x for x in cap.linhas), "não desativa")
+
+
+def t26_pong_que_nunca_chega_limite_formal(r):
+    """Todo ping fica sem resposta (perdido com a conexão viva). O 1º passa
+    de `abandono` s → fica com o Telethon e sai UM novo; o 2º também passa
+    → com o 1º ainda pendente, nenhum outro: TRAVADO. Nunca mais de DOIS
+    pings pendentes, nem de duas tasks de executor; a task segue viva."""
+    cli = _ClienteFalso(falhas=["trava"] * 50)
+
+    async def cenario():
+        t = asyncio.get_running_loop().create_task(hb._laco(
+            cli, 0.01, timeout=0.02, pausa_base=0.05, pausa_max=0.05, abandono=0.15))
+        await asyncio.sleep(1.2)
+        vivo, executores = not t.done(), len(_executores())
+        t.cancel()
+        await asyncio.gather(t, return_exceptions=True)
+        return vivo, executores
+    with _Captura() as cap:
+        vivo, executores = _rodar(cenario(), limite=10)
+    sem = [x for x in cap.linhas if "HEARTBEAT|PING_SEM_RESPOSTA" in x]
+    trav = [x for x in cap.linhas if "HEARTBEAT|TRAVADO" in x]
+    r.ok(len(cli.chamadas) == 2 and cli.max_em_voo == 2,
+         f"exatamente 2 pings no total, 2 em voo no máximo "
+         f"(chamadas={len(cli.chamadas)}, max={cli.max_em_voo})")
+    r.ok(len(sem) == 1 and len(trav) == 1, f"WARNING uma vez cada ({sem} {trav})")
+    r.ok(vivo and executores == 2, f"task viva, 2 executores (obtido {executores})")
+    r.ok(not any("DESATIVADO" in x for x in cap.linhas), "nunca desativa")
+
+
+def t27_queda_longa_um_ping_so_e_volta(r):
+    """Rede parada 0,5 s (25 ciclos de 0,02 s): sai UM ping, não um por
+    ciclo; o pong chega quando a rede volta → RETOMADO e a cadência
+    normal volta."""
+    cli = _ClienteFalso(falhas=[("lento", 0.5)])
+
+    async def cenario():
+        t0 = time.monotonic()
+        t = asyncio.get_running_loop().create_task(hb._laco(
+            cli, 0.01, timeout=0.02, pausa_base=0.05, pausa_max=0.1, abandono=5.0))
+        await asyncio.sleep(0.9)
+        t.cancel()
+        await asyncio.gather(t, return_exceptions=True)
+        return t0
+    with _Captura() as cap:
+        t0 = _rodar(cenario())
+    durante = [c for c in cli.chamadas if c[0] - t0 < 0.5]
+    depois = [c for c in cli.chamadas if c[0] - t0 >= 0.5]
+    r.ok(len(durante) == 1, f"durante a queda: 1 ping só (obtido {len(durante)})")
+    r.ok(any("HEARTBEAT|RETOMADO" in x for x in cap.linhas), "RETOMADO quando o pong chega")
+    r.ok(len(depois) >= 3, f"a cadência volta (pings depois: {len(depois)})")
+    r.ok(not any("PING_SEM_RESPOSTA" in x or "DESATIVADO" in x for x in cap.linhas),
+         "sem válvula e sem desativar numa queda curta")
+
+
+def t28_reconexao_reenvia_o_mesmo_ping(r):
+    """Telethon REAL: o ping estourado continua pendente; a reconexão faz o
+    que o MTProtoSender._reconnect faz (devolve os pendentes à fila de
+    envio) → o MESMO pedido sai de novo, com msg_id novo; o pong dele
+    resolve o ping do heartbeat, sem erro, e o heartbeat segue."""
+    async def cenario():
+        cli, sender, envio = _cliente_real()
+        hb_t = asyncio.get_running_loop().create_task(
+            hb._laco(cli, 0.01, timeout=0.05, pausa_base=0.1, pausa_max=0.1))
+        try:
+            await _ate(lambda: len(_pings_pendentes(sender)) >= 1)
+            await asyncio.sleep(0.12)
+            p1 = _pings_pendentes(sender)[0]
+            id_antes, enviados_antes = p1.msg_id, len(sender._connection.enviados)
+            sender._send_queue.extend(sender._pending_state.values())   # = _reconnect
+            sender._pending_state.clear()
+            await _ate(lambda: len(sender._connection.enviados) > enviados_antes
+                       and _pings_pendentes(sender))
+            p1b = _pings_pendentes(sender)[0]
+            msg = pytypes.SimpleNamespace(
+                msg_id=920, obj=types.Pong(msg_id=p1b.msg_id, ping_id=p1b.request.ping_id))
+            try:
+                await sender._process_message(msg)
+                erro = None
+            except Exception as e:                             # noqa: BLE001
+                erro = type(e).__name__
+            resolvido = p1.future.done() and not p1.future.cancelled()
+            await _ate(lambda: any(x is not p1 for x in _pings_pendentes(sender)))
+            return p1b is p1, id_antes != p1b.msg_id, erro, resolvido
+        finally:
+            hb_t.cancel()
+            await asyncio.gather(hb_t, return_exceptions=True)
+            envio.cancel()
+            await asyncio.gather(envio, return_exceptions=True)
+    mesmo, id_novo, erro, resolvido = _rodar(cenario())
+    r.ok(mesmo and id_novo, "o MESMO pedido sai de novo, com msg_id novo")
+    r.ok(erro is None and resolvido, f"o pong do reenvio resolve o ping, sem erro ({erro})")
 
 
 # ── runner ────────────────────────────────────────────────────────

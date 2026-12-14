@@ -15,15 +15,14 @@ COMO
 ═══════════════════════════════════════════════════════════════════
 Uma única task sequencial (o laço) manda um `functions.PingRequest`
 pela API pública (`client(...)`) a cada HEARTBEAT_PING_S segundos; a
-chamada corre num executor (_Voo), para o timeout nunca a cancelar. É
+chamada corre num executor (_Voo): o timeout nunca a cancela. É
 atividade ADICIONAL: o keepalive nativo do Telethon segue intacto (ele
 só reage ao próprio ping_id) e nada do pipeline é tocado.
 
 CADÊNCIA — intervalo entre INÍCIOS de pings ≈ T. O tempo gasto no ping
 é descontado da espera seguinte. O próximo ping só começa depois que
-o anterior terminou ou estourou o timeout: até o timeout, nunca há dois
-em voo. Se um ping demorar mais que T, o seguinte sai assim que ele
-termina, sem rajada de recuperação.
+o anterior terminou: nunca há dois em voo. Se um ping demorar mais que
+T, o seguinte sai assim que ele termina, sem rajada de recuperação.
 
 PING ESTOURADO NUNCA É CANCELADO — o Telethon 1.45.0 entrega o pong em
 `_handle_pong` com set_result SEM conferir se o futuro foi cancelado (o
@@ -33,14 +32,17 @@ levanta InvalidStateError DENTRO de `_handle_container`, que não protege
 as mensagens internas: o resto do contêiner — updates incluídos — se
 perde (prod 14/12/2026 03:02 UTC: rede parada ~49 s, 2 timeouts, 2
 "Unhandled error while processing msgs"). Por isso o ping corre num
-executor (_Voo) e o laço só desiste de ESPERAR: o ping estourado fica com
-o Telethon até o pong atrasado, o reenvio depois de reconectar ou o erro
-da desconexão. No fio nada muda — o estourado já ficava pendente no
-Telethon; agora ele só não é mais cancelado.
+executor (_Voo) e o laço só desiste de esperar NAQUELE ciclo: o ping
+estourado não é cancelado nem duplicado — os ciclos seguintes esperam
+por ele (timeouts e pausas como sempre) até o pong atrasado, o reenvio
+depois de reconectar ou o erro da desconexão. Ping perdido com a
+conexão viva: depois de _ABANDONO_S fica com o Telethon e sai UM novo;
+nunca mais de DOIS pings do heartbeat pendentes (ver _Voo).
 
 PROTEÇÕES — o heartbeat é auxiliar e nunca pode comprometer o bot.
 Falha TRANSITÓRIA pausa e volta; só falha PERMANENTE desativa:
-  - timeout explícito por ping (desiste de esperar; não cancela o ping);
+  - timeout explícito por ciclo (desiste de esperar; não cancela nem
+    duplica o ping);
   - 3 falhas transitórias seguidas (timeout, erro de conexão) → PAUSA
     (sucesso zera o contador);
   - RPCError transitório (500, 503, 303, flood sem prazo, código
@@ -61,8 +63,11 @@ DESLIGADO. Decimal aceito. Abaixo de 1 s vale 1 s (piso desta frente).
 
 LOGS — nenhum por ping: uma linha no boot, um resumo a cada ~10 min,
 um WARNING por PAUSA/FLOODWAIT, um INFO ao RETOMAR e um WARNING se
-desativar. No RESUMO, `orfaos` = pings estourados ainda em voo no
-Telethon e `tardios` = estourados que o pong resolveu depois.
+desativar; um WARNING se um ping ficar sem resposta por _ABANDONO_S
+(PING_SEM_RESPOSTA) e um se houver dois assim (TRAVADO). No RESUMO,
+`em_voo` = pings do heartbeat pendentes agora (0–2), `tardios` = pings
+que estouraram o prazo e o pong resolveu depois, `abandonados` = pings
+deixados com o Telethon pela válvula.
 
 REVERSÃO: remover a variável (ou 0) e reiniciar.
 """
@@ -92,6 +97,7 @@ _MAX_TIMEOUTS = 3        # falhas transitórias SEGUIDAS antes de pausar
 _RESUMO_S = 600.0        # um resumo a cada ~10 min
 _PAUSA_BASE_S = 30.0     # 1ª pausa; dobra a cada pausa seguida sem sucesso
 _PAUSA_MAX_S = 300.0     # teto da pausa: falha persistente = 1 rodada a cada 5 min
+_ABANDONO_S = 300.0      # ping sem resposta há isto: fica com o Telethon e sai UM novo
 
 # Erros de autenticação/configuração: nenhuma nova tentativa os resolve.
 # Todo outro RPCError é tratado como transitório (pausa com backoff).
@@ -116,7 +122,7 @@ def intervalo_configurado() -> Optional[float]:
 
 class _Estatistica:
     __slots__ = ("pings", "ok", "timeouts", "erros_conn", "desconectado",
-                 "erros_rpc", "pausas", "floodwaits", "tardios",
+                 "erros_rpc", "pausas", "floodwaits", "tardios", "abandonados",
                  "rtts", "ultimo_rtt_ms", "inicio")
 
     def __init__(self) -> None:
@@ -124,11 +130,11 @@ class _Estatistica:
         self.pings = self.ok = self.timeouts = 0
         self.erros_conn = self.desconectado = 0
         self.erros_rpc = self.pausas = self.floodwaits = 0
-        self.tardios = 0
+        self.tardios = self.abandonados = 0
         self.rtts: list = []
         self.ultimo_rtt_ms = -1
 
-    def resumir(self, orfaos: int = 0) -> None:
+    def resumir(self, em_voo: int = 0) -> None:
         med = round(statistics.median(self.rtts)) if self.rtts else -1
         log_sys.info(
             f"💓 HEARTBEAT|RESUMO|pings={self.pings}|ok={self.ok}"
@@ -137,7 +143,8 @@ class _Estatistica:
             f"|rtt_ult_ms={self.ultimo_rtt_ms}|rtt_med_ms={med}"
             f"|erros_rpc={self.erros_rpc}|pausas={self.pausas}"
             f"|floodwaits={self.floodwaits}"
-            f"|orfaos={orfaos}|tardios={self.tardios}")
+            f"|em_voo={em_voo}|tardios={self.tardios}"
+            f"|abandonados={self.abandonados}")
         self.__init__()
 
 
@@ -157,95 +164,152 @@ def _sair_se_cancelado() -> None:
 
 
 class _Voo:
-    """Executa os pings sem nunca cancelá-los (por quê: docstring do
+    """UM ping do heartbeat em voo, nunca cancelado (por quê: docstring do
     módulo, PING ESTOURADO). Uma task de vida longa — o executor — chama
-    `client(PingRequest)` pela API pública, um ping por vez; quem pinga
-    espera com prazo por `asyncio.wait`, que não cancela. Estourado o
-    prazo, o executor é ABANDONADO: termina o ping que tem nas mãos quando
-    o Telethon o resolver e sai; o ping seguinte vai por um executor novo.
-    Task nova só no 1º ping e a cada timeout — nunca por ciclo."""
+    `client(PingRequest)` pela API pública; o laço espera com prazo por
+    `asyncio.wait`, que não cancela.
 
-    def __init__(self, client, est: _Estatistica) -> None:
+    Ping que estoura o prazo NÃO é cancelado nem duplicado: os ciclos
+    seguintes esperam por ELE (contando timeouts e pausando como sempre) —
+    durante uma queda da rede sai UM ping, não um por ciclo. Ele se resolve
+    pelo Telethon: pong atrasado, reenvio depois de reconectar ou erro na
+    desconexão.
+
+    Válvula, para o ping PERDIDO com a conexão viva (o Telethon não tem
+    prazo por pedido; sem ela o heartbeat pararia até a próxima
+    reconexão): sem resposta há `abandono` s, ele é deixado com o Telethon
+    (o executor dele sai quando ele se resolver) e o ciclo seguinte manda
+    UM novo. No máximo um abandonado por vez — com ele ainda pendente, o
+    atual não é abandonado: o laço segue esperando (WARNING uma vez).
+    LIMITE FORMAL: nunca mais de DOIS pings do heartbeat pendentes no
+    Telethon, nem mais de duas tasks de executor."""
+
+    def __init__(self, client, est: _Estatistica,
+                 abandono: float = _ABANDONO_S) -> None:
         self.client = client
         self.est = est
+        self.abandono = abandono
         self.fila: Optional[asyncio.Queue] = None    # entrada do executor atual
         self.executor: Optional[asyncio.Task] = None
-        self.orfaos: set = set()   # executores abandonados, com o ping em voo
+        self.pendente = None         # (entrega, enviado_em) do ping em voo
+        self.estourou = False        # o ping em voo já estourou um ciclo
+        self.abandonado: Optional[asyncio.Task] = None   # no máximo UM
+        self.avisou_travado = False
 
-    async def pingar(self, timeout: float):
-        """A resposta do ping, a exceção dele, ou TimeoutError no prazo —
-        sem cancelar o ping em caso nenhum, nem quando quem espera é
-        cancelado."""
+    def em_voo(self) -> int:
+        """Pings do heartbeat pendentes no Telethon agora (0, 1 ou 2)."""
+        atual = self.pendente is not None and not self.pendente[0].done()
+        velho = self.abandonado is not None and not self.abandonado.done()
+        return int(atual) + int(velho)
+
+    async def pingar(self, timeout: float) -> int:
+        """Um ciclo. Sem ping em voo, manda um; com ping em voo, espera O
+        MESMO. Devolve o RTT (ms) do ping resolvido, levanta a exceção dele,
+        ou TimeoutError se ele seguir sem resposta no prazo. Nunca cancela o
+        ping — nem quando quem espera é cancelado (fechar() cuida dele)."""
+        if self.pendente is None:
+            self._enviar()
+        entrega, enviado = self.pendente
+        if not entrega.done():
+            await asyncio.wait((entrega,), timeout=timeout)
+            if not entrega.done():
+                self.estourou = True
+                if time.monotonic() - enviado >= self.abandono:
+                    self._abandonar()
+                raise asyncio.TimeoutError
+        tardio, self.pendente, self.estourou = self.estourou, None, False
+        self.avisou_travado = False
+        rtt = round((time.monotonic() - enviado) * 1000)
+        if entrega.cancelled():      # o cliente cancelou o ping (desconexão)
+            raise ConnectionError("ping cancelado pelo cliente")
+        entrega.result()             # a exceção do ping, se houver
+        if tardio:
+            self.est.tardios += 1
+        return rtt
+
+    def _enviar(self) -> None:
         if self.executor is None or self.executor.done():
             self.fila = asyncio.Queue()
             self.executor = asyncio.get_running_loop().create_task(
                 self._executar(self.fila))
-        pronto = asyncio.get_running_loop().create_future()
+        entrega = asyncio.get_running_loop().create_future()
         self.fila.put_nowait((functions.PingRequest(
-            ping_id=random.randrange(-2 ** 63, 2 ** 63)), pronto))
-        try:
-            feitos, _ = await asyncio.wait((pronto,), timeout=timeout)
-        except asyncio.CancelledError:
-            self._abandonar(pronto)
-            raise
-        if not feitos:
-            self._abandonar(pronto)
-            raise asyncio.TimeoutError
-        if pronto.cancelled():       # o cliente cancelou o ping (desconexão)
-            raise ConnectionError("ping cancelado pelo cliente")
-        return pronto.result()
+            ping_id=random.randrange(-2 ** 63, 2 ** 63)), entrega))
+        self.pendente, self.estourou = (entrega, time.monotonic()), False
+        self.est.pings += 1
 
-    def _abandonar(self, pronto: asyncio.Future) -> None:
-        if pronto.done():            # resolvido no mesmo tick do cancelamento
-            if not pronto.cancelled():
-                pronto.exception()   # lida: ninguém mais espera por ela
+    def _abandonar(self) -> None:
+        """O ping em voo passou de `abandono` s: fica com o Telethon e o
+        próximo ciclo manda um novo — só se não houver outro abandonado
+        ainda pendente (o limite formal de dois)."""
+        if self.abandonado is not None and not self.abandonado.done():
+            if not self.avisou_travado:
+                self.avisou_travado = True
+                log_sys.warning(
+                    f"💓 HEARTBEAT|TRAVADO|em_voo=2|sem_resposta_s={self.abandono:g}"
+                    f" — espera um deles responder; nenhum ping novo")
             return
-        pronto.cancel()              # só a ENTREGA; o ping segue com o Telethon
-        self.orfaos.add(self.executor)
-        self.fechar()
+        entrega, _ = self.pendente
+        entrega.cancel()             # só a ENTREGA; o ping segue com o Telethon
+        self.abandonado = self.executor
+        self.est.abandonados += 1
+        log_sys.warning(
+            f"💓 HEARTBEAT|PING_SEM_RESPOSTA|s={self.abandono:g} — fica com o "
+            f"Telethon; um ping novo no próximo ciclo")
+        self.pendente, self.estourou = None, False
+        self._soltar_executor()
 
-    def fechar(self) -> None:
-        """O executor atual sai depois do ping que tiver nas mãos; ocioso,
-        sai já. Nada é cancelado."""
+    def _soltar_executor(self) -> None:
         if self.fila is not None:
-            self.fila.put_nowait(None)
+            self.fila.put_nowait(None)   # sai depois do ping que tem nas mãos
         self.executor = self.fila = None
 
+    def fechar(self) -> None:
+        """Fim do laço: o executor sai depois do ping que tiver nas mãos
+        (ocioso, sai já). Nada é cancelado no Telethon."""
+        if self.pendente is not None:
+            entrega, _ = self.pendente
+            if entrega.done():
+                if not entrega.cancelled():
+                    entrega.exception()  # lida: ninguém mais espera por ela
+            else:
+                entrega.cancel()         # só a ENTREGA; o ping segue com o Telethon
+            self.pendente = None
+        self._soltar_executor()
+
     async def _executar(self, fila: asyncio.Queue) -> None:
-        try:
-            while True:
-                item = await fila.get()
-                if item is None:
-                    return
-                request, pronto = item
-                if pronto.done():    # abandonado antes de sair: não envia
-                    continue
-                try:
-                    resposta = await self.client(request)
-                except asyncio.CancelledError:
-                    pronto.cancel()  # quem espera vê na hora (no-op se abandonado)
-                    raise
-                except Exception as e:  # noqa: BLE001 — repassada a quem espera
-                    if not pronto.done():
-                        pronto.set_exception(e)
+        while True:
+            item = await fila.get()
+            if item is None:
+                return
+            request, entrega = item
+            if entrega.done():           # abandonado antes de sair: não envia
+                continue
+            try:
+                resposta = await self.client(request)
+            except asyncio.CancelledError:
+                entrega.cancel()         # quem espera vê na hora (no-op se já resolvida)
+                raise
+            except Exception as e:       # noqa: BLE001 — repassada a quem espera
+                if not entrega.done():
+                    entrega.set_exception(e)
+            else:
+                if entrega.done():       # abandonado: o pong chegou depois
+                    self.est.tardios += 1
                 else:
-                    if pronto.done():
-                        self.est.tardios += 1
-                    else:
-                        pronto.set_result(resposta)
-        finally:
-            self.orfaos.discard(asyncio.current_task())
+                    entrega.set_result(resposta)
 
 
 async def _laco(client, intervalo: float, timeout: float = _TIMEOUT_S,
                 resumo_s: float = _RESUMO_S, pausa_base: float = _PAUSA_BASE_S,
-                pausa_max: float = _PAUSA_MAX_S) -> None:
+                pausa_max: float = _PAUSA_MAX_S,
+                abandono: float = _ABANDONO_S) -> None:
     """Laço único e sequencial (o ping corre no _Voo). Termina por
     cancelamento, encerramento do processo ou erro PERMANENTE. Falha
     transitória nunca a mata: pausa (backoff exponencial com teto) e volta
     à cadência normal."""
     est = _Estatistica()
-    voo = _Voo(client, est)
+    voo = _Voo(client, est, abandono)
     falhas = 0               # transitórias seguidas (timeout, conexão)
     pausas = 0               # pausas seguidas sem nenhum sucesso no meio
     retomar = ""             # motivo da última interrupção, até o 1º sucesso
@@ -271,17 +335,15 @@ async def _laco(client, intervalo: float, timeout: float = _TIMEOUT_S,
             ultimo_inicio = time.monotonic()
 
             if time.monotonic() - est.inicio >= resumo_s:
-                est.resumir(orfaos=len(voo.orfaos))
+                est.resumir(em_voo=voo.em_voo())
             if g._encerrando:
                 return
             if not client.is_connected():
                 est.desconectado += 1
                 continue
 
-            est.pings += 1
-            t0 = time.monotonic()
             try:
-                await voo.pingar(timeout)
+                rtt_ms = await voo.pingar(timeout)
             except asyncio.TimeoutError:
                 est.timeouts += 1
                 falhas += 1
@@ -325,8 +387,8 @@ async def _laco(client, intervalo: float, timeout: float = _TIMEOUT_S,
                     f"💓 HEARTBEAT|RETOMADO|apos={retomar}|pausas={pausas}")
             falhas, pausas, retomar = 0, 0, ""
             est.ok += 1
-            est.ultimo_rtt_ms = round((time.monotonic() - t0) * 1000)
-            est.rtts.append(est.ultimo_rtt_ms)
+            est.ultimo_rtt_ms = rtt_ms
+            est.rtts.append(rtt_ms)
     except asyncio.CancelledError:
         return
     finally:

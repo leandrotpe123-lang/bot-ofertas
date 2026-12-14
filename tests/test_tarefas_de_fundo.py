@@ -219,10 +219,11 @@ _INVENTARIO = {
     ("heartbeat_sessao.py", "iniciar", "create_task"): "boot: laço do heartbeat",
     # [Heartbeat] o ping corre num executor para o timeout nunca o cancelar
     # (pong de ping cancelado = InvalidStateError no _handle_container do
-    # Telethon, e o resto do contêiner se perde): nasce no 1º ping e a cada
-    # timeout, nunca por ciclo; herda o contexto do laço (boot, sem pedido
-    # transitório — o heartbeat não passa pelo pipeline)
-    ("heartbeat_sessao.py", "pingar", "create_task"): "DO HEARTBEAT: executor dos pings (contexto do laço, boot)",
+    # Telethon, e o resto do contêiner se perde): UM por laço — outro só se
+    # o Telethon cancelar o ping (desconexão) ou a válvula deixar um ping
+    # perdido com ele; nunca mais de dois vivos. Herda o contexto do laço
+    # (boot, sem pedido transitório — o heartbeat não passa pelo pipeline)
+    ("heartbeat_sessao.py", "_enviar", "create_task"): "DO HEARTBEAT: executor dos pings (contexto do laço, boot)",
     ("heartbeat_sessao.py", "pingar", "wait"): "AGUARDADA com prazo, sem cancelar o ping",
     ("ack_imediato.py", "_ao_update", "call_later"): "CALLBACK: contexto do laço de updates do Telethon (raiz)",
     ("pipeline/orchestrator_fila.py", "_enfileirar", "create_task"): "DONA: a task da fila (lane)",
