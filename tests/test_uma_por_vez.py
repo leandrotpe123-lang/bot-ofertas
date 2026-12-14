@@ -335,29 +335,36 @@ def test_i_operacao_sem_await_nao_contende():
 
 # ── J — bursts sucessivos da mesma chave não se misturam ──────────
 async def _cenario_j():
-    ids_por_burst = []
+    # Guarda os OBJETOS, não id(): a entrada do 1º burst já foi liberada
+    # quando a do 2º nasce, e o CPython reusa o endereço — dois id() iguais
+    # não provariam que a entrada não foi reciclada (falso negativo medido
+    # na main: 7 de 200 execuções do arquivo sob carga). Guardados aqui, os
+    # dois objetos ficam vivos e o endereço não pode ser reusado (a mesma
+    # correção do cenário I, commit e82316b).
+    entradas_por_burst = []
 
     async def burst():
         vistos = []
         obs = Observador()
 
         async def op():
-            vistos.append(id(_entradas.get("k")))
+            vistos.append(_entradas.get("k"))
             obs.entra("k")
             await asyncio.sleep(0)
             obs.sai("k")
 
         await asyncio.gather(*[uma_por_vez("k", op) for _ in range(5)])
         assert obs.pico["k"] == 1
-        assert len(set(vistos)) == 1, "burst usou mais de uma entrada"
-        ids_por_burst.append(vistos[0])
+        assert vistos[0] is not None
+        assert all(v is vistos[0] for v in vistos), "burst usou mais de uma entrada"
+        entradas_por_burst.append(vistos[0])
 
     await burst()
     assert em_execucao() == 0
     await burst()
     assert em_execucao() == 0
 
-    assert ids_por_burst[0] != ids_por_burst[1], "entrada não foi reciclada"
+    assert entradas_por_burst[0] is not entradas_por_burst[1], "entrada não foi reciclada"
 
 
 def test_j_bursts_independentes():
