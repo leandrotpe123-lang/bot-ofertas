@@ -43,7 +43,8 @@ from pipeline import origem
 from pipeline import origem_apagada
 from pipeline import retencao_cupons
 from pipeline.natureza import natureza
-from pipeline.resolucao_identidade import eh_chave_produto
+from pipeline.resolucao_identidade import (eh_chave_destino, eh_chave_produto,
+                                           eh_identidade_cupom)
 from pipeline.montagem import MensagemMontada, materializar_imagem
 from pipeline.mensagem_normalizada import MensagemNormalizada
 from pipeline.enriquecimento import MensagemEnriquecida
@@ -55,6 +56,13 @@ from pipeline.publicacao_aplicadores import (
 )
 from pipeline.publicacao_estado import destino_vivo_de_origem
 from pipeline.publicacao_log import _log_decisao
+
+
+def _cupom_com_destino(ofertas) -> bool:
+    """[ML lista] FATO: o candidato é CUPOM (âncora de cupom, nenhuma de
+    produto) e DECLARA destino — a lista de cada cupom."""
+    ofertas = list(ofertas or ())
+    return eh_identidade_cupom(ofertas) and any(eh_chave_destino(k) for k in ofertas)
 
 
 def _criacao_reservada(montada, norm, ofertas) -> bool:
@@ -71,6 +79,14 @@ def _criacao_reservada(montada, norm, ofertas) -> bool:
     log_out.info(
         f"🚫 [CRIACAO_RESERVADA] id={montada.msg_id} chat={chat} "
         f"motivo=FONTE_SO_IMAGEM — esta fonte não cria post; nada publicado")
+    if _cupom_com_destino(ofertas):
+        # [ML lista] Chegou ANTES de quem cria, com a lista de cupom: ela
+        # vale quando o post nascer (decisao, exceção da fonte só imagem).
+        # UMA nova passagem pelo ponto de entrada (pipeline.reinjecao), que
+        # entra como edição e acha o post — o mesmo caminho da conversão
+        # transitória, nunca um segundo caminho de escrita.
+        from pipeline import reinjecao
+        reinjecao.agendar(chat, int(getattr(norm, "msg_id", 0) or 0), "so_imagem_lista")
     return True
 
 
@@ -472,6 +488,8 @@ async def _enviar_inner(montada: MensagemMontada,
                 # [Fontes] FATO de origem, congelado como os outros: a fonte
                 # é SÓ IMAGEM (config.FONTES_SO_IMAGEM). A regra é da decisão.
                 so_imagem = str(norm.chat) in config.FONTES_SO_IMAGEM
+                # [ML lista] FATO, congelado como os outros: cupom com destino.
+                cupom_com_destino = _cupom_com_destino(ofertas)
                 d = decidir(norm, montada, score, estado, agora, is_edit,
                             midia_key_aceita=chave_aceita,
                             midia_candidata=norm.tem_midia,
@@ -480,7 +498,8 @@ async def _enviar_inner(montada: MensagemMontada,
                             composicao=composicao,
                             retencao=composta is not None,
                             mesma_fonte=mesma_fonte,
-                            so_imagem=so_imagem)
+                            so_imagem=so_imagem,
+                            cupom_com_destino=cupom_com_destino)
 
                 # ══ [E5.0] PORTÃO A — MATERIALIZAÇÃO SOB DEMANDA ══
                 # Só quando a política AUTORIZOU tocar a imagem
@@ -509,7 +528,8 @@ async def _enviar_inner(montada: MensagemMontada,
                                     composicao=composicao,
                                     retencao=composta is not None,
                                     mesma_fonte=mesma_fonte,
-                                    so_imagem=so_imagem)
+                                    so_imagem=so_imagem,
+                                    cupom_com_destino=cupom_com_destino)
 
                 # [ML lista] Só a EVOLUÇÃO leva o texto composto. Na
                 # SINCRONIZAÇÃO o líder espelha a PRÓPRIA mensagem e o

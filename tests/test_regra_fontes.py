@@ -1069,5 +1069,66 @@ def test_36_duas_plataformas_nome_sem_numero_nas_duas_ordens(r):
                         f"{ids} {st['texto'][:80]}")
 
 
+def test_37_d7_lista_de_cupom_do_samuel_entra_no_post_sem_lista(r):
+    """Decisão do dono (14/12/2026): "se tiver lista, eu preciso do link da
+    lista" — e pode vir do Samuel. A ÚNICA exceção à fonte só imagem: o
+    candidato é CUPOM com DESTINO (a lista de cada cupom), o post não exibe
+    destino e a composição não perde nada → DESTINO_PREVALECE, também na
+    edição (a passagem reinjetada entra como edição). Todo o resto do
+    Samuel segue só imagem."""
+    from pipeline.decisao import _MAX_EDITS
+    lista = dict(so_imagem=True, destino_candidato=True, destino_post=False,
+                 cupom_com_destino=True)
+    for est in (_estado(PROMOTOM), _estado("")):
+        for comp in ("AMPLIA", "IGUAL", None):
+            for is_edit in (False, True):
+                d = _decidir(SAMUEL, est, composicao=comp, is_edit=is_edit, **lista)
+                r.check((d.acao, d.motivo, d.novo_score) == ("EVOLUIR", "DESTINO_PREVALECE", 16)
+                        and d.permite_substituir,
+                        f"37.prevalece.{comp}.edit={is_edit}.{est['midia_chat'] or 'sem_midia'}",
+                        f"{d.acao} {d.motivo} {d.novo_score}")
+    d = _decidir(SAMUEL, _estado(PROMOTOM), composicao="AMPLIA", retencao=True, **lista)
+    r.check((d.acao, d.motivo) == ("EVOLUIR", "DESTINO_PREVALECE") and d.trocar_midia is False
+            and d.motivo_midia == PRESERVA_COMPOSICAO, "37.retencao_texto_sim_imagem_nao",
+            f"{d.acao} {d.motivo} {d.trocar_midia} {d.motivo_midia}")
+    d = _decidir(SAMUEL, _estado(PROMOTOM), texto="Voltou! " + T_SAMUEL, composicao="AMPLIA",
+                 **lista)
+    r.check((d.acao, d.motivo) == ("EVOLUIR", "DESTINO_PREVALECE"), "37.voltou_nao_renasce",
+            f"{d.acao} {d.motivo}")
+    # o resto do Samuel continua só imagem
+    for rot, kw in (("post_ja_exibe_destino", dict(lista, destino_post=True)),
+                    ("nao_e_cupom_com_destino", dict(lista, cupom_com_destino=False)),
+                    ("candidato_sem_destino", dict(lista, destino_candidato=False)),
+                    ("fatos_ausentes", dict(so_imagem=True, cupom_com_destino=True))):
+        d = _decidir(SAMUEL, _estado(PROMOTOM), composicao="AMPLIA", **kw)
+        r.check((d.acao, d.motivo) == ("IGNORAR", "FONTE_SO_IMAGEM"), f"37.so_imagem.{rot}",
+                f"{d.acao} {d.motivo}")
+    for comp in ("PARCIAL", "REDUZ"):
+        d = _decidir(SAMUEL, _estado(PROMOTOM), composicao=comp, **lista)
+        r.check((d.acao, d.motivo) == ("IGNORAR", "FONTE_SO_IMAGEM") and d.trocar_midia is False,
+                f"37.{comp}.nada", f"{d.acao} {d.motivo} {d.trocar_midia}")
+    cheio = dict(_estado(PROMOTOM), edit_count=_MAX_EDITS)
+    d = _decidir(SAMUEL, cheio, composicao="AMPLIA", **lista)
+    r.check((d.acao, d.motivo) == ("IGNORAR", "EVOLUCAO_LIMITE_ATINGIDO"), "37.teto_de_edicoes",
+            f"{d.acao} {d.motivo}")
+    morto = _estado(PROMOTOM, vivo=False)
+    for is_edit, esperado in ((True, "JANELA_ENCERRADA"), (False, "JANELA_ENCERRADA_NOVO_CICLO")):
+        d = _decidir(SAMUEL, morto, composicao="AMPLIA", is_edit=is_edit, **lista)
+        r.check(d.motivo == esperado, f"37.ciclo_morto.edit={is_edit}", d.motivo)
+    # o fato novo só age na fonte só imagem: nas outras, a decisão é a MESMA
+    erros = []
+    for chat in (PROMOTOM, FADA_CUPONS):
+        for comp in (None, "IGUAL", "AMPLIA", "PARCIAL", "REDUZ"):
+            for dc, dp in ((True, False), (True, True), (False, False), (False, True)):
+                for is_edit in (False, True):
+                    kw = dict(composicao=comp, is_edit=is_edit, destino_candidato=dc,
+                              destino_post=dp)
+                    a = _decidir(chat, _estado(PROMOTOM), **kw)
+                    b = _decidir(chat, _estado(PROMOTOM), cupom_com_destino=True, **kw)
+                    if vars(a) != vars(b):
+                        erros.append(f"{chat}/{comp}/{dc}{dp}/{is_edit}")
+    r.check(erros == [], "37.outras_fontes_identicas", erros[:3])
+
+
 if __name__ == "__main__":
     sys.exit(rodar(globals(), "REGRA DE FONTES · quem cria, quem soma, quem é só imagem"))
