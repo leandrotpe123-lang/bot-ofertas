@@ -196,7 +196,12 @@ CURADORIA_LOJAS_AVAL = frozenset({"amazon", "mercadolivre", "shopee"})
 # só entra pela Fada dos Cupons: de outra fonte é descartado na entrada
 # (pipeline.fontes), assim como a mensagem MISTA — cupom com código e, junto,
 # cupom sem código. Campanha, cupom com código e produto: quem mandar primeiro.
-CRIADORES_CUPOM_SEM_CODIGO = frozenset({str(GRUPO_ID["fadadoscupons"])})
+# Ofertas Convertidas (grupo de TESTE do Léo, decisão de 14/12/2026): tudo o
+# que ele publica lá passa por este portão — cupom sem código e mista
+# inclusive. Só o portão: link, identidade, deduplicação contra as outras
+# fontes e filtros seguem iguais para ela (não é atalho do pipeline).
+CRIADORES_CUPOM_SEM_CODIGO = frozenset({str(GRUPO_ID["fadadoscupons"]),
+                                        str(GRUPO_ID["ofertasconvertidas"])})
 # Fonte SÓ IMAGEM: nunca cria post, nunca troca o texto e nunca assume o
 # post quando a chefe apaga — só a imagem, pela política de mídia.
 FONTES_SO_IMAGEM = frozenset({str(GRUPO_ID["SamuelF3lipePromo"])})

@@ -24,6 +24,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from typing import Optional
+from pipeline.assunto_especie import eh_agenda_de_cupons
 from pipeline.estado_evento import _RE_RETORNO
 from utils.cupom import linha_declara_cupom, linha_e_item_de_cupom
 
@@ -312,7 +313,18 @@ def tema_da_campanha(texto: str, plat: str = "") -> str:
       1. NOME DECLARADO no título (`nome_declarado`) — só com `plat`;
       2. vocabulário legado sobre o escopo do benefício (intocado).
     Sem `plat`, só o nível 2: exatamente o comportamento anterior.
+
+    [Agenda] Antes dos dois: a AGENDA de cupons por horário
+    (assunto_especie.eh_agenda_de_cupons) é "hora-hora", o nome que as
+    próprias fontes dão a ela ("Cupons Shopee de hora em hora"), qualquer
+    que seja o título. Caso real (12/12/2026): a mesma agenda na Fada dos
+    Cupons 19395 e no Samuel 132851 (título "…de hora em hora" →
+    `hora-hora`) e na Promotom 117435 (título "Evento 12.12 Shopee, começa
+    meia-noite" → `evento`): a mesma oferta tem de ter a mesma identidade.
+    Para a Fada e o Samuel nada muda — o título já dava `hora-hora`.
     """
+    if eh_agenda_de_cupons(texto):
+        return "hora-hora"
     if plat:
         nome = nome_declarado(texto, plat)
         if nome:
