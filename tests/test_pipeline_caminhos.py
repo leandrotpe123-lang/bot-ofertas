@@ -100,9 +100,9 @@ class Camadas:
         self.chamadas.append(("normalizar", bruta.mid))
         if self.caminho == "ERRO_NORMALIZAR":
             raise ValueError("normalização quebrou")
+        if self.pedido:                   # um link (ou todos) não converteu por motivo transitório
+            transitorio.pedir(self.pedido)
         if self.caminho == "NORMALIZACAO_VAZIA":
-            if self.pedido:
-                transitorio.pedir(self.pedido)
             return None
         return _Norm(bruta.chat, bruta.mid)
 
@@ -282,6 +282,26 @@ def test_03_normalizacao_vazia_e_o_pedido_transitorio(r):
     chamadas, _ = executar("NORMALIZACAO_VAZIA", 7202, pedido="motivo_fora_da_lista")
     r.check(not any(c[0] == "reinjecao.agendar" for c in chamadas),
             "03.motivo_fora_da_lista_nada", f"{chamadas}")
+
+
+def test_05_parte_dos_links_com_pedido_transitorio(r):
+    """Produção 14/12/2026, Fada 19515: dois links, um converteu e a lista
+    do ML não abria ainda (vitrine_sem_item). A mensagem SEGUE com o que
+    converteu e ganha UMA nova passagem — que pode trazer a lista e editar o
+    post. Sem pedido, nada muda."""
+    chamadas, _ = executar("CONCLUSAO", 7400, pedido="vitrine_sem_item")
+    esperado = _novo_ate(7400, "enviar")
+    esperado.insert(esperado.index(("normalizar", 7400)) + 1,
+                    ("reinjecao.agendar", CHAT, 7400, "vitrine_sem_item"))
+    r.check(chamadas == esperado, "05.segue_e_agenda_uma", f"{chamadas}")
+    chamadas, _ = executar("CONCLUSAO", 7401, is_edit=True, pedido="vitrine_sem_item")
+    r.check(chamadas.count(("reinjecao.agendar", CHAT, 7401, "vitrine_sem_item")) == 1
+            and chamadas[-1][0] == "enviar", "05.edicao_tambem", f"{chamadas}")
+    chamadas, _ = executar("CONCLUSAO", 7402)
+    r.check(chamadas == _novo_ate(7402, "enviar"), "05.sem_pedido_nada_muda", f"{chamadas}")
+    chamadas, _ = executar("CONCLUSAO", 7403, pedido="motivo_fora_da_lista")
+    r.check(chamadas == _novo_ate(7403, "enviar"), "05.motivo_fora_da_lista_nada",
+            f"{chamadas}")
 
 
 def test_04_reinjecao_da_curadoria_pula_a_idempotencia(r):

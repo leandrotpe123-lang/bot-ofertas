@@ -100,6 +100,13 @@ async def _pipeline(event, is_edit: bool = False) -> None:
         if pedido.motivo:
             reinjecao.agendar(bruta.chat, msg_id, pedido.motivo)
         return
+    # PARTE dos links não converteu por um motivo que passa sozinho (a
+    # lista do ML ainda não abre — Fada 19515, 14/12/2026): a mensagem segue
+    # agora com o que converteu e ganha a MESMA nova passagem, que pode
+    # trazer o link que faltou e editar o post (o dono: "se tiver lista, eu
+    # preciso do link da lista"). Uma por mensagem (pipeline.reinjecao).
+    if pedido.motivo:
+        reinjecao.agendar(bruta.chat, msg_id, pedido.motivo)
 
     # ── Camada 3a: Enriquecimento (derivados prontos p/ consumo) ─
     #   Roda em AMBOS os caminhos. A edição usa a porta PURA (derivar),

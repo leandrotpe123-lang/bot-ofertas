@@ -373,6 +373,27 @@ _RE_LISTA_AFILIADO = re.compile(
 _RE_OFERTA = re.compile(r"^[0-9a-f]{12}$")
 
 
+# ── A lista GERAL de um perfil: `/social/<perfil>/lists`, sem uuid ──
+# Não é conteúdo nenhum: é para onde o servidor manda a vitrine
+# `/social/<perfil>?…&ref=…` quando o `ref` NÃO resolve — link recém-criado
+# que o Mercado Livre ainda não reflete, ou expirado com a campanha
+# (produção 14/12/2026: meli.la/2Yw1Jgr da Fada 19521, às 18:00:05, caiu
+# aqui e às 20:45 já abria a lista; meli.la/2TU2bYs, de 12/12, cai aqui
+# até hoje). Medido: o 302 sai da própria vitrine, e o destino não traz
+# query nenhuma.
+_RE_LISTA_GERAL = re.compile(r"^/social/[A-Za-z0-9_.-]+/lists/?$", re.I)
+
+
+def eh_lista_geral_do_perfil(url: str) -> bool:
+    """Verdadeiro para `/social/<perfil>/lists` (sem uuid) no Mercado
+    Livre — a página para onde vai a vitrine cujo `ref` não resolve. Pura."""
+    try:
+        return (reconhece(url) and _netloc(url) == "mercadolivre.com.br"
+                and bool(_RE_LISTA_GERAL.match(urlparse(url).path or "")))
+    except Exception:
+        return False
+
+
 def lista_de(url: str):
     """(perfil, uuid) de `/social/<perfil>/lists/<uuid>`, ou None.
 
