@@ -71,6 +71,11 @@ provas distintas, nunca uma pela outra:
     recriada — apagado fica apagado, como o post do principal (frente M) —
     e o vínculo vira AUSENTE: não é tratado como cópia saudável e nenhuma
     operação seguinte daquele post toca o canal de cupons.
+    Quando o AVISO de exclusão do Telegram chega (o dono apagou a cópia),
+    o post sai do principal também (pipeline.post_apagado.copias_apagadas,
+    a mesma decisão de quando ele apaga lá): `copia_apagada` diz de qual
+    post era a cópia. O que o PRÓPRIO worker apaga aqui (_apagar_copia,
+    _apagar_mensagem) é anotado ANTES do delete e não conta como do dono.
 Sem nenhuma das duas provas (delete ou leitura falhou, ou respondeu 0 com a
 cópia ainda lá): nada de segunda mensagem e o vínculo FICA como estava — a
 falha sobe e a próxima operação do post tenta de novo. Nunca uma mensagem no
@@ -110,15 +115,15 @@ from telethon.errors import (FloodWaitError, MessageIdInvalidError,
 import medicao_edicao
 from config import GRUPO_DESTINO
 from logger import log_sys
-from database import (db_espelho_del, db_espelho_get, db_espelho_mover,
-                      db_espelho_set, db_exibida)
+from database import (db_espelho_ausentar, db_espelho_del, db_espelho_get,
+                      db_espelho_mover, db_espelho_set, db_exibida)
 from pipeline import familia, saida
 from pipeline.resolucao_identidade import eh_identidade_cupom
 
 __all__ = ["canal_configurado", "iniciar", "encerrar", "vai_para_cupons",
            "publicar_junto", "publicar_depois", "vincular",
            "abortar", "edicao_junto", "conferir", "conteudo", "substituido",
-           "removido", "responder"]
+           "removido", "responder", "canal", "copia_apagada"]
 
 _VARIAVEL = "CANAL_CUPONS"
 _DRENO_S = 5.0            # no shutdown, espera o que está em curso até isto
@@ -130,6 +135,12 @@ _tarefas: set = set()     # toda operação em curso (para o shutdown)
 _pedidos: dict = {}       # msg_id_dest -> (versão da reconciliação mais nova, mídia mudou)
 _versoes = itertools.count(1)
 _AUSENTE = 0              # vínculo de cópia AUSENTE (ver FALHA): nunca recriada nem tocada
+# Cópias que o PRÓPRIO worker apagou (msg_id do canal de cupons → instante):
+# o aviso de exclusão delas não é do dono. Só memória do processo, como
+# pipeline.apagados_pelo_worker (que é do canal principal: ids de outro canal).
+_APAGADAS_PELO_WORKER: dict = {}
+_LEMBRAR_S = 15 * 60
+_TETO = 2000
 
 
 class CopiaNoAr(Exception):
@@ -146,6 +157,43 @@ def canal_configurado():
     if bruto.lstrip("-").isdigit():
         return int(bruto)
     return bruto.lstrip("@") or None
+
+
+def canal():
+    """O canal de cupons em uso (como em CANAL_CUPONS), ou None quando
+    desligado."""
+    return _canal if _aberto else None
+
+
+def _marcar(msg_id: int) -> None:
+    """Anota, ANTES do delete, que o worker vai apagar esta cópia."""
+    agora = time.monotonic()
+    _APAGADAS_PELO_WORKER.pop(msg_id, None)          # reinserida no fim (mais nova)
+    _APAGADAS_PELO_WORKER[msg_id] = agora
+    if len(_APAGADAS_PELO_WORKER) > _TETO:
+        for k in [k for k, ts in _APAGADAS_PELO_WORKER.items() if agora - ts >= _LEMBRAR_S]:
+            del _APAGADAS_PELO_WORKER[k]
+        while len(_APAGADAS_PELO_WORKER) > _TETO:
+            del _APAGADAS_PELO_WORKER[next(iter(_APAGADAS_PELO_WORKER))]
+
+
+def _foi_o_worker(msg_id: int) -> bool:
+    ts = _APAGADAS_PELO_WORKER.get(msg_id)
+    return ts is not None and time.monotonic() - ts < _LEMBRAR_S
+
+
+def copia_apagada(msg_id_espelho) -> Optional[int]:
+    """Aviso do Telegram: a mensagem `msg_id_espelho` sumiu do canal de
+    cupons. Se foi o DONO (não o worker) e ela é a cópia viva de um post, o
+    vínculo vira AUSENTE (nunca recriada) e devolve o post do principal;
+    senão None. Nunca levanta e nunca chama o Telegram."""
+    try:
+        mid = int(msg_id_espelho)
+    except (TypeError, ValueError):
+        return None
+    if _foi_o_worker(mid):
+        return None
+    return db_espelho_ausentar(mid)
 
 
 def iniciar() -> None:
@@ -665,12 +713,16 @@ async def _apagar_copia(msg_id: int) -> str:
     """Apaga a cópia e diz o que ficou PROVADO: "apagada" (pts_count > 0,
     saida.exclusao_provada) ou "ausente" (o delete não apagou nada e a
     leitura por id não a acha). Delete ou leitura que falha: a exceção
-    sobe; respondeu sem prova e a cópia segue lá: CopiaNoAr."""
+    sobe; respondeu sem prova e a cópia segue lá: CopiaNoAr. Anotada como
+    do worker ANTES do delete; só a CopiaNoAr (a cópia provadamente segue
+    lá) tira a anotação — delete que falha pode ter apagado."""
+    _marcar(msg_id)
     resultado = await _io(lambda c: c.delete_messages(_canal, msg_id))
     if saida.exclusao_provada(resultado):
         return "apagada"
     if await _ler(msg_id) is None:
         return "ausente"
+    _APAGADAS_PELO_WORKER.pop(msg_id, None)
     raise CopiaNoAr(msg_id)
 
 
@@ -683,7 +735,9 @@ async def _ler(msg_id: int):
 async def _apagar_mensagem(msg_id: int) -> None:
     """Publicação (_concluir_publicacao, _descartar): apagar sem prova e
     sem levantar — LIMITE conhecido, anterior a este módulo de edição: se
-    o delete falhar, a cópia pode ficar no ar sem vínculo (ver o PR)."""
+    o delete falhar, a cópia pode ficar no ar sem vínculo (ver o PR).
+    Anotada como do worker antes do delete."""
+    _marcar(msg_id)
     with contextlib.suppress(Exception):
         await _io(lambda c: c.delete_messages(_canal, msg_id))
 

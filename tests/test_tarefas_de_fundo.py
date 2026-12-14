@@ -145,6 +145,7 @@ def _contexto_vazio(call):
 _FABRICAS = (("pipeline/convergencia.py", "agendar_remocao", "_remover"),
              ("pipeline/espelho_cupons.py", "_tarefa", "_protegido"),
              ("pipeline/post_apagado.py", "agendar", "apagados"),
+             ("pipeline/post_apagado.py", "agendar_copias", "copias_apagadas"),
              ("pipeline/post_apagado.py", "iniciar_conferencia", "_laco"),
              ("pipeline/post_apagado.py", "suspeito", "_verificar"),
              ("pipeline/reinjecao.py", "agendar", "_reinjetar"))
@@ -239,6 +240,10 @@ _INVENTARIO = {
     # [Frente M] post apagado à mão pelo dono: handler do destino e conferência
     ("pipeline/post_apagado.py", "agendar", "create_task"): "INDEPENDENTE: contexto vazio (handler do destino)",
     ("pipeline/post_apagado.py", "agendar", "add_done_callback"): "CALLBACK: _TAREFAS.discard",
+    # [Frente M — cupons] o dono apagou a CÓPIA no canal de cupons: o post
+    # sai do principal também (handler do canal de cupons)
+    ("pipeline/post_apagado.py", "agendar_copias", "create_task"): "INDEPENDENTE: contexto vazio (handler do canal de cupons)",
+    ("pipeline/post_apagado.py", "agendar_copias", "add_done_callback"): "CALLBACK: _TAREFAS.discard",
     ("pipeline/post_apagado.py", "iniciar_conferencia", "create_task"): "INDEPENDENTE: contexto vazio (conferência)",
     ("pipeline/post_apagado.py", "suspeito", "create_task"): "INDEPENDENTE: contexto vazio (verificação por suspeita do I/O)",
     ("pipeline/post_apagado.py", "suspeito", "add_done_callback"): "CALLBACK: _TAREFAS.discard",
@@ -493,7 +498,7 @@ def test_t04_callbacks_de_termino_so_limpam_estrutura(r):
             arg = c.args[0] if c.args else None
             if not _so_limpa_estrutura(arg):
                 ruins.append((rel, dono, ast.unparse(arg)[:80] if arg is not None else "?"))
-    r.check(len(sitios) == 11 and ruins == [], "T04.callbacks_so_limpam_estrutura",
+    r.check(len(sitios) == 12 and ruins == [], "T04.callbacks_so_limpam_estrutura",
             f"sitios={len(sitios)} ruins={ruins}")
 
 

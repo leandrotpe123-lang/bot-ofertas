@@ -46,6 +46,39 @@ def db_espelho_del(msg_id_dest: int) -> None:
         pass
 
 
+def db_espelho_ausentar(msg_id_espelho: int) -> Optional[int]:
+    """[Frente M — cupons] O DONO apagou a mensagem `msg_id_espelho` do
+    canal de cupons. Numa transação só, o vínculo que aponta para ELA vira
+    AUSENTE (0: a cópia sumiu sem ter sido o worker) e devolve o post do
+    canal principal. None quando nenhum vínculo aponta para esse id (não é
+    cópia nossa, o vínculo já mudou de mensagem ou já está AUSENTE)."""
+    try:
+        mid = int(msg_id_espelho)
+    except (TypeError, ValueError):
+        return None
+    if mid <= 0:
+        return None
+    try:
+        with _db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                row = db.execute(
+                    "SELECT msg_id_dest FROM espelho_post WHERE msg_id_espelho=?",
+                    (mid,)).fetchone()
+                if row is not None:
+                    db.execute(
+                        "UPDATE espelho_post SET msg_id_espelho=0, ts=?"
+                        " WHERE msg_id_dest=? AND msg_id_espelho=?",
+                        (time.time(), row[0], mid))
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+        return int(row[0]) if row is not None else None
+    except Exception:
+        return None
+
+
 def db_espelho_mover(antigo: int, novo: int) -> None:
     """O post principal foi substituído (apagar+reenviar): o MESMO
     espelho passa a responder pelo msg_id novo."""

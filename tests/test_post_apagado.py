@@ -67,6 +67,29 @@ CASOS REAIS (prévia pública e logs da Railway):
       caminho unitário (quarentena e suspeita): nada funde, nada silencia,
       não é controle positivo; resposta válida segue fundindo
 
+  Apagar no canal de CUPONS apaga no principal (decisão do dono, 14/12/2026;
+  antes só o principal → cupons funcionava — 12/12: o dono apagou as cópias
+  cupons/1972, 2007, 2028, 2053 e os posts 46713, 46902, 47034, 47128
+  ficaram no principal):
+  19  a cópia do post da Promotom (par de 18/10) apagada no canal de cupons
+      → a mesma decisão (fundido no da Fada) e o principal sai pela remoção
+      de sempre (anotada como do worker: o aviso do principal é ignorado);
+      a mensagem seguinte vai para o que ficou
+  20  sem par → silenciado e sai do principal; a edição da fonte é absorvida
+  21  o que o PRÓPRIO worker apaga no canal de cupons não conta; a cópia que
+      provadamente segue lá (CopiaNoAr) tira a anotação
+  22  aviso de mensagem que não é cópia, de vínculo AUSENTE, id inválido ou
+      repetido → nada
+  23  massa: aviso com mais de 10 cópias não tira nada do principal (❌ com
+      os posts; vínculos AUSENTE); 10 saem
+  24  handler: instalar_cupons registra só sobre o canal de cupons, só
+      agenda e chega à remoção
+  25  dono apaga nos dois canais, em qualquer ordem → um tratamento, uma
+      remoção
+  26  queda antes da remoção: 'pendente' → retomada no boot
+  27  boot: o handler do canal de cupons só com o canal ligado, depois do
+      do destino
+
     python tests/test_post_apagado.py
 """
 import asyncio
@@ -1314,6 +1337,327 @@ def test_18_resposta_com_id_nao_pedido_e_malformada(r):
     cenario(corpo_susp)
     r.check(out["feitos"] == [] and out["vivo"], "18.suspeita_unitaria.nada_muda",
             f"feitos={out['feitos']} vivo={out['vivo']}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# APAGAR NO CANAL DE CUPONS APAGA NO PRINCIPAL (decisão do dono, 14/12/2026)
+# ══════════════════════════════════════════════════════════════════
+from database import db_espelho_get, db_espelho_set, db_remocoes_pendentes  # noqa: E402
+from pipeline import convergencia                                          # noqa: E402
+
+_COPIA = {"n": 9000}
+
+
+def _copia(mid):
+    """O vínculo da cópia do post `mid` no canal de cupons (a projeção que
+    espelho_cupons grava quando a cópia sai)."""
+    _COPIA["n"] += 1
+    db_espelho_set(mid, _COPIA["n"])
+    return _COPIA["n"]
+
+
+async def _remocoes():
+    """Espera as remoções físicas agendadas (convergencia.agendar_remocao)."""
+    for _ in range(50):
+        tarefas = [t for t in list(convergencia._EM_CURSO.values()) if not t.done()]
+        if not tarefas:
+            return
+        await asyncio.gather(*tarefas, return_exceptions=True)
+
+
+class _Log:
+    def __init__(self):
+        import logging
+        self.lg, self.linhas = logging.getLogger("ENVIO"), []
+        self.h = logging.Handler()
+        self.h.emit = lambda rec: self.linhas.append(rec.getMessage())
+
+    def __enter__(self):
+        self.lg.addHandler(self.h)
+        return self
+
+    def __exit__(self, *_):
+        self.lg.removeHandler(self.h)
+
+    def com(self, trecho):
+        return [x for x in self.linhas if trecho in x]
+
+
+def test_19_copia_apagada_no_cupons_tira_o_post_do_principal(r):
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        edits_antes = len(c.edits)
+        with _Espelho() as esp, _Log() as log:
+            out["feitos"] = await post_apagado.copias_apagadas([ca])
+            await _remocoes()
+            out["espelho"] = list(esp.removidos)
+            out["deletes"] = list(c.deletes)
+            out["anotado"] = apagados_pelo_worker.foi_o_worker(pa)
+            # o aviso do principal (a remoção do worker) chega depois: nada muda
+            out["aviso_principal"] = await post_apagado.apagados([pa], "TELEGRAM")
+            out["logs"] = (log.com("via=CUPONS"), log.com("[APAGADO_CUPONS_REMOVIDO]"))
+        ea = db_get_post(pa)
+        out["banco"] = (ea.get("fused_into"), ea.get("delete_status"))
+        out["vinculos"] = (db_espelho_get(pa), db_espelho_get(pb), cb)
+        out["b_intocado"] = (_vivo(pb), all(m != pb for m, _t in c.edits[edits_antes:]))
+        # a mensagem seguinte da campanha vai para o que ficou, sem post novo
+        n = c.novos
+        _recuar(34 * 60 + 31)
+        s = msg(SAMUEL, S_121892, urls_longas=TUTORIAL_P, plat=ML)
+        await publicar(s)
+        out["samuel"] = (_post_de(s), c.novos == n)
+        out["ids"] = (pa, pb)
+    cenario(corpo)
+    pa, pb = out["ids"]
+    r.check(out["feitos"] == [(pa, "fundido", pb)], "19.mesma_decisao_fundido", str(out["feitos"]))
+    r.check(out["deletes"] == [pa], "19.sai_do_principal", str(out["deletes"]))
+    r.check(out["banco"] == (pb, "ok"), "19.banco_fundido_e_ok", str(out["banco"]))
+    r.check(out["espelho"] == [pa], "19.vinculo_sai_pelo_caminho_de_sempre", str(out["espelho"]))
+    r.check(out["vinculos"][0] == 0 and out["vinculos"][1] == out["vinculos"][2],
+            "19.copia_ausente_e_a_do_que_ficou_intacta", str(out["vinculos"]))
+    r.check(out["anotado"] and out["aviso_principal"] == [], "19.aviso_do_principal_ignorado",
+            str(out["aviso_principal"]))
+    r.check(out["b_intocado"] == (True, True), "19.o_que_ficou_intocado", str(out["b_intocado"]))
+    r.check(out["samuel"] == (pb, True), "19.mensagem_seguinte_vai_para_o_que_ficou",
+            str(out["samuel"]))
+    via, rem = out["logs"]
+    r.check(len(via) == 1 and "sai do principal" in via[0] and len(rem) == 1,
+            "19.logs", str(out["logs"]))
+
+
+def test_20_sem_par_silenciado_e_sai_do_principal(r):
+    out = {}
+
+    async def corpo(c):
+        a = msg(PROMOTOM, P_111543, urls_longas=TUTORIAL_P, plat=ML)
+        await publicar(a)
+        pa = _post_de(a)
+        with _Espelho():
+            out["feitos"] = await post_apagado.copias_apagadas([_copia(pa)])
+            await _remocoes()
+        out["deletes"] = list(c.deletes)
+        out["status"] = (db_get_post(pa) or {}).get("delete_status")
+        antes = (c.novos, len(c.edits), len(c.deletes))
+        a2 = msg(PROMOTOM, P_111543.replace("Próximo Cupom", "Cupom LIBERADO"),
+                 urls_longas=TUTORIAL_P, plat=ML, msg_id=a.msg_id)
+        await _editar(a2)
+        out["edicao_absorvida"] = _intocado(c, antes, pa)
+        out["pa"] = pa
+    cenario(corpo)
+    pa = out["pa"]
+    r.check([(m, s) for m, s, _o in out["feitos"]] == [(pa, "silenciado")], "20.silenciado",
+            str(out["feitos"]))
+    r.check(out["deletes"] == [pa] and out["status"] == "ok", "20.sai_do_principal",
+            f"{out['deletes']} {out['status']}")
+    r.check(out["edicao_absorvida"], "20.edicao_da_fonte_absorvida")
+
+
+def test_21_o_que_o_worker_apaga_no_cupons_nao_conta(r):
+    from _telethon_fakes import afetadas
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        # o worker apaga a cópia de pa (refazer a cópia, post que deixou de ser cupom)
+        out["apagou"] = await espelho_cupons._apagar_copia(ca)
+        with _Espelho():
+            out["aviso_a"] = await post_apagado.copias_apagadas([ca])
+        out["a"] = (_vivo(pa), list(c.deletes), db_espelho_get(pa))
+        # delete sem prova e a cópia de pb segue lá (CopiaNoAr): a anotação sai
+        orig_del, orig_get = c.delete_messages, getattr(c, "get_messages", None)
+
+        async def sem_prova(dest, ids):
+            return afetadas(ids, 0)
+
+        async def ainda_la(dest, ids=None):
+            return _M(ids)
+        c.delete_messages, c.get_messages = sem_prova, ainda_la
+        try:
+            await espelho_cupons._apagar_copia(cb)
+            out["copia_no_ar"] = False
+        except espelho_cupons.CopiaNoAr:
+            out["copia_no_ar"] = True
+        finally:
+            c.delete_messages = orig_del
+            if orig_get is None:
+                del c.get_messages
+            else:
+                c.get_messages = orig_get
+        # o dono apaga a cópia de pb depois: conta
+        antes = len(c.deletes)
+        with _Espelho():
+            out["aviso_b"] = await post_apagado.copias_apagadas([cb])
+            await _remocoes()
+        out["b"] = c.deletes[antes:]
+        out["ids"] = (pa, pb)
+    cenario(corpo)
+    pa, pb = out["ids"]
+    r.check(out["apagou"] == "apagada" and out["aviso_a"] == [], "21.do_worker_ignorado",
+            f"{out['apagou']} {out['aviso_a']}")
+    r.check(out["a"][0] and pa not in out["a"][1] and out["a"][2] is not None,
+            "21.post_e_vinculo_intactos", str(out["a"]))
+    r.check(out["copia_no_ar"] and len(out["aviso_b"]) == 1 and out["b"] == [pb],
+            "21.copia_no_ar_desanota_e_o_dono_conta", f"{out['aviso_b']} {out['b']}")
+
+
+def test_22_aviso_sem_copia_nada(r):
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        with _Espelho():
+            out["estranha"] = await post_apagado.copias_apagadas([ca + 777, "x", None, 0, -1])
+            out["primeiro"] = await post_apagado.copias_apagadas([ca, ca])
+            await _remocoes()
+            out["repetido"] = await post_apagado.copias_apagadas([ca])
+            await _remocoes()
+        out["deletes"] = list(c.deletes)
+        out["pa"] = pa
+    cenario(corpo)
+    pa = out["pa"]
+    r.check(out["estranha"] == [], "22.nao_e_copia", str(out["estranha"]))
+    r.check(len(out["primeiro"]) == 1 and out["repetido"] == [] and out["deletes"] == [pa],
+            "22.uma_vez_so", f"{out['primeiro']} {out['repetido']} {out['deletes']}")
+
+
+def test_23_massa_nao_tira_nada_do_principal(r):
+    out = {}
+
+    async def corpo(c):
+        posts = []
+        for i in range(21):
+            n = msg(FADA, f"Cupom MASSA{i} na Shopee", cupons=[f"MASSA{i}"], plat=SHP)
+            await publicar(n)
+            posts.append(_post_de(n))
+        copias = [_copia(m) for m in posts]
+        with _Espelho(), _Log() as log:
+            out["onze"] = await post_apagado.copias_apagadas(copias[:11])
+            await _remocoes()
+            out["massa"] = log.com("[APAGADO_CUPONS_EM_MASSA]")
+            out["vivos"] = all(_vivo(m) for m in posts[:11])
+            out["ausentes"] = [db_espelho_get(m) for m in posts[:11]]
+            out["deletes_onze"] = list(c.deletes)
+            out["dez"] = await post_apagado.copias_apagadas(copias[11:])
+            await _remocoes()
+        out["deletes_dez"] = sorted(c.deletes)
+        out["posts"] = posts
+    cenario(corpo)
+    posts = out["posts"]
+    r.check(out["onze"] == [] and out["deletes_onze"] == [] and out["vivos"],
+            "23.onze_nada_sai", f"{out['onze']} {out['deletes_onze']}")
+    r.check(len(out["massa"]) == 1 and str(sorted(posts[:11])) in out["massa"][0],
+            "23.registra_os_posts", str(out["massa"]))
+    r.check(out["ausentes"] == [0] * 11, "23.vinculos_ausentes", str(out["ausentes"]))
+    r.check(len(out["dez"]) == 10 and out["deletes_dez"] == sorted(posts[11:]),
+            "23.dez_saem", f"{len(out['dez'])} {out['deletes_dez']}")
+
+
+def test_24_handler_do_canal_de_cupons(r):
+    from types import SimpleNamespace
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        regs = []
+        cliente = SimpleNamespace(add_event_handler=lambda fn, ev: regs.append((fn, ev)))
+        post_apagado.instalar_cupons(cliente, "canal_cupons")
+        out["filtro"] = [type(ev).__name__ for _fn, ev in regs]
+        loop = asyncio.get_running_loop()
+        t0 = loop.time()
+        with _Espelho():
+            await regs[0][0](SimpleNamespace(deleted_ids=[ca]))
+            out["so_agenda"] = (loop.time() - t0) < 0.05 and len(post_apagado._TAREFAS) == 1
+            await _drenar()
+            await _remocoes()
+        out["fim"] = ((db_get_post(pa) or {}).get("fused_into"), pb, list(c.deletes), pa)
+    cenario(corpo)
+    r.check(out["filtro"] == ["MessageDeleted"], "24.um_handler_de_exclusao", str(out["filtro"]))
+    r.check(out["so_agenda"], "24.handler_so_agenda")
+    fused, pb, deletes, pa = out["fim"]
+    r.check(fused == pb and deletes == [pa], "24.chega_a_remocao", str(out["fim"]))
+
+
+def test_25_dono_apaga_nos_dois_canais(r):
+    out = {}
+
+    async def corpo(c):
+        for ordem in ("cupons_depois_principal", "principal_depois_cupons"):
+            a = msg(PROMOTOM, P_111543.replace("20%", "25%" if ordem[0] == "c" else "35%"),
+                    urls_longas=TUTORIAL_P, plat=ML)
+            await publicar(a)
+            pa = _post_de(a)
+            ca = _copia(pa)
+            antes = len(c.deletes)
+            with _Espelho():
+                if ordem == "cupons_depois_principal":
+                    um = await post_apagado.copias_apagadas([ca])
+                    await _remocoes()
+                    dois = await post_apagado.apagados([pa], "TELEGRAM")
+                else:
+                    um = await post_apagado.apagados([pa], "TELEGRAM")
+                    dois = await post_apagado.copias_apagadas([ca])
+                    await _remocoes()
+            out[ordem] = (len(um), dois, c.deletes[antes:], pa,
+                          (db_get_post(pa) or {}).get("delete_status"))
+    cenario(corpo)
+    n1, d1, del1, pa1, st1 = out["cupons_depois_principal"]
+    r.check(n1 == 1 and d1 == [] and del1 == [pa1] and st1 == "ok",
+            "25.cupons_depois_principal", str(out["cupons_depois_principal"]))
+    n2, d2, del2, pa2, st2 = out["principal_depois_cupons"]
+    r.check(n2 == 1 and d2 == [] and del2 == [] and st2 == "ok",
+            "25.principal_depois_cupons", str(out["principal_depois_cupons"]))
+
+
+def test_26_queda_antes_da_remocao_retoma_no_boot(r):
+    import globals as g
+    out = {}
+
+    async def corpo(c):
+        a = msg(PROMOTOM, P_111543, urls_longas=TUTORIAL_P, plat=ML)
+        await publicar(a)
+        pa = _post_de(a)
+        ca = _copia(pa)
+        orig = convergencia.agendar_remocao
+        convergencia.agendar_remocao = lambda *a, **k: None      # o processo cai aqui
+        try:
+            with _Espelho():
+                await post_apagado.copias_apagadas([ca])
+        finally:
+            convergencia.agendar_remocao = orig
+        out["pendente"] = (pa in db_remocoes_pendentes(), list(c.deletes))
+        g._encerrando = False
+        with _Espelho():
+            out["retomadas"] = convergencia.retomar_remocoes()
+            await _remocoes()
+        out["fim"] = (list(c.deletes), (db_get_post(pa) or {}).get("delete_status"), pa)
+    cenario(corpo)
+    r.check(out["pendente"] == (True, []), "26.fica_pendente", str(out["pendente"]))
+    deletes, st, pa = out["fim"]
+    r.check(out["retomadas"] >= 1 and deletes == [pa] and st == "ok", "26.boot_retoma",
+            str(out["fim"]))
+
+
+def test_27_boot_liga_o_handler_do_canal_de_cupons(r):
+    import ast
+    from _harness_e5 import ler_fonte
+    arv = ast.parse(ler_fonte("main.py"))
+    prep = next(n for n in ast.walk(arv)
+                if isinstance(n, ast.AsyncFunctionDef) and n.name == "_preparar_processo")
+    corpo = [ast.unparse(s) for s in prep.body]
+    i_dest = next(i for i, x in enumerate(corpo) if "post_apagado.instalar(client" in x)
+    i_cup = next((i for i, x in enumerate(corpo) if "post_apagado.instalar_cupons" in x), -1)
+    i_esp = corpo.index("espelho_cupons.iniciar()")
+    r.check(i_esp < i_dest < i_cup, "27.depois_do_destino_e_do_espelho", str((i_esp, i_dest, i_cup)))
+    r.check(i_cup >= 0 and corpo[i_cup].startswith("if espelho_cupons.canal() is not None:")
+            and "await client.get_entity(espelho_cupons.canal())" in corpo[i_cup]
+            and sum("instalar_cupons" in x for x in corpo) == 1,
+            "27.so_com_o_canal_ligado_uma_vez", corpo[i_cup] if i_cup >= 0 else "ausente")
 
 
 if __name__ == "__main__":

@@ -24,8 +24,9 @@ from database_curadoria import (db_curadoria_avaliar, db_curadoria_chaves_atuais
                                 db_curadoria_expirar, db_curadoria_liberar_por_sinal,
                                 db_curadoria_reavaliar, db_curadoria_registrar_aval,
                                 db_curadoria_retomar, db_curadoria_seguiu)
-from database_espelho import (db_espelho_del, db_espelho_get,
-                              db_espelho_mover, db_espelho_set)
+from database_espelho import (db_espelho_ausentar, db_espelho_del,
+                              db_espelho_get, db_espelho_mover,
+                              db_espelho_set)
 from database_cupons import (db_cupom_idx_buscar,
                              db_cupom_idx_registrar,
                              db_cupom_idx_registrar_inedito)
