@@ -26,21 +26,33 @@ from database_conexao import _db
 _GUARDAR_S = 30 * 24 * 3600
 
 
-def db_espelho_apagando(msg_id_espelho: int) -> bool:
+def db_espelho_apagando(msg_id_espelho: int) -> Optional[str]:
     """Grava, PENDENTE, que o worker VAI apagar a mensagem `msg_id_espelho`
     do canal de cupons (e esquece as intenções com mais de _GUARDAR_S).
-    True só com a intenção gravada: sem ela, quem chama não apaga."""
+    Devolve o estado ANTERIOR — "nova" (nenhuma tentativa do worker antes),
+    "pendente" ou "feita" (uma FEITA nunca volta a PENDENTE: o worker já
+    apagou) — ou None sem a intenção gravada: sem ela, quem chama não
+    apaga."""
     try:
         agora = time.time()
+        mid = int(msg_id_espelho)
         with _db() as db:
-            db.execute("DELETE FROM espelho_apagando WHERE ts < ?",
-                       (agora - _GUARDAR_S,))
-            db.execute(
-                "INSERT OR REPLACE INTO espelho_apagando(msg_id_espelho, ts, feito)"
-                " VALUES(?,?,0)", (int(msg_id_espelho), agora))
-        return True
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                db.execute("DELETE FROM espelho_apagando WHERE ts < ?",
+                           (agora - _GUARDAR_S,))
+                row = db.execute("SELECT feito FROM espelho_apagando"
+                                 " WHERE msg_id_espelho=?", (mid,)).fetchone()
+                if row is None:
+                    db.execute("INSERT INTO espelho_apagando(msg_id_espelho, ts, feito)"
+                               " VALUES(?,?,0)", (mid, agora))
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+        return "nova" if row is None else ("feita" if row[0] else "pendente")
     except Exception:
-        return False
+        return None
 
 
 def db_espelho_apagou(msg_id_espelho: int) -> None:
@@ -54,9 +66,11 @@ def db_espelho_apagou(msg_id_espelho: int) -> None:
         pass
 
 
-def db_espelho_apagando_pendentes(limite: int = 100) -> list:
+def db_espelho_apagando_pendentes(limite: int = 1000) -> list:
     """As intenções ainda PENDENTES (o worker caiu antes de provar o
-    delete), das mais antigas — a conferência do boot."""
+    delete, ou o delete ficou sem resposta), das mais antigas — a
+    conferência (espelho_cupons.reconciliar_intencoes) as pergunta em
+    lotes de 100."""
     try:
         with _db() as db:
             return [int(r[0]) for r in db.execute(

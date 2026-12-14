@@ -132,7 +132,7 @@ __all__ = ["canal_configurado", "iniciar", "encerrar", "vai_para_cupons",
            "publicar_junto", "publicar_depois", "vincular",
            "abortar", "edicao_junto", "conferir", "conteudo", "substituido",
            "removido", "responder", "canal", "copia_apagada",
-           "reconciliar_intencoes"]
+           "reconciliar_intencoes", "ao_dono_apagar"]
 
 _VARIAVEL = "CANAL_CUPONS"
 _DRENO_S = 5.0            # no shutdown, espera o que está em curso até isto
@@ -144,6 +144,9 @@ _tarefas: set = set()     # toda operação em curso (para o shutdown)
 _pedidos: dict = {}       # msg_id_dest -> (versão da reconciliação mais nova, mídia mudou)
 _versoes = itertools.count(1)
 _AUSENTE = 0              # vínculo de cópia AUSENTE (ver FALHA): nunca recriada nem tocada
+_AO_DONO: list = []       # [callback(msg_id_dest)] — quem tira o post do principal (no máximo um)
+_LOTE_INTENCOES = 100     # ids por pergunta ao Telegram (o teto da chamada)
+_CONFIRMAR_S = 2.0        # pausa entre as duas perguntas da conferência
 
 
 class CopiaNoAr(Exception):
@@ -166,6 +169,13 @@ def canal():
     """O canal de cupons em uso (como em CANAL_CUPONS), ou None quando
     desligado."""
     return _canal if _aberto else None
+
+
+def ao_dono_apagar(callback) -> None:
+    """Registra quem tira do principal o post cuja cópia o DONO apagou,
+    quando isso se descobre no próprio delete do worker (a corrida em
+    _apagar_copia). Uma vez por processo (post_apagado.instalar_cupons)."""
+    _AO_DONO[:] = [callback]
 
 
 def copia_apagada(msg_id_espelho) -> Optional[int]:
@@ -704,7 +714,8 @@ async def _apagar_copia(msg_id: int) -> str:
     "ausente" (pts 0 — não foi o worker) e CopiaNoAr a tiram; delete que
     falha deixa a LEITURA decidir (no ar → sai; sumiu → feita; leitura
     que falha → pendente, para o boot)."""
-    if not db_espelho_apagando(msg_id):
+    antes = db_espelho_apagando(msg_id)
+    if not antes:
         raise RuntimeError("intenção de exclusão não gravada: a cópia fica")
     try:
         resultado = await _io(lambda c: c.delete_messages(_canal, msg_id))
@@ -715,7 +726,21 @@ async def _apagar_copia(msg_id: int) -> str:
         db_espelho_apagou(msg_id)
         return "apagada"
     if await _ler(msg_id) is None:
-        db_espelho_nao_apagou(msg_id)    # pts 0: já tinha sumido, não foi o worker
+        # Não foi ESTE delete (pts 0) e a cópia sumiu. Na 1ª tentativa do
+        # worker ("nova"), só o DONO apagou — no meio do delete (o aviso dele
+        # chegou com a intenção PENDENTE e não contou): o post sai do
+        # principal aqui. Com tentativa anterior ("pendente"/"feita"), pode
+        # ter sido o delete anterior, sem resposta: FEITA, nada sai (o lado
+        # seguro).
+        if antes == "nova":
+            db_espelho_nao_apagou(msg_id)
+            mid = db_espelho_ausentar(msg_id)
+            if mid:
+                for cb in list(_AO_DONO):
+                    with contextlib.suppress(Exception):
+                        cb(mid)
+        else:
+            db_espelho_apagou(msg_id)
         return "ausente"
     db_espelho_nao_apagou(msg_id)
     raise CopiaNoAr(msg_id)
@@ -736,36 +761,75 @@ async def _conferir_intencao(msg_id: int) -> None:
         db_espelho_nao_apagou(msg_id)
 
 
-async def reconciliar_intencoes() -> tuple:
-    """BOOT — antes do handler do canal de cupons: confere, numa leitura
-    em lote, as intenções que ficaram PENDENTES (o processo caiu antes de
-    provar o delete). Cópia no ar → a intenção sai (o worker não a apagou:
-    a exclusão do dono, depois, conta); sumiu → FEITA (pode ter sido o
-    worker — na dúvida, nada sai do principal). Resposta malformada ou
-    falha de leitura: nada muda (fica para o próximo boot). Devolve
-    (no ar, sumidas)."""
-    ids = db_espelho_apagando_pendentes()
-    if not ids:
-        return 0, 0
-    msgs = await _io(lambda c: c.get_messages(_canal, ids=ids))
+def _presentes(msgs, pedidos) -> Optional[set]:
+    """Ids que o Telegram devolveu, validados contra os `pedidos` DESTA
+    pergunta — por ID, nunca por posição (o Telethon 1.45.0 avisa que o
+    Telegram pode omitir id inválido da resposta). None = malformada (não
+    lista, ou item com id não inteiro ou NÃO pedido): não prova nada.
+    `None` na lista é o MessageEmpty — o id simplesmente não entra. A
+    mesma régua de post_apagado._presentes."""
     if not isinstance(msgs, (list, tuple)):
-        return 0, 0
-    presentes = set()
+        return None
+    pedidos, ids = set(pedidos), set()
     for m in msgs:
-        i = getattr(m, "id", None) if m is not None else None
-        if m is not None and (not isinstance(i, int) or i not in ids):
-            return 0, 0                                 # malformada: não prova nada
-        if i is not None:
-            presentes.add(i)
-    for i in ids:
-        if i in presentes:
+        if m is None:
+            continue
+        i = getattr(m, "id", None)
+        if not isinstance(i, int) or isinstance(i, bool) or i not in pedidos:
+            return None
+        ids.add(i)
+    return ids
+
+
+async def _conferir_lote(ids: list) -> tuple:
+    """(no ar, confirmadas sumidas) de um lote, ou (None, None) se uma
+    resposta for malformada. Sumida só a que FALTA DUAS VEZES seguidas (a
+    2ª pergunta só pelas que faltaram): uma resposta truncada ou um vazio
+    isolado não prova ausência. Falha de leitura sobe."""
+    no_ar = _presentes(await _io(lambda c: c.get_messages(_canal, ids=ids)), ids)
+    if no_ar is None:
+        return None, None
+    faltam = [i for i in ids if i not in no_ar]
+    if not faltam:
+        return no_ar, []
+    await asyncio.sleep(_CONFIRMAR_S)
+    de_novo = _presentes(await _io(lambda c: c.get_messages(_canal, ids=faltam)), faltam)
+    if de_novo is None:
+        return None, None
+    return no_ar | de_novo, [i for i in faltam if i not in de_novo]
+
+
+async def reconciliar_intencoes() -> tuple:
+    """Confere as intenções PENDENTES (o processo caiu antes de provar o
+    delete, ou o delete ficou sem resposta), TODAS, em lotes de
+    _LOTE_INTENCOES. Roda no boot, antes do handler do canal de cupons, e
+    de novo a cada ciclo da conferência do destino (post_apagado.conferir)
+    — uma falha aqui é retomada sozinha. Cópia no ar → a intenção sai (o
+    worker não a apagou: a exclusão do dono, depois, conta). Sumida — só
+    com a falta CONFIRMADA (_conferir_lote) → FEITA (pode ter sido o worker:
+    na dúvida, nada sai do principal). Lote com resposta malformada não
+    muda nada (fica para o próximo ciclo). Falha de leitura sobe. Devolve
+    (no ar, sumidas)."""
+    pendentes = db_espelho_apagando_pendentes()
+    total_no_ar = total_sumidas = 0
+    for k in range(0, len(pendentes), _LOTE_INTENCOES):
+        ids = pendentes[k:k + _LOTE_INTENCOES]
+        no_ar, sumidas = await _conferir_lote(ids)
+        if no_ar is None:
+            log_sys.warning(f"⚠️ [CUPONS_INTENCAO] resposta malformada — "
+                            f"{len(ids)} pendente(s) ficam para o próximo ciclo")
+            continue
+        for i in no_ar:
             db_espelho_nao_apagou(i)
-        else:
+        for i in sumidas:
             db_espelho_apagou(i)
-    no_ar = len(presentes)
-    log_sys.info(f"🧹 [CUPONS_INTENCAO] {len(ids)} pendente(s) conferida(s): "
-                 f"{no_ar} no ar (o worker não apagou), {len(ids) - no_ar} sumida(s)")
-    return no_ar, len(ids) - no_ar
+        total_no_ar += len(no_ar)
+        total_sumidas += len(sumidas)
+    if total_no_ar or total_sumidas:
+        log_sys.info(f"🧹 [CUPONS_INTENCAO] {total_no_ar + total_sumidas} pendente(s) "
+                     f"conferida(s): {total_no_ar} no ar (o worker não apagou), "
+                     f"{total_sumidas} sumida(s)")
+    return total_no_ar, total_sumidas
 
 
 async def _ler(msg_id: int):
@@ -779,8 +843,8 @@ async def _apagar_mensagem(msg_id: int) -> None:
     sem levantar — LIMITE conhecido, anterior a este módulo de edição: se
     o delete falhar, a cópia pode ficar no ar sem vínculo (ver o PR).
     A intenção é gravada PENDENTE antes do delete (sem ela, não apaga) e
-    vira FEITA com a prova; sem prova fica PENDENTE para a conferência do
-    boot — esta cópia não tem vínculo, então o aviso dela nunca chega ao
+    vira FEITA com a prova; sem prova fica PENDENTE para a conferência —
+    esta cópia não tem vínculo, então o aviso dela nunca chega ao
     principal de um jeito ou de outro."""
     if not db_espelho_apagando(msg_id):
         return

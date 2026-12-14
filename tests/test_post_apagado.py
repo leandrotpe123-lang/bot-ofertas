@@ -93,7 +93,8 @@ CASOS REAIS (prévia pública e logs da Railway):
       worker grava a intenção, o Telegram confirma, o processo cai antes de
       tirar o vínculo, o bot reinicia (banco fechado e reaberto), o aviso
       atrasado chega → o principal NÃO é apagado
-  29  a intenção fica gravada 30 dias e é esquecida depois (sem crescer)
+  29  a intenção fica gravada 30 dias e é esquecida depois (sem crescer);
+      o estado anterior volta (nova/pendente/feita) e FEITA nunca rebaixa
   30  sem a intenção gravada, o worker não apaga a cópia
   31  queda ANTES do delete (revisão independente, 2ª): a intenção fica
       PENDENTE, o bot reinicia, a conferência do boot acha a cópia no ar e
@@ -102,6 +103,16 @@ CASOS REAIS (prévia pública e logs da Railway):
       principal (o lado seguro)
   33  delete sem resposta: a leitura decide na hora (no ar → a exclusão do
       dono depois conta; sumiu → FEITA); resposta malformada no boot → nada
+  34  3ª revisão: a conferência do boot FALHA → o handler liga mesmo assim
+      → o ciclo seguinte da conferência periódica resolve → a exclusão do
+      dono conta
+  35  resposta truncada não prova ausência: a cópia omitida na 1ª pergunta
+      e presente na 2ª → no ar; omitida nas duas → sumida
+  36  sem teto de 100: 250 pendentes, todas conferidas numa chamada (lotes)
+  37  a corrida: o dono apaga a cópia NO MEIO do delete do worker → o aviso
+      (intenção PENDENTE) não conta, o delete prova que não foi o worker →
+      o post sai do principal, uma vez; mas com tentativa anterior do
+      worker sem resposta, a mesma prova NÃO basta → nada sai (o lado seguro)
 
     python tests/test_post_apagado.py
 """
@@ -1716,14 +1727,20 @@ def test_29_intencao_esquecida_depois_de_30_dias(r):
                        (de._GUARDAR_S + 1,))
         de.db_espelho_apagando(7002)
         with _db() as db:
-            return [x for (x,) in db.execute(
+            ids = [x for (x,) in db.execute(
                 "SELECT msg_id_espelho FROM espelho_apagando ORDER BY 1")]
+        estados = [de.db_espelho_apagando(7003), de.db_espelho_apagando(7003)]
+        de.db_espelho_apagou(7003)
+        estados.append(de.db_espelho_apagando(7003))       # nova tentativa do worker
+        return ids, estados, 7003 in de.db_espelho_apagando_pendentes()
     out = {}
 
     async def run(c):
-        out["ids"] = await corpo(c)
+        out["ids"], out["estados"], out["voltou_pendente"] = await corpo(c)
     cenario(run)
     r.check(out["ids"] == [7002], "29.velha_sai_nova_fica", str(out["ids"]))
+    r.check(out["estados"] == ["nova", "pendente", "feita"] and not out["voltou_pendente"],
+            "29.estado_anterior_e_feita_nunca_rebaixa", str(out))
 
 
 def test_30_sem_intencao_gravada_nao_apaga(r):
@@ -1871,6 +1888,180 @@ def test_33_delete_sem_resposta_a_leitura_decide(r):
 
 async def _ret(v):
     return v
+
+
+class _Canais:
+    """get_messages dos DOIS canais: o principal sempre no ar; o de cupons
+    conforme `roteiro` — uma lista de conjuntos "no ar", um por pergunta
+    (a última vale para as seguintes); `falha` = quantas perguntas ao canal
+    de cupons levantam antes."""
+    def __init__(self, roteiro=(set(),), falha=0):
+        self.roteiro, self.falha, self.cupons = list(roteiro), falha, []
+
+    async def __call__(self, dest, ids=None):
+        import config
+        if dest == config.GRUPO_DESTINO:
+            return [_M(i) for i in ids] if isinstance(ids, list) else _M(ids)
+        self.cupons.append(ids)
+        if self.falha:
+            self.falha -= 1
+            raise ConnectionError("rede")
+        no_ar = self.roteiro.pop(0) if len(self.roteiro) > 1 else self.roteiro[0]
+        if isinstance(ids, list):
+            return [_M(i) for i in ids if i in no_ar]           # omite o resto (truncada)
+        return _M(ids) if ids in no_ar else None
+
+
+class _CanalLigado:
+    """O canal de cupons ligado no processo do teste (a conferência só
+    confere as intenções com ele ligado)."""
+    def __enter__(self):
+        self.antes = (espelho_cupons._canal, espelho_cupons._aberto)
+        espelho_cupons._canal, espelho_cupons._aberto = "cupons_teste", True
+        espelho_cupons._CONFIRMAR_S = 0.0
+        return self
+
+    def __exit__(self, *_):
+        espelho_cupons._canal, espelho_cupons._aberto = self.antes
+
+
+def test_34_boot_falha_o_ciclo_seguinte_resolve(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        de.db_espelho_apagando(ca)                      # queda antes do delete
+        _reiniciar()
+        with _CanalLigado():
+            # a leitura falha em TODAS as tentativas do saida.operar (3)
+            c.get_messages = _Canais(roteiro=[{ca}], falha=3)
+            try:
+                await espelho_cupons.reconciliar_intencoes()   # o boot falha
+                out["boot"] = "ok"
+            except ConnectionError:
+                out["boot"] = "falhou"
+            out["pendente_depois_do_boot"] = de.db_espelho_apagando_pendentes()
+            with _Espelho():
+                await post_apagado.conferir()           # o ciclo seguinte
+            out["pendente_depois_do_ciclo"] = de.db_espelho_apagando_pendentes()
+            antes = len(c.deletes)
+            with _Espelho():
+                out["feitos"] = await post_apagado.copias_apagadas([ca])
+                await _remocoes()
+            out["deletes"] = c.deletes[antes:]
+        out["ids"] = (pa, ca)
+    cenario(corpo)
+    pa, ca = out["ids"]
+    r.check(out["boot"] == "falhou" and out["pendente_depois_do_boot"] == [ca],
+            "34.boot_falhou_e_ficou_pendente", str(out))
+    r.check(out["pendente_depois_do_ciclo"] == [], "34.o_ciclo_resolve",
+            str(out["pendente_depois_do_ciclo"]))
+    r.check(len(out["feitos"]) == 1 and out["deletes"] == [pa], "34.a_exclusao_do_dono_conta",
+            f"{out['feitos']} {out['deletes']}")
+
+
+def test_35_resposta_truncada_nao_prova_ausencia(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        with _CanalLigado():
+            de.db_espelho_apagando(7101)
+            c.get_messages = _Canais(roteiro=[set(), {7101}])   # omitida, depois no ar
+            out["uma"] = await espelho_cupons.reconciliar_intencoes()
+            de.db_espelho_apagando(7102)
+            c.get_messages = _Canais(roteiro=[set(), set()])    # omitida duas vezes
+            out["duas"] = await espelho_cupons.reconciliar_intencoes()
+            de.db_espelho_apagando(7103)
+            c.get_messages = lambda dest, ids=None: _ret([_M(424242)])   # id não pedido
+            out["estranha"] = await espelho_cupons.reconciliar_intencoes()
+            out["pendentes"] = de.db_espelho_apagando_pendentes()
+    cenario(corpo)
+    r.check(out["uma"] == (1, 0), "35.omitida_uma_vez_esta_no_ar", str(out["uma"]))
+    r.check(out["duas"] == (0, 1), "35.omitida_duas_vezes_sumiu", str(out["duas"]))
+    r.check(out["estranha"] == (0, 0) and out["pendentes"] == [7103],
+            "35.malformada_nao_muda", f"{out['estranha']} {out['pendentes']}")
+
+
+def test_36_sem_teto_de_100(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        ids = [7200 + i for i in range(250)]
+        for i in ids:
+            de.db_espelho_apagando(i)
+        with _CanalLigado():
+            canais = _Canais(roteiro=[set(ids)])
+            c.get_messages = canais
+            out["res"] = await espelho_cupons.reconciliar_intencoes()
+            out["perguntas"] = [len(x) for x in canais.cupons]
+        out["pendentes"] = de.db_espelho_apagando_pendentes()
+    cenario(corpo)
+    r.check(out["res"] == (250, 0) and out["pendentes"] == [], "36.as_250", str(out["res"]))
+    r.check(out["perguntas"] == [100, 100, 50], "36.lotes_de_100", str(out["perguntas"]))
+
+
+def test_37_corrida_o_dono_apaga_no_meio_do_delete(r):
+    from types import SimpleNamespace
+    from _telethon_fakes import afetadas
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        post_apagado.instalar_cupons(SimpleNamespace(add_event_handler=lambda *a: None),
+                                     "canal_cupons")
+        orig_del = c.delete_messages
+        avisos = []
+
+        import config
+
+        async def dono_apaga_antes(dest, ids):
+            if dest == config.GRUPO_DESTINO:            # o principal: o de sempre
+                return await orig_del(dest, ids)
+            avisos.append(await post_apagado.copias_apagadas([ids]))   # chega PENDENTE
+            return afetadas(ids, 0)                     # este delete não apagou nada
+        c.get_messages = _Canais(roteiro=[set()])       # a cópia sumiu
+        c.delete_messages = dono_apaga_antes
+        antes = len(c.deletes)
+        try:
+            with _Espelho():
+                await espelho_cupons._apagar(pa, ca)    # o worker tira a cópia de pa
+                await _drenar()
+                await _remocoes()
+        finally:
+            c.delete_messages = orig_del
+        out["a"] = (avisos, c.deletes[antes:], pa)
+        # o lado seguro: tentativa anterior do worker ficou sem resposta
+        async def sem_resposta(dest, ids):
+            raise ConnectionError("rede")
+        c.get_messages = _Canais(roteiro=[set()], falha=1)   # nem a leitura respondeu
+        c.delete_messages = sem_resposta
+        try:
+            await espelho_cupons._apagar_copia(cb)
+        except ConnectionError:
+            pass
+        async def ja_sumiu(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            return afetadas(ids, 0)
+        c.delete_messages = ja_sumiu
+        antes = len(c.deletes)
+        with _Espelho():
+            out["b_res"] = await espelho_cupons._apagar_copia(cb)
+            await _drenar()
+            await _remocoes()
+        c.delete_messages = orig_del
+        out["b"] = (c.deletes[antes:], _vivo(pb))
+    cenario(corpo)
+    avisos, deletes, pa = out["a"]
+    r.check(avisos == [[]], "37.o_aviso_pendente_nao_conta", str(avisos))
+    r.check(deletes == [pa], "37.o_post_sai_do_principal_uma_vez", str(deletes))
+    r.check(out["b_res"] == "ausente" and out["b"] == ([], True), "37.tentativa_anterior_lado_seguro",
+            f"{out['b_res']} {out['b']}")
 
 
 if __name__ == "__main__":

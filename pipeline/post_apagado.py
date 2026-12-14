@@ -184,6 +184,10 @@ def instalar_cupons(cliente, canal) -> None:
 
     cliente.add_event_handler(on_delete_cupons,
                               events.MessageDeleted(chats=[canal]))
+    # A corrida: o dono apaga a cópia NO MEIO do delete do worker — o aviso
+    # chega com a intenção PENDENTE e não conta; o delete prova que não foi
+    # ele (espelho_cupons._apagar_copia) e o post sai pelo mesmo caminho.
+    espelho_cupons.ao_dono_apagar(lambda mid: agendar([mid], "CUPONS", no_ar=True))
 
 
 def agendar_copias(ids) -> None:
@@ -197,12 +201,13 @@ def agendar_copias(ids) -> None:
     t.add_done_callback(_TAREFAS.discard)
 
 
-def agendar(ids, via: str) -> None:
-    """Agenda o tratamento numa task própria (contexto vazio) e volta."""
+def agendar(ids, via: str, no_ar: bool = False) -> None:
+    """Agenda o tratamento numa task própria (contexto vazio) e volta.
+    `no_ar`: o post ainda está no principal (ver apagados)."""
     if g._encerrando or not _aberto or not ids:
         return
     t = asyncio.get_running_loop().create_task(
-        apagados(list(ids), via), context=contextvars.Context())
+        apagados(list(ids), via, no_ar=no_ar), context=contextvars.Context())
     _TAREFAS.add(t)
     t.add_done_callback(_TAREFAS.discard)
 
@@ -499,6 +504,16 @@ async def conferir() -> list:
                 feitos = await apagados(confirmados, "CONFERENCIA")
     if _QUARENTENA:
         feitos += await _reavaliar(controle_ok)
+    # [Cupons] as intenções de exclusão do worker que ficaram PENDENTES
+    # (queda, delete sem resposta, conferência do boot que falhou): a cada
+    # ciclo, até se resolverem. Falha aqui não derruba a conferência.
+    if espelho_cupons.canal() is not None:
+        try:
+            await espelho_cupons.reconciliar_intencoes()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:                          # noqa: BLE001
+            log_out.warning(f"⚠️ [CUPONS_INTENCAO] {type(e).__name__}: {e} — próximo ciclo")
     return feitos
 
 
