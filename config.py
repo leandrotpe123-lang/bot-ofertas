@@ -200,4 +200,12 @@ CRIADORES_CUPOM_SEM_CODIGO = frozenset({str(GRUPO_ID["fadadoscupons"])})
 # Fonte SÓ IMAGEM: nunca cria post, nunca troca o texto e nunca assume o
 # post quando a chefe apaga — só a imagem, pela política de mídia.
 FONTES_SO_IMAGEM = frozenset({str(GRUPO_ID["SamuelF3lipePromo"])})
+# [Curadoria] Fonte cujo SINAL de preço bom — o comentário positivo dela na
+# própria mensagem (pipeline.comentario_sinal.positivo) — é AVAL do produto,
+# como o post do Fada/Nerd: solta a segurada do MESMO produto de OUTRA fonte
+# (Promotom, Fumotom) e vale para a que chegar até a janela depois (decisão do
+# Léo, 14/12/2026). O Samuel é só imagem: a mensagem dele nunca vira post,
+# então o sinal dele precisa soltar a de quem cria. Sem comentário, nada
+# muda: a mensagem do Samuel sozinha NÃO é aval.
+CURADORIA_SINAL_E_AVAL = frozenset({str(GRUPO_ID["SamuelF3lipePromo"])})
 

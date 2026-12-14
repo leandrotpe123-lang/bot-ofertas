@@ -53,6 +53,11 @@ Responsabilidade ÚNICA: as tabelas `curadoria_aval`, `curadoria_retida`,
                     mensagem: é auditoria e idempotência. NÃO é aval: não
                     entra em curadoria_aval, não tem chave de produto e não
                     solta mensagem de outro chat (decisão do Léo, 09/11/2026).
+                    Exceção (Léo, 14/12/2026): o sinal de fonte de
+                    config.CURADORIA_SINAL_E_AVAL (o Samuel) TAMBÉM é aval —
+                    pipeline.curadoria grava os produtos das mensagens que
+                    ele identificou pelo caminho do aval
+                    (db_curadoria_registrar_aval), com a data do comentário.
 
 A REGRA, em uma frase: a versão atual passa se ALGUMA chave atual tem aval
 (mesma chave = mesma loja + mesmo id) com data a até `janela` da entrada
@@ -485,6 +490,27 @@ def db_curadoria_liberar_por_sinal(chat: str, msg_ids: Sequence[int], sinal_id: 
         return soltas
     except Exception as e:
         log_db.error(f"❌ db_curadoria_liberar_por_sinal: {type(e).__name__}: {e}")
+        return None
+
+
+def db_curadoria_chaves_atuais(chat: str, msg_ids: Sequence[int]) -> Optional[List[str]]:
+    """Os produtos (chaves `atual`=1) da versão ATUAL das mensagens `msg_ids`
+    do `chat`, sem repetição. Só leitura — o insumo do sinal que é aval
+    (pipeline.curadoria, config.CURADORIA_SINAL_E_AVAL). Lista vazia: nenhuma
+    delas tem produto identificado aqui. None = banco indisponível."""
+    ids = sorted({int(m) for m in msg_ids or () if m})
+    if not ids:
+        return []
+    marcas = ",".join("?" * len(ids))
+    try:
+        with _db() as db:
+            rows = db.execute(
+                "SELECT DISTINCT chave FROM curadoria_chave"
+                f" WHERE chat=? AND atual=1 AND msg_id IN ({marcas})",
+                [str(chat), *ids]).fetchall()
+        return sorted(c for (c,) in rows)
+    except Exception as e:
+        log_db.error(f"❌ db_curadoria_chaves_atuais: {type(e).__name__}: {e}")
         return None
 
 
