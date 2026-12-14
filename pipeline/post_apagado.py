@@ -30,9 +30,9 @@ COMO (nenhum caminho de escrita novo):
          lá não conta) e o vínculo vira AUSENTE. O post passa pela MESMA
          decisão (item 2 e 3) e, como ele ainda está no ar no principal,
          sai pela remoção de sempre (convergencia.agendar_remocao: nova
-         tentativa, FloodWait e retomada no boot). Um aviso com mais de
-         _LIMITE_COPIAS cópias não tira nada do principal (❌
-         [APAGADO_CUPONS_EM_MASSA] com os posts): o dono apaga lá à mão.
+         tentativa, FloodWait e retomada no boot). Sem limite por aviso,
+         como a exclusão explícita no principal: apagou lá, sai daqui —
+         uma, dez ou cem de uma vez (decisão do dono, 14/12/2026).
        · SUSPEITA — o I/O do principal viu a mensagem sumida
          (MessageIdInvalid na edição; delete da substituição sem prova):
          pipeline.apagados_pelo_worker.suspeitar agenda a MESMA conferência
@@ -137,9 +137,6 @@ _TENTATIVAS = 3
 # quarentena (ver conferir/_reavaliar). Também o teto de mudanças por ciclo
 # da reavaliação. Aviso do Telegram e suspeita unitária não passam por ela.
 _LIMITE_EM_MASSA = 5
-# Aviso do canal de cupons com mais cópias do que isto (o dono limpando o
-# canal de uma vez) não tira nada do principal: só registra.
-_LIMITE_COPIAS = 10
 
 # No shutdown (encerrar), o que está em curso tem até isto para terminar;
 # o resto é cancelado e aguardado.
@@ -271,10 +268,6 @@ async def copias_apagadas(ids, via: str = "CUPONS") -> list:
         mid = espelho_cupons.copia_apagada(c)
         if mid and mid not in posts:
             posts.append(mid)
-    if len(posts) > _LIMITE_COPIAS:
-        log_out.error(f"❌ [APAGADO_CUPONS_EM_MASSA] {len(posts)} cópias > {_LIMITE_COPIAS} "
-                      f"num aviso só — nada sai do principal; posts={sorted(posts)}")
-        return []
     return await apagados(posts, via, no_ar=True)
 
 

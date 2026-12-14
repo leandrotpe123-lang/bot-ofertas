@@ -80,8 +80,8 @@ CASOS REAIS (prévia pública e logs da Railway):
       provadamente segue lá (CopiaNoAr) tira a anotação
   22  aviso de mensagem que não é cópia, de vínculo AUSENTE, id inválido ou
       repetido → nada
-  23  massa: aviso com mais de 10 cópias não tira nada do principal (❌ com
-      os posts; vínculos AUSENTE); 10 saem
+  23  sem limite (decisão do dono): 21 cópias apagadas de uma vez → os 21
+      posts saem do principal, cada um uma vez
   24  handler: instalar_cupons registra só sobre o canal de cupons, só
       agenda e chega à remoção
   25  dono apaga nos dois canais, em qualquer ordem → um tratamento, uma
@@ -1525,7 +1525,7 @@ def test_22_aviso_sem_copia_nada(r):
             "22.uma_vez_so", f"{out['primeiro']} {out['repetido']} {out['deletes']}")
 
 
-def test_23_massa_nao_tira_nada_do_principal(r):
+def test_23_sem_limite_todas_saem(r):
     out = {}
 
     async def corpo(c):
@@ -1535,26 +1535,20 @@ def test_23_massa_nao_tira_nada_do_principal(r):
             await publicar(n)
             posts.append(_post_de(n))
         copias = [_copia(m) for m in posts]
-        with _Espelho(), _Log() as log:
-            out["onze"] = await post_apagado.copias_apagadas(copias[:11])
+        with _Espelho():
+            out["feitos"] = await post_apagado.copias_apagadas(copias)
             await _remocoes()
-            out["massa"] = log.com("[APAGADO_CUPONS_EM_MASSA]")
-            out["vivos"] = all(_vivo(m) for m in posts[:11])
-            out["ausentes"] = [db_espelho_get(m) for m in posts[:11]]
-            out["deletes_onze"] = list(c.deletes)
-            out["dez"] = await post_apagado.copias_apagadas(copias[11:])
+            out["repetido"] = await post_apagado.copias_apagadas(copias)
             await _remocoes()
-        out["deletes_dez"] = sorted(c.deletes)
+        out["deletes"] = list(c.deletes)
+        out["status"] = {(db_get_post(m) or {}).get("delete_status") for m in posts}
         out["posts"] = posts
     cenario(corpo)
     posts = out["posts"]
-    r.check(out["onze"] == [] and out["deletes_onze"] == [] and out["vivos"],
-            "23.onze_nada_sai", f"{out['onze']} {out['deletes_onze']}")
-    r.check(len(out["massa"]) == 1 and str(sorted(posts[:11])) in out["massa"][0],
-            "23.registra_os_posts", str(out["massa"]))
-    r.check(out["ausentes"] == [0] * 11, "23.vinculos_ausentes", str(out["ausentes"]))
-    r.check(len(out["dez"]) == 10 and out["deletes_dez"] == sorted(posts[11:]),
-            "23.dez_saem", f"{len(out['dez'])} {out['deletes_dez']}")
+    r.check(len(out["feitos"]) == 21 and out["repetido"] == [], "23.as_21_uma_vez",
+            f"{len(out['feitos'])} {out['repetido']}")
+    r.check(sorted(out["deletes"]) == sorted(posts) and out["status"] == {"ok"},
+            "23.as_21_saem_do_principal", f"{sorted(out['deletes'])} {out['status']}")
 
 
 def test_24_handler_do_canal_de_cupons(r):
