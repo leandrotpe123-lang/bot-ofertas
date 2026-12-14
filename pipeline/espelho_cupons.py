@@ -78,6 +78,10 @@ provas distintas, nunca uma pela outra:
     _apagar_mensagem) tem a intenção GRAVADA NO BANCO (espelho_apagando)
     antes do delete e nunca conta como do dono — nem depois de uma queda
     entre o delete e o banco. Sem a intenção gravada, o worker não apaga.
+    A intenção que fica PENDENTE (queda antes do delete, delete sem
+    resposta) é conferida pela leitura — na hora, ou no boot
+    (reconciliar_intencoes): a cópia ainda no ar → a intenção sai e a
+    exclusão do dono, depois, conta.
 Sem nenhuma das duas provas (delete ou leitura falhou, ou respondeu 0 com a
 cópia ainda lá): nada de segunda mensagem e o vínculo FICA como estava — a
 falha sobe e a próxima operação do post tenta de novo. Nunca uma mensagem no
@@ -117,7 +121,8 @@ from telethon.errors import (FloodWaitError, MessageIdInvalidError,
 import medicao_edicao
 from config import GRUPO_DESTINO
 from logger import log_sys
-from database import (db_espelho_apagando, db_espelho_ausentar,
+from database import (db_espelho_apagando, db_espelho_apagando_pendentes,
+                      db_espelho_apagou, db_espelho_ausentar,
                       db_espelho_del, db_espelho_get, db_espelho_mover,
                       db_espelho_nao_apagou, db_espelho_set, db_exibida)
 from pipeline import familia, saida
@@ -126,7 +131,8 @@ from pipeline.resolucao_identidade import eh_identidade_cupom
 __all__ = ["canal_configurado", "iniciar", "encerrar", "vai_para_cupons",
            "publicar_junto", "publicar_depois", "vincular",
            "abortar", "edicao_junto", "conferir", "conteudo", "substituido",
-           "removido", "responder", "canal", "copia_apagada"]
+           "removido", "responder", "canal", "copia_apagada",
+           "reconciliar_intencoes"]
 
 _VARIAVEL = "CANAL_CUPONS"
 _DRENO_S = 5.0            # no shutdown, espera o que está em curso até isto
@@ -692,19 +698,74 @@ async def _apagar_copia(msg_id: int) -> str:
     """Apaga a cópia e diz o que ficou PROVADO: "apagada" (pts_count > 0,
     saida.exclusao_provada) ou "ausente" (o delete não apagou nada e a
     leitura por id não a acha). Delete ou leitura que falha: a exceção
-    sobe; respondeu sem prova e a cópia segue lá: CopiaNoAr. A intenção é
-    GRAVADA no banco antes do delete (sem ela, não apaga: a exceção sobe e
-    o vínculo fica); só a CopiaNoAr (a cópia provadamente segue lá) a tira
-    — delete que falha pode ter apagado."""
+    sobe; respondeu sem prova e a cópia segue lá: CopiaNoAr.
+    A intenção é GRAVADA PENDENTE antes do delete (sem ela, não apaga: a
+    exceção sobe e o vínculo fica) e vira FEITA com a prova. Sem prova:
+    "ausente" (pts 0 — não foi o worker) e CopiaNoAr a tiram; delete que
+    falha deixa a LEITURA decidir (no ar → sai; sumiu → feita; leitura
+    que falha → pendente, para o boot)."""
     if not db_espelho_apagando(msg_id):
         raise RuntimeError("intenção de exclusão não gravada: a cópia fica")
-    resultado = await _io(lambda c: c.delete_messages(_canal, msg_id))
+    try:
+        resultado = await _io(lambda c: c.delete_messages(_canal, msg_id))
+    except Exception:
+        await _conferir_intencao(msg_id)
+        raise
     if saida.exclusao_provada(resultado):
+        db_espelho_apagou(msg_id)
         return "apagada"
     if await _ler(msg_id) is None:
+        db_espelho_nao_apagou(msg_id)    # pts 0: já tinha sumido, não foi o worker
         return "ausente"
     db_espelho_nao_apagou(msg_id)
     raise CopiaNoAr(msg_id)
+
+
+async def _conferir_intencao(msg_id: int) -> None:
+    """Delete sem resposta: não se sabe se apagou. A leitura decide —
+    no ar → a intenção sai (o worker não apagou); sumiu → FEITA (pode ter
+    sido o worker: o aviso não conta como do dono). Leitura que falha →
+    PENDENTE, para a conferência do boot."""
+    try:
+        ainda = await _ler(msg_id)
+    except Exception:                                  # noqa: BLE001
+        return
+    if ainda is None:
+        db_espelho_apagou(msg_id)
+    else:
+        db_espelho_nao_apagou(msg_id)
+
+
+async def reconciliar_intencoes() -> tuple:
+    """BOOT — antes do handler do canal de cupons: confere, numa leitura
+    em lote, as intenções que ficaram PENDENTES (o processo caiu antes de
+    provar o delete). Cópia no ar → a intenção sai (o worker não a apagou:
+    a exclusão do dono, depois, conta); sumiu → FEITA (pode ter sido o
+    worker — na dúvida, nada sai do principal). Resposta malformada ou
+    falha de leitura: nada muda (fica para o próximo boot). Devolve
+    (no ar, sumidas)."""
+    ids = db_espelho_apagando_pendentes()
+    if not ids:
+        return 0, 0
+    msgs = await _io(lambda c: c.get_messages(_canal, ids=ids))
+    if not isinstance(msgs, (list, tuple)):
+        return 0, 0
+    presentes = set()
+    for m in msgs:
+        i = getattr(m, "id", None) if m is not None else None
+        if m is not None and (not isinstance(i, int) or i not in ids):
+            return 0, 0                                 # malformada: não prova nada
+        if i is not None:
+            presentes.add(i)
+    for i in ids:
+        if i in presentes:
+            db_espelho_nao_apagou(i)
+        else:
+            db_espelho_apagou(i)
+    no_ar = len(presentes)
+    log_sys.info(f"🧹 [CUPONS_INTENCAO] {len(ids)} pendente(s) conferida(s): "
+                 f"{no_ar} no ar (o worker não apagou), {len(ids) - no_ar} sumida(s)")
+    return no_ar, len(ids) - no_ar
 
 
 async def _ler(msg_id: int):
@@ -717,11 +778,16 @@ async def _apagar_mensagem(msg_id: int) -> None:
     """Publicação (_concluir_publicacao, _descartar): apagar sem prova e
     sem levantar — LIMITE conhecido, anterior a este módulo de edição: se
     o delete falhar, a cópia pode ficar no ar sem vínculo (ver o PR).
-    A intenção é gravada no banco antes do delete; sem ela, não apaga."""
+    A intenção é gravada PENDENTE antes do delete (sem ela, não apaga) e
+    vira FEITA com a prova; sem prova fica PENDENTE para a conferência do
+    boot — esta cópia não tem vínculo, então o aviso dela nunca chega ao
+    principal de um jeito ou de outro."""
     if not db_espelho_apagando(msg_id):
         return
     with contextlib.suppress(Exception):
-        await _io(lambda c: c.delete_messages(_canal, msg_id))
+        if saida.exclusao_provada(
+                await _io(lambda c: c.delete_messages(_canal, msg_id))):
+            db_espelho_apagou(msg_id)
 
 
 def _midia_copiavel(mensagem):

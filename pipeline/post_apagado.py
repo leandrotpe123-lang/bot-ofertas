@@ -79,7 +79,10 @@ COMO (nenhum caminho de escrita novo):
 LIMITES: o aviso de exclusão não é garantido (por isso a conferência); o
 aviso do canal de cupons perdido (deploy, restart) não tem conferência: o
 post fica no principal, como antes — e a autoexclusão do Telegram, se um
-dia for ligada no canal de cupons, tiraria os posts do principal junto; a
+dia for ligada no canal de cupons, tiraria os posts do principal junto; o
+dono que apaga a cópia DURANTE uma queda entre a intenção do worker e o
+delete dele (a cópia some antes da conferência do boot) não é distinguível
+do worker: nada sai do principal (o lado seguro); a
 exclusão de um post fora da vida só tira o espelho; a fonte que apaga e
 reposta a mesma oferta enquanto o post silenciado vive é absorvida (o dono
 já tinha apagado o post). Quarentena da conferência em massa sem controle

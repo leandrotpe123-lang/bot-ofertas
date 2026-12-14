@@ -261,7 +261,8 @@ def _init_db():
             msg_id_dest INTEGER PRIMARY KEY,
             msg_id_espelho INTEGER NOT NULL, ts REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS espelho_apagando(
-            msg_id_espelho INTEGER PRIMARY KEY, ts REAL NOT NULL);
+            msg_id_espelho INTEGER PRIMARY KEY, ts REAL NOT NULL,
+            feito INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS completude_canal(
             chat INTEGER PRIMARY KEY, maior INTEGER NOT NULL,
             pendentes TEXT NOT NULL DEFAULT '[]', ts REAL NOT NULL);

@@ -15,27 +15,55 @@ from typing import Optional
 from database_conexao import _db
 
 # [Frente M — cupons] Intenção de exclusão do PRÓPRIO worker no canal de
-# cupons, gravada ANTES do delete: o aviso dessa exclusão nunca é do dono,
-# nem depois de uma queda entre o delete e o banco. Guardada por 30 dias
+# cupons, em DUAS fases: gravada PENDENTE antes do delete e FEITA quando o
+# delete se prova (ou a leitura confirma que a cópia sumiu). Com ela, o
+# aviso dessa exclusão nunca é do dono — nem depois de uma queda entre o
+# delete e o banco. A PENDENTE que sobra de uma queda ANTES do delete (ou
+# de um delete que falhou sem resposta) é conferida pela leitura
+# (espelho_cupons.reconciliar_intencoes, no boot): a cópia ainda no ar →
+# a intenção sai, e a exclusão do dono depois conta. Guardada por 30 dias
 # (um aviso atrasado chega em horas; a cópia apagada não volta).
 _GUARDAR_S = 30 * 24 * 3600
 
 
 def db_espelho_apagando(msg_id_espelho: int) -> bool:
-    """Grava que o worker VAI apagar a mensagem `msg_id_espelho` do canal
-    de cupons (e esquece as intenções com mais de _GUARDAR_S). True só com
-    a intenção gravada: sem ela, quem chama não apaga."""
+    """Grava, PENDENTE, que o worker VAI apagar a mensagem `msg_id_espelho`
+    do canal de cupons (e esquece as intenções com mais de _GUARDAR_S).
+    True só com a intenção gravada: sem ela, quem chama não apaga."""
     try:
         agora = time.time()
         with _db() as db:
             db.execute("DELETE FROM espelho_apagando WHERE ts < ?",
                        (agora - _GUARDAR_S,))
             db.execute(
-                "INSERT OR REPLACE INTO espelho_apagando(msg_id_espelho, ts)"
-                " VALUES(?,?)", (int(msg_id_espelho), agora))
+                "INSERT OR REPLACE INTO espelho_apagando(msg_id_espelho, ts, feito)"
+                " VALUES(?,?,0)", (int(msg_id_espelho), agora))
         return True
     except Exception:
         return False
+
+
+def db_espelho_apagou(msg_id_espelho: int) -> None:
+    """A exclusão pelo worker se provou (ou a cópia sumiu depois do delete
+    dele): a intenção vira FEITA."""
+    try:
+        with _db() as db:
+            db.execute("UPDATE espelho_apagando SET feito=1, ts=? WHERE msg_id_espelho=?",
+                       (time.time(), int(msg_id_espelho)))
+    except Exception:
+        pass
+
+
+def db_espelho_apagando_pendentes(limite: int = 100) -> list:
+    """As intenções ainda PENDENTES (o worker caiu antes de provar o
+    delete), das mais antigas — a conferência do boot."""
+    try:
+        with _db() as db:
+            return [int(r[0]) for r in db.execute(
+                "SELECT msg_id_espelho FROM espelho_apagando WHERE feito=0"
+                " ORDER BY ts LIMIT ?", (int(limite),))]
+    except Exception:
+        return []
 
 
 def db_espelho_nao_apagou(msg_id_espelho: int) -> None:

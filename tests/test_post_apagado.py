@@ -95,6 +95,13 @@ CASOS REAIS (prévia pública e logs da Railway):
       atrasado chega → o principal NÃO é apagado
   29  a intenção fica gravada 30 dias e é esquecida depois (sem crescer)
   30  sem a intenção gravada, o worker não apaga a cópia
+  31  queda ANTES do delete (revisão independente, 2ª): a intenção fica
+      PENDENTE, o bot reinicia, a conferência do boot acha a cópia no ar e
+      tira a intenção → o dono apaga a cópia → o post sai do principal
+  32  pendente e a cópia sumiu (não dá para saber quem): FEITA → nada sai do
+      principal (o lado seguro)
+  33  delete sem resposta: a leitura decide na hora (no ar → a exclusão do
+      dono depois conta; sumiu → FEITA); resposta malformada no boot → nada
 
     python tests/test_post_apagado.py
 """
@@ -1658,6 +1665,10 @@ def test_27_boot_liga_o_handler_do_canal_de_cupons(r):
             and "await client.get_entity(espelho_cupons.canal())" in corpo[i_cup]
             and sum("instalar_cupons" in x for x in corpo) == 1,
             "27.so_com_o_canal_ligado_uma_vez", corpo[i_cup] if i_cup >= 0 else "ausente")
+    bloco = corpo[i_cup] if i_cup >= 0 else ""
+    r.check(0 <= bloco.find("await espelho_cupons.reconciliar_intencoes()")
+            < bloco.find("post_apagado.instalar_cupons"),
+            "27.intencoes_conferidas_antes_do_handler", bloco[:200])
 
 
 def test_28_queda_entre_o_delete_da_copia_e_o_banco(r):
@@ -1737,6 +1748,129 @@ def test_30_sem_intencao_gravada_nao_apaga(r):
     cenario(corpo)
     r.check(out["levantou"] and out["deletes"] == [], "30.nao_apaga_sem_intencao",
             f"{out['levantou']} {out['deletes']}")
+
+
+def _reiniciar():
+    """O processo cai e volta: o banco fecha e reabre (o mesmo arquivo) e
+    a memória do módulo se perde."""
+    import importlib
+    from database_conexao import _fechar_db, _init_db
+    _fechar_db()
+    _init_db()
+    importlib.reload(espelho_cupons)
+    espelho_cupons.iniciar()
+
+
+class _Canal:
+    """get_messages do canal de cupons: devolve as `no_ar` pedidas."""
+    def __init__(self, no_ar=(), falha=False):
+        self.no_ar, self.falha, self.perguntas = set(no_ar), falha, []
+
+    async def __call__(self, dest, ids=None):
+        self.perguntas.append(ids)
+        if self.falha:
+            raise ConnectionError("rede")
+        if isinstance(ids, list):
+            return [_M(i) if i in self.no_ar else None for i in ids]
+        return _M(ids) if ids in self.no_ar else None
+
+
+def test_31_queda_antes_do_delete_o_boot_confere(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        de.db_espelho_apagando(ca)          # 1. intenção gravada; 2. cai ANTES do delete
+        _reiniciar()                        # 3. reinício
+        c.get_messages = _Canal(no_ar=[ca])
+        out["boot"] = await espelho_cupons.reconciliar_intencoes()   # 4. a cópia está no ar
+        antes = len(c.deletes)
+        with _Espelho():                    # 5. o DONO apaga a cópia; o aviso chega
+            out["feitos"] = await post_apagado.copias_apagadas([ca])
+            await _remocoes()
+        out["deletes"] = c.deletes[antes:]
+        out["pa"] = pa
+    cenario(corpo)
+    pa = out["pa"]
+    r.check(out["boot"] == (1, 0), "31.boot_acha_a_copia_no_ar", str(out["boot"]))
+    r.check(len(out["feitos"]) == 1 and out["deletes"] == [pa],
+            "31.a_exclusao_do_dono_conta", f"{out['feitos']} {out['deletes']}")
+
+
+def test_32_pendente_e_sumiu_nada_sai_do_principal(r):
+    import database_espelho as de
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        de.db_espelho_apagando(ca)
+        _reiniciar()
+        c.get_messages = _Canal(no_ar=[])   # sumiu: worker ou dono, não dá para saber
+        out["boot"] = await espelho_cupons.reconciliar_intencoes()
+        antes = len(c.deletes)
+        with _Espelho():
+            out["feitos"] = await post_apagado.copias_apagadas([ca])
+            await _remocoes()
+        out["deletes"] = c.deletes[antes:]
+        out["vivo"] = _vivo(pa)
+    cenario(corpo)
+    r.check(out["boot"] == (0, 1) and out["feitos"] == [] and out["deletes"] == []
+            and out["vivo"], "32.lado_seguro", str(out))
+
+
+def test_33_delete_sem_resposta_a_leitura_decide(r):
+    import database_espelho as de
+    from database_conexao import _db
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        orig = c.delete_messages
+
+        async def sem_resposta(dest, ids):
+            raise ConnectionError("rede caiu no meio do delete")
+        c.delete_messages = sem_resposta
+        try:
+            c.get_messages = _Canal(no_ar=[ca])          # ca segue no ar
+            for cx in (ca, cb):
+                try:
+                    await espelho_cupons._apagar_copia(cx)
+                except Exception:                         # noqa: BLE001
+                    pass
+        finally:
+            c.delete_messages = orig
+        with _db() as db:
+            out["intencoes"] = sorted(db.execute(
+                "SELECT msg_id_espelho, feito FROM espelho_apagando").fetchall())
+        antes = len(c.deletes)
+        with _Espelho():
+            out["a"] = await post_apagado.copias_apagadas([ca])   # o dono apaga ca depois
+            out["b"] = await post_apagado.copias_apagadas([cb])   # cb sumiu no delete sem resposta
+            await _remocoes()
+        out["deletes"] = c.deletes[antes:]
+        # resposta malformada no boot: nada muda
+        de.db_espelho_apagando(9999001)
+        c.get_messages = lambda dest, ids=None: _ret("isto não é lista")
+        out["malformada"] = await espelho_cupons.reconciliar_intencoes()
+        with _db() as db:
+            out["pendente"] = db.execute(
+                "SELECT feito FROM espelho_apagando WHERE msg_id_espelho=9999001").fetchone()
+        out["ids"] = (pa, pb, ca, cb)
+    cenario(corpo)
+    pa, pb, ca, cb = out["ids"]
+    r.check(out["intencoes"] == [(cb, 1)], "33.no_ar_sai_sumiu_feita", str(out["intencoes"]))
+    r.check(len(out["a"]) == 1 and out["b"] == [] and out["deletes"] == [pa],
+            "33.so_a_do_dono_conta", f"{out['a']} {out['b']} {out['deletes']}")
+    r.check(out["malformada"] == (0, 0) and out["pendente"] == (0,),
+            "33.malformada_nao_muda", f"{out['malformada']} {out['pendente']}")
+
+
+async def _ret(v):
+    return v
 
 
 if __name__ == "__main__":

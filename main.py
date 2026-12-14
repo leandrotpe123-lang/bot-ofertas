@@ -423,7 +423,14 @@ async def _preparar_processo() -> bool:
     # [Frente M — cupons] O DONO apagou a CÓPIA no canal de cupons → o post
     # sai do principal também (a mesma decisão de quando ele apaga lá e a
     # remoção de sempre). Só com o canal de cupons ligado.
+    # Antes do handler: as intenções de exclusão que uma queda deixou
+    # PENDENTES são conferidas pela leitura (a cópia no ar → a exclusão do
+    # dono, depois, conta).
     if espelho_cupons.canal() is not None:
+        try:
+            await espelho_cupons.reconciliar_intencoes()
+        except Exception as e:
+            log_sys.error(f"❌ intenções de exclusão do canal de cupons: {e}")
         try:
             post_apagado.instalar_cupons(
                 client, await client.get_entity(espelho_cupons.canal()))
