@@ -80,9 +80,11 @@ LIMITES: o aviso de exclusão não é garantido (por isso a conferência); o
 aviso do canal de cupons perdido (deploy, restart) não tem conferência: o
 post fica no principal, como antes — e a autoexclusão do Telegram, se um
 dia for ligada no canal de cupons, tiraria os posts do principal junto; o
-dono que apaga a cópia DURANTE uma queda entre a intenção do worker e o
-delete dele (a cópia some antes da conferência do boot) não é distinguível
-do worker: nada sai do principal (o lado seguro); a
+dono que apaga a cópia DURANTE um delete do worker daquela mesma cópia (em
+curso, ou numa queda entre a intenção e o delete) não é distinguível do
+worker — o Telegram não diz quem apagou, é a mesma conta, e o Telethon
+reenvia o delete depois de uma reconexão: nada sai do principal (o lado
+seguro; espelho_cupons._apagar_copia registra [CUPONS_AUTORIA_INCERTA]); a
 exclusão de um post fora da vida só tira o espelho; a fonte que apaga e
 reposta a mesma oferta enquanto o post silenciado vive é absorvida (o dono
 já tinha apagado o post). Quarentena da conferência em massa sem controle
@@ -184,10 +186,6 @@ def instalar_cupons(cliente, canal) -> None:
 
     cliente.add_event_handler(on_delete_cupons,
                               events.MessageDeleted(chats=[canal]))
-    # A corrida: o dono apaga a cópia NO MEIO do delete do worker — o aviso
-    # chega com a intenção PENDENTE e não conta; o delete prova que não foi
-    # ele (espelho_cupons._apagar_copia) e o post sai pelo mesmo caminho.
-    espelho_cupons.ao_dono_apagar(lambda mid: agendar([mid], "CUPONS", no_ar=True))
 
 
 def agendar_copias(ids) -> None:
@@ -201,13 +199,12 @@ def agendar_copias(ids) -> None:
     t.add_done_callback(_TAREFAS.discard)
 
 
-def agendar(ids, via: str, no_ar: bool = False) -> None:
-    """Agenda o tratamento numa task própria (contexto vazio) e volta.
-    `no_ar`: o post ainda está no principal (ver apagados)."""
+def agendar(ids, via: str) -> None:
+    """Agenda o tratamento numa task própria (contexto vazio) e volta."""
     if g._encerrando or not _aberto or not ids:
         return
     t = asyncio.get_running_loop().create_task(
-        apagados(list(ids), via, no_ar=no_ar), context=contextvars.Context())
+        apagados(list(ids), via), context=contextvars.Context())
     _TAREFAS.add(t)
     t.add_done_callback(_TAREFAS.discard)
 
@@ -505,8 +502,8 @@ async def conferir() -> list:
     if _QUARENTENA:
         feitos += await _reavaliar(controle_ok)
     # [Cupons] as intenções de exclusão do worker que ficaram PENDENTES
-    # (queda, delete sem resposta, conferência do boot que falhou): a cada
-    # ciclo, até se resolverem. Falha aqui não derruba a conferência.
+    # (queda, delete sem resposta): a cada ciclo — o 1º logo depois do boot
+    # —, até se resolverem. Falha aqui não derruba a conferência.
     if espelho_cupons.canal() is not None:
         try:
             await espelho_cupons.reconciliar_intencoes()

@@ -88,7 +88,9 @@ CASOS REAIS (prévia pública e logs da Railway):
       remoção
   26  queda antes da remoção: 'pendente' → retomada no boot
   27  boot: o handler do canal de cupons só com o canal ligado, depois do
-      do destino
+      do destino; o boot NÃO espera o Telegram pelas intenções pendentes
+      (FloodWait seguraria o resto do boot): a conferência periódica as
+      confere no 1º ciclo
   28  queda entre o delete da cópia e o banco (revisão independente): o
       worker grava a intenção, o Telegram confirma, o processo cai antes de
       tirar o vínculo, o bot reinicia (banco fechado e reaberto), o aviso
@@ -97,31 +99,47 @@ CASOS REAIS (prévia pública e logs da Railway):
       o estado anterior volta (nova/pendente/feita) e FEITA nunca rebaixa
   30  sem a intenção gravada, o worker não apaga a cópia
   31  queda ANTES do delete (revisão independente, 2ª): a intenção fica
-      PENDENTE, o bot reinicia, a conferência do boot acha a cópia no ar e
-      tira a intenção → o dono apaga a cópia → o post sai do principal
+      PENDENTE, o bot reinicia, a conferência (1º ciclo) acha a cópia no ar
+      e tira a intenção → o dono apaga a cópia → o post sai do principal
   32  pendente e a cópia sumiu (não dá para saber quem): FEITA → nada sai do
       principal (o lado seguro)
   33  delete sem resposta: a leitura decide na hora (no ar → a exclusão do
-      dono depois conta; sumiu → FEITA); resposta malformada no boot → nada
-  34  3ª revisão: a conferência do boot FALHA → o handler liga mesmo assim
-      → o ciclo seguinte da conferência periódica resolve → a exclusão do
-      dono conta
+      dono depois conta; sumiu → FEITA); resposta malformada → nada muda
+  34  3ª revisão: a conferência FALHA → nada cai, a pendente fica → o ciclo
+      seguinte da conferência periódica resolve → a exclusão do dono conta
   35  resposta truncada não prova ausência: a cópia omitida na 1ª pergunta
       e presente na 2ª → no ar; omitida nas duas → sumida
   36  sem teto de 100: 250 pendentes, todas conferidas numa chamada (lotes)
-  37  a corrida: o dono apaga a cópia NO MEIO do delete do worker → o aviso
-      (intenção PENDENTE) não conta, o delete prova que não foi o worker →
-      o post sai do principal, uma vez; mas com tentativa anterior do
-      worker sem resposta, a mesma prova NÃO basta → nada sai (o lado seguro)
+  37  a cópia some NO MEIO do delete do worker e ele responde pts 0: o dono
+      OU o reenvio do próprio delete pelo Telethon depois de uma reconexão —
+      as mesmas entradas, sem prova de autoria → os avisos não contam, FEITA,
+      o principal FICA e o log diz qual cópia (5ª revisão: a versão anterior
+      tirava o post do principal e podia apagar um post que o dono não
+      apagou); tentativa anterior sem resposta → idem
   38  4ª revisão: SEM TETO e sem inanição — 1.200 pendentes; as 1.000
       primeiras com resposta malformada; as 200 seguintes são conferidas na
       MESMA chamada; no ciclo seguinte, com resposta boa, as 1.000 também
   39  falha de leitura num lote não para os seguintes; FloodWait para a
       chamada e a próxima começa DEPOIS do último lote tentado (dá a volta)
+  40  5ª revisão: a conferência começa NO MEIO do delete do worker (esperando
+      o Telegram), lê a cópia no ar e NÃO tira a intenção; o worker apaga,
+      o aviso chega (antes e depois da resposta) → é do worker, o principal
+      fica; na mesma janela o dono apaga OUTRA cópia → essa conta
+  41  resultado obsoleto: a conferência observa "no ar", o worker tenta de
+      novo antes de ela gravar → (a) a prova dele vence, FEITA fica; (b) sem
+      resposta e sem leitura, a PENDENTE dele fica → o aviso não conta
+  42  o delete do worker já em curso quando a conferência lê as pendentes:
+      a intenção nem é perguntada (a observação "no ar" de antes do delete
+      tiraria a PENDENTE de mesma geração que o worker deixa ao falhar)
+  43  intenção vencida (> 30 dias, PENDENTE ou FEITA) não bloqueia o dono nem
+      entra na conferência; com 29 dias ainda vale
+  44  defesa em profundidade: a linha da intenção se perde no meio do delete
+      → o aviso de cópia EM CURSO não conta; a prova grava FEITA mesmo assim
 
     python tests/test_post_apagado.py
 """
 import asyncio
+import contextlib
 import os
 import sys
 import time
@@ -1395,9 +1413,9 @@ async def _remocoes():
 
 
 class _Log:
-    def __init__(self):
+    def __init__(self, nome="ENVIO"):
         import logging
-        self.lg, self.linhas = logging.getLogger("ENVIO"), []
+        self.lg, self.linhas = logging.getLogger(nome), []
         self.h = logging.Handler()
         self.h.emit = lambda rec: self.linhas.append(rec.getMessage())
 
@@ -1681,10 +1699,15 @@ def test_27_boot_liga_o_handler_do_canal_de_cupons(r):
             and "await client.get_entity(espelho_cupons.canal())" in corpo[i_cup]
             and sum("instalar_cupons" in x for x in corpo) == 1,
             "27.so_com_o_canal_ligado_uma_vez", corpo[i_cup] if i_cup >= 0 else "ausente")
-    bloco = corpo[i_cup] if i_cup >= 0 else ""
-    r.check(0 <= bloco.find("await espelho_cupons.reconciliar_intencoes()")
-            < bloco.find("post_apagado.instalar_cupons"),
-            "27.intencoes_conferidas_antes_do_handler", bloco[:200])
+    # O boot nunca espera o Telegram pelas intenções pendentes: quem as
+    # confere é a conferência periódica do destino, já no 1º ciclo.
+    conferir = next(n for n in ast.walk(ast.parse(ler_fonte("pipeline/post_apagado.py")))
+                    if isinstance(n, ast.AsyncFunctionDef) and n.name == "conferir")
+    r.check(not any("reconciliar_intencoes" in x for x in corpo)
+            and "await espelho_cupons.reconciliar_intencoes()" in ast.unparse(conferir)
+            and post_apagado._PRIMEIRA_S <= 60,
+            "27.o_boot_nao_espera_as_intencoes_o_1o_ciclo_confere",
+            str([x[:80] for x in corpo if "reconciliar" in x]))
 
 
 def test_28_queda_entre_o_delete_da_copia_e_o_banco(r):
@@ -2107,9 +2130,21 @@ def test_39_lote_com_falha_nao_para_os_outros_e_floodwait_da_a_volta(r):
             f"{out['recomeco_lotes']} {out['recomeco']}")
 
 
-def test_37_corrida_o_dono_apaga_no_meio_do_delete(r):
-    from types import SimpleNamespace
+def test_37_copia_some_no_meio_do_delete_lado_seguro(r):
+    """A cópia some ENQUANTO o delete do worker está em curso e o delete
+    responde pts 0. Duas leituras, com as MESMAS entradas para o código:
+    (a) o dono a apagou no meio; (b) o próprio delete já tinha sido executado
+    numa transmissão anterior e a resposta se perdeu — o Telethon 1.45.0
+    reenvia os pedidos pendentes depois de reconectar
+    (MTProtoSender._reconnect: _send_queue.extend(_pending_state.values())),
+    e o reenvio acha a cópia já apagada (pts 0). O aviso do Telegram não diz
+    quem apagou (e é a mesma conta). Sem prova de autoria: o lado seguro —
+    a intenção vira FEITA, o principal FICA, a cópia não volta, e o log diz
+    qual cópia foi (o dono decide à mão)."""
     from _telethon_fakes import afetadas
+    from types import SimpleNamespace
+    import database_espelho as de
+    from database_conexao import _db
     out = {}
 
     async def corpo(c):
@@ -2122,22 +2157,29 @@ def test_37_corrida_o_dono_apaga_no_meio_do_delete(r):
 
         import config
 
-        async def dono_apaga_antes(dest, ids):
+        async def some_no_meio(dest, ids):
             if dest == config.GRUPO_DESTINO:            # o principal: o de sempre
                 return await orig_del(dest, ids)
-            avisos.append(await post_apagado.copias_apagadas([ids]))   # chega PENDENTE
-            return afetadas(ids, 0)                     # este delete não apagou nada
+            avisos.append(await post_apagado.copias_apagadas([ids]))   # chega em curso
+            return afetadas(ids, 0)                     # esta resposta não apagou nada
         c.get_messages = _Canais(roteiro=[set()])       # a cópia sumiu
-        c.delete_messages = dono_apaga_antes
+        c.delete_messages = some_no_meio
         antes = len(c.deletes)
         try:
-            with _Espelho():
-                await espelho_cupons._apagar(pa, ca)    # o worker tira a cópia de pa
+            with _Log("SISTEMA") as log, _Espelho():
+                out["a_res"] = await espelho_cupons._apagar_copia(ca)
                 await _drenar()
+                await _remocoes()
+                # o aviso atrasado (o vínculo ainda existe): também não conta
+                avisos.append(await post_apagado.copias_apagadas([ca]))
                 await _remocoes()
         finally:
             c.delete_messages = orig_del
-        out["a"] = (avisos, c.deletes[antes:], pa)
+        with _db() as db:
+            out["a_feito"] = db.execute("SELECT feito FROM espelho_apagando"
+                                        " WHERE msg_id_espelho=?", (ca,)).fetchone()
+        out["a"] = (avisos, c.deletes[antes:], _vivo(pa),
+                    len(log.com(f"[CUPONS_AUTORIA_INCERTA] cópia:{ca}")))
         # o lado seguro: tentativa anterior do worker ficou sem resposta
         async def sem_resposta(dest, ids):
             raise ConnectionError("rede")
@@ -2160,11 +2202,311 @@ def test_37_corrida_o_dono_apaga_no_meio_do_delete(r):
         c.delete_messages = orig_del
         out["b"] = (c.deletes[antes:], _vivo(pb))
     cenario(corpo)
-    avisos, deletes, pa = out["a"]
-    r.check(avisos == [[]], "37.o_aviso_pendente_nao_conta", str(avisos))
-    r.check(deletes == [pa], "37.o_post_sai_do_principal_uma_vez", str(deletes))
+    avisos, deletes, vivo, logs = out["a"]
+    r.check(avisos == [[], []], "37.os_avisos_nao_contam", str(avisos))
+    r.check(out["a_res"] == "ausente" and deletes == [] and vivo and out["a_feito"] == (1,),
+            "37.sem_prova_de_autoria_o_principal_fica",
+            f"{out['a_res']} {deletes} {vivo} {out['a_feito']}")
+    r.check(logs == 1, "37.o_log_diz_qual_copia", str(logs))
     r.check(out["b_res"] == "ausente" and out["b"] == ([], True), "37.tentativa_anterior_lado_seguro",
             f"{out['b_res']} {out['b']}")
+
+
+def test_40_conferencia_no_meio_do_delete_do_worker(r):
+    """5ª revisão. O worker grava PENDENTE e fica esperando o Telegram
+    (FloodWait, semáforo, reconexão). A conferência periódica começa no
+    meio, lê a cópia AINDA no ar — e não pode tirar a intenção. O worker
+    retoma e apaga; o aviso chega (antes e depois da resposta): é do
+    worker, o principal fica. O inverso, na mesma janela: o DONO apaga
+    OUTRA cópia — essa conta (a proteção é por cópia, não trava o resto)."""
+    from _telethon_fakes import afetadas
+    import database_espelho as de
+    from database_conexao import _db
+    import config
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        orig_del = c.delete_messages
+        portao, esperando = asyncio.Event(), asyncio.Event()
+        avisos = []
+
+        async def delete_que_espera(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            esperando.set()
+            await portao.wait()                          # o Telegram ainda não respondeu
+            avisos.append(await post_apagado.copias_apagadas([ids]))   # aviso antes da resposta
+            return afetadas(ids, 1)                      # o worker apagou
+        with _CanalLigado():
+            c.delete_messages = delete_que_espera
+            c.get_messages = _Canais(roteiro=[{ca, cb}])  # as duas cópias ainda no ar
+            try:
+                with _Espelho():
+                    worker = asyncio.ensure_future(espelho_cupons._apagar_copia(ca))
+                    await esperando.wait()
+                    out["conferencia"] = await espelho_cupons.reconciliar_intencoes()
+                    out["pendentes_no_meio"] = de.db_espelho_apagando_pendentes()
+                    antes = len(c.deletes)
+                    out["dono_outra"] = await post_apagado.copias_apagadas([cb])
+                    await _remocoes()
+                    out["deletes_outra"] = c.deletes[antes:]
+                    portao.set()
+                    out["res"] = await worker
+                    avisos.append(await post_apagado.copias_apagadas([ca]))   # aviso atrasado
+                    antes = len(c.deletes)
+                    await _drenar()
+                    await _remocoes()
+                    out["deletes_fim"] = c.deletes[antes:]
+            finally:
+                c.delete_messages = orig_del
+        with _db() as db:
+            out["feito"] = db.execute("SELECT feito FROM espelho_apagando"
+                                      " WHERE msg_id_espelho=?", (ca,)).fetchone()
+        out["avisos"], out["vivo"], out["ids"] = avisos, _vivo(pa), (pa, pb, ca)
+    cenario(corpo)
+    pa, pb, ca = out["ids"]
+    r.check(out["conferencia"] == (0, 0) and out["pendentes_no_meio"] == [ca],
+            "40.a_conferencia_nao_tira_a_intencao_em_curso",
+            f"{out['conferencia']} {out['pendentes_no_meio']}")
+    r.check(len(out["dono_outra"]) == 1 and out["deletes_outra"] == [pb],
+            "40.o_dono_apaga_outra_copia_e_conta", f"{out['dono_outra']} {out['deletes_outra']}")
+    r.check(out["res"] == "apagada" and out["avisos"] == [[], []] and out["vivo"]
+            and out["deletes_fim"] == [] and out["feito"] == (1,),
+            "40.o_aviso_e_do_worker_o_principal_fica",
+            f"{out['res']} {out['avisos']} {out['vivo']} {out['deletes_fim']} {out['feito']}")
+
+
+def test_41_resultado_obsoleto_da_conferencia_nao_vale(r):
+    """5ª revisão. A conferência OBSERVA a cópia no ar; antes de ela gravar,
+    o worker começa (e termina) uma tentativa nova. A transição da
+    conferência vale só para a GERAÇÃO da intenção que ela observou:
+    (a) o worker provou o delete → FEITA fica; (b) o worker falhou sem
+    resposta e sem leitura → a PENDENTE dele fica (não se sabe se apagou).
+    Em ambos o aviso que chega depois é do worker: o principal fica."""
+    from _telethon_fakes import afetadas
+    import database_espelho as de
+    from database_conexao import _db
+    import config
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        orig_del, orig_lote = c.delete_messages, espelho_cupons._conferir_lote
+
+        async def apaga_com_prova(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            return afetadas(ids, 1)
+
+        async def falha_sem_resposta(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            raise RuntimeError("sem resposta")       # não é de rede: o operar não repete
+
+        async def rodar(copia, delete, leitura_falha):
+            async def lote_e_worker(ids):
+                res = await orig_lote(ids)           # 1. a conferência observa: no ar
+                c.delete_messages = delete           # 2. o worker começa DEPOIS e termina
+                if leitura_falha:
+                    c.get_messages = _Canal(falha=True)
+                try:
+                    await espelho_cupons._apagar_copia(copia)
+                except Exception:                     # noqa: BLE001
+                    pass
+                finally:
+                    c.delete_messages = orig_del
+                return res                            # 3. a conferência grava o que viu
+            de.db_espelho_apagando(copia)             # sobra de uma queda: PENDENTE
+            c.get_messages = _Canais(roteiro=[{copia}])
+            espelho_cupons._conferir_lote = lote_e_worker
+            try:
+                conf = await espelho_cupons.reconciliar_intencoes()
+            finally:
+                espelho_cupons._conferir_lote = orig_lote
+            with _db() as db:
+                linha = db.execute("SELECT feito FROM espelho_apagando"
+                                   " WHERE msg_id_espelho=?", (copia,)).fetchone()
+            antes = len(c.deletes)
+            with _Espelho():
+                aviso = await post_apagado.copias_apagadas([copia])   # o aviso do worker
+                await _remocoes()
+            return conf, linha, aviso, c.deletes[antes:]
+
+        with _CanalLigado():
+            out["a"] = await rodar(ca, apaga_com_prova, False)
+            out["b"] = await rodar(cb, falha_sem_resposta, True)
+        out["vivos"] = (_vivo(pa), _vivo(pb))
+    cenario(corpo)
+    r.check(out["a"] == ((0, 0), (1,), [], []), "41.prova_do_worker_vence_a_observacao_velha",
+            str(out["a"]))
+    r.check(out["b"] == ((0, 0), (0,), [], []), "41.tentativa_nova_sem_resposta_fica_pendente",
+            str(out["b"]))
+    r.check(out["vivos"] == (True, True), "41.o_principal_fica", str(out["vivos"]))
+
+
+def test_42_em_curso_na_leitura_da_conferencia_nem_e_perguntada(r):
+    """5ª revisão. O delete do worker JÁ está em curso quando a conferência
+    lê as pendentes. A cópia ainda está no ar; depois o delete do worker
+    falha sem resposta e nem a leitura dele responde — a intenção dele fica
+    PENDENTE, com a MESMA geração que a conferência teria lido. Por isso a
+    intenção em curso nem entra na conferência: se entrasse, a observação
+    "no ar" (de antes do delete) a tiraria, e o aviso do delete — que pode
+    ter sido executado — contaria como do dono."""
+    import database_espelho as de
+    from database_conexao import _db
+    import config
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        orig_del, orig_lote = c.delete_messages, espelho_cupons._conferir_lote
+        portao, esperando = asyncio.Event(), asyncio.Event()
+
+        async def delete_que_falha(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            esperando.set()
+            await portao.wait()
+            c.get_messages = _Canal(falha=True)      # nem a leitura do worker responde
+            raise RuntimeError("sem resposta")
+
+        perguntadas = []
+
+        async def lote_e_solta_o_worker(ids):
+            perguntadas.extend(ids)
+            res = await orig_lote(ids)               # a conferência viu: no ar
+            portao.set()                             # o worker falha e termina
+            with contextlib.suppress(Exception):
+                await worker
+            return res
+        with _CanalLigado():
+            c.delete_messages = delete_que_falha
+            c.get_messages = _Canais(roteiro=[{ca}])
+            espelho_cupons._conferir_lote = lote_e_solta_o_worker
+            try:
+                worker = asyncio.ensure_future(espelho_cupons._apagar_copia(ca))
+                await esperando.wait()
+                out["conferencia"] = await espelho_cupons.reconciliar_intencoes()
+                portao.set()
+                with contextlib.suppress(Exception):
+                    await worker
+            finally:
+                espelho_cupons._conferir_lote = orig_lote
+                c.delete_messages = orig_del
+            with _db() as db:
+                out["linha"] = db.execute("SELECT feito FROM espelho_apagando"
+                                          " WHERE msg_id_espelho=?", (ca,)).fetchone()
+            antes = len(c.deletes)
+            with _Espelho():
+                out["aviso"] = await post_apagado.copias_apagadas([ca])
+                await _remocoes()
+            out["deletes"] = c.deletes[antes:]
+        out["perguntadas"], out["vivo"] = perguntadas, _vivo(pa)
+    cenario(corpo)
+    r.check(out["perguntadas"] == [] and out["conferencia"] == (0, 0),
+            "42.em_curso_nem_e_perguntada", f"{out['perguntadas']} {out['conferencia']}")
+    r.check(out["linha"] == (0,) and out["aviso"] == [] and out["deletes"] == [] and out["vivo"],
+            "42.a_pendente_do_worker_fica_e_o_aviso_nao_conta",
+            f"{out['linha']} {out['aviso']} {out['deletes']} {out['vivo']}")
+
+
+def test_43_intencao_vencida_nao_bloqueia_o_dono(r):
+    """5ª revisão. A intenção vale 30 dias (_GUARDAR_S) — também na decisão
+    de autoria, não só na limpeza que roda quando outra é gravada. PENDENTE
+    ou FEITA com mais de 30 dias: a exclusão do dono conta (e a conferência
+    não pergunta por ela). Com 29 dias ainda bloqueia."""
+    import database_espelho as de
+    from database_conexao import _db
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        ca, cb = _copia(pa), _copia(pb)
+        de.db_espelho_apagando(ca)                       # PENDENTE (o worker nunca concluiu)
+        de.db_espelho_apagando(cb)
+        de.db_espelho_apagou(cb)                         # FEITA
+        with _db() as db:
+            db.execute("UPDATE espelho_apagando SET ts = ts - ?", (de._GUARDAR_S + 3600,))
+        out["pendentes"] = de.db_espelho_apagando_pendentes()
+        antes = len(c.deletes)
+        with _Espelho():
+            out["feitos"] = await post_apagado.copias_apagadas([ca, cb])
+            await _remocoes()
+        out["deletes"] = sorted(c.deletes[antes:])
+        # 29 dias: ainda vale
+        pc, _pd = await _dois_posts(out)()
+        cc = _copia(pc)
+        de.db_espelho_apagando(cc)
+        with _db() as db:
+            db.execute("UPDATE espelho_apagando SET ts = ts - ? WHERE msg_id_espelho=?",
+                       (de._GUARDAR_S - 86400, cc))
+        antes = len(c.deletes)
+        with _Espelho():
+            out["feitos_29"] = await post_apagado.copias_apagadas([cc])
+            await _remocoes()
+        out["deletes_29"] = c.deletes[antes:]
+        out["ids"] = (pa, pb)
+    cenario(corpo)
+    pa, pb = out["ids"]
+    r.check(out["pendentes"] == [], "43.a_conferencia_nao_pergunta_pela_vencida",
+            str(out["pendentes"]))
+    r.check(len(out["feitos"]) == 2 and out["deletes"] == sorted([pa, pb]),
+            "43.vencida_nao_bloqueia_o_dono", f"{out['feitos']} {out['deletes']}")
+    r.check(out["feitos_29"] == [] and out["deletes_29"] == [], "43.com_29_dias_ainda_vale",
+            f"{out['feitos_29']} {out['deletes_29']}")
+
+
+def test_44_delete_em_curso_nunca_e_do_dono(r):
+    """Defesa em profundidade. Mesmo que a linha da intenção se perca no
+    meio (qualquer falha de banco), o aviso de uma cópia com delete do
+    worker EM CURSO não conta como do dono; e a prova do worker grava a
+    FEITA mesmo sem a linha — o aviso atrasado também não conta."""
+    from _telethon_fakes import afetadas
+    from database_conexao import _db
+    import config
+    out = {}
+
+    async def corpo(c):
+        pa, _pb = await _dois_posts(out)()
+        ca = _copia(pa)
+        orig_del = c.delete_messages
+        portao, esperando = asyncio.Event(), asyncio.Event()
+
+        async def delete_que_espera(dest, ids):
+            if dest == config.GRUPO_DESTINO:
+                return await orig_del(dest, ids)
+            esperando.set()
+            await portao.wait()
+            return afetadas(ids, 1)
+        c.delete_messages = delete_que_espera
+        try:
+            with _Espelho():
+                worker = asyncio.ensure_future(espelho_cupons._apagar_copia(ca))
+                await esperando.wait()
+                with _db() as db:
+                    db.execute("DELETE FROM espelho_apagando")     # a linha se perdeu
+                antes = len(c.deletes)
+                out["no_meio"] = await post_apagado.copias_apagadas([ca])
+                portao.set()
+                out["res"] = await worker
+                out["depois"] = await post_apagado.copias_apagadas([ca])
+                await _remocoes()
+                out["deletes"] = c.deletes[antes:]
+        finally:
+            c.delete_messages = orig_del
+        with _db() as db:
+            out["feito"] = db.execute("SELECT feito FROM espelho_apagando"
+                                      " WHERE msg_id_espelho=?", (ca,)).fetchone()
+        out["vivo"] = _vivo(pa)
+    cenario(corpo)
+    r.check(out["no_meio"] == [], "44.em_curso_nao_e_do_dono", str(out["no_meio"]))
+    r.check(out["res"] == "apagada" and out["feito"] == (1,) and out["depois"] == []
+            and out["deletes"] == [] and out["vivo"], "44.a_prova_grava_feita_sem_a_linha",
+            f"{out['res']} {out['feito']} {out['depois']} {out['deletes']} {out['vivo']}")
 
 
 if __name__ == "__main__":
