@@ -88,3 +88,9 @@ class MensagemNormalizada:
     is_reply:          bool         = False
     reply_to:          int          = 0
     is_override:       bool         = False
+    # [Mista] Os itens SEM código de uma mensagem COM código
+    # (pipeline.itens_cupom.itens_sem_codigo): (plataforma do link do item,
+    # texto do item sem marcação nem URL). Derivados pela normalização —
+    # que conhece a plataforma de cada link —, lidos pela identidade, que
+    # dá a cada item a âncora que ele teria sozinho. Vazio fora da mista.
+    itens_sem_codigo: List[Tuple[str, str]] = field(default_factory=list)

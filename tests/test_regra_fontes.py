@@ -68,7 +68,7 @@ da sucessão são sintéticos, com os ids, as fontes e a ordem reais.
   edição  21  edição de cupom sem código da Promotom → descartada
   mista   22  cupom com código + item sem código na MESMA mensagem
               (Promotom, Fada Promoções, Fumotom, Samuel) → descartada
-              inteira, embora a âncora seja só `cup|CÓDIGO`
+              inteira; as âncoras são o código e o item (ver 31)
           23  a mesma mista da Fada dos Cupons → cria
           24  cupons com código REAIS de dois links (Promotom 116810 e
               116814, Samuel 133191 com dois códigos) e layouts legítimos
@@ -84,6 +84,21 @@ da sucessão são sintéticos, com os ids, as fontes e a ordem reais.
               e o reenvio dela mesma não duplicam — cupom sem código, cupom
               com código e produto
           30  oferta de fato diferente publica normal
+  mista   31  identidade do item sem código (revisão independente, 14/12):
+  (item)      a mista leva, além do código, a âncora que o item teria
+              SOZINHO, na plataforma do link dele; nunca a genérica
+          32  Ofertas Convertidas manda a mista; depois a Fada manda o item
+              sozinho → o item cai no post da mista (nenhum post novo)
+          33  a Fada manda o item; depois Ofertas Convertidas manda a mista →
+              o post EVOLUI para a mista: o código novo não se perde, o
+              item não duplica
+          34  oferta diferente segue publicando (outro cupom ML, outro código)
+          35  item de link sem plataforma conhecida não ancora; o item sem
+              nome nem benefício nunca leva "geral"
+          36  2ª revisão: duas plataformas, campanha só com NOME (sem número),
+              nas duas ordens dos links — o nome do item é lido na plataforma
+              DELE e na linha DELE (nunca no cabeçalho): a âncora é a do item
+              sozinho, e a Fada com o item cai no mesmo post, nos dois sentidos
 
     python tests/test_regra_fontes.py
 """
@@ -700,8 +715,9 @@ def test_21_edicao_de_cupom_sem_codigo_da_promotom(r):
 # ══════════════════════════════════════════════════════════════════
 # MISTA — cupom com código + cupom sem código na mesma mensagem
 # ══════════════════════════════════════════════════════════════════
-# O exemplo do Léo: com código na mensagem, o item sem código não vira
-# âncora (só `shopee|cup|SHOPEE20`) — a mista é vista pelos itens do texto.
+# O exemplo do Léo: a mista é vista pelos itens do texto. Desde a revisão
+# de 14/12 o item sem código também vira âncora — a que ele teria sozinho
+# (`mercadolivre|cupb|p:30`, ver 31); antes, só `shopee|cup|SHOPEE20`.
 T_MISTA = ("Próximos Cupons, resgate agora e use meia-noite\n\n"
            "•30% OFF Mercado Livre\nhttps://meli.la/1M4yad2\n\n"
            "•R$ 20 OFF em R$ 60 Shopee: `SHOPEE20`\nhttps://s.shopee.com.br/sh20")
@@ -726,8 +742,9 @@ def test_22_mista_de_outra_fonte_e_descartada_inteira(r):
                 await pela_entrada(n)
                 s["vinc"].append(origem.consultar(chat, n.msg_id))
     c = cenario(corpo)
-    r.check(all(of and all("|cup|" in o for o in of) for of in s["of"]),
-            "22.ancora_so_do_codigo", str(s["of"]))
+    esperadas = [["shopee|cup|SHOPEE20", "mercadolivre|cupb|p:30"],
+                 ["mercadolivre|cup|MELIRC", "mercadolivre|cupb|p:30"]] * 4
+    r.check(s["of"] == esperadas, "22.ancoras_codigo_e_item", str(s["of"]))
     r.check(no_canal(c) == 0 and not any(s["vinc"]), "22.nenhum_post_nem_vinculo",
             f"{c.ids} {s['vinc']}")
     r.check(len(mistas()) == 8 and len(barradas()) == 8, "22.descartadas_como_mista",
@@ -864,9 +881,9 @@ def test_28_ofertas_convertidas_mista_cria(r):
             await pela_entrada(n)
             s[cod] = origem.consultar(OFERTAS_CONV, n.msg_id)
     c = cenario(corpo)
-    r.check(s["of_SHOPEE20"] == ["shopee|cup|SHOPEE20"]
-            and s["of_MELIRC"] == ["mercadolivre|cup|MELIRC"],
-            "28.ancora_do_codigo_intacta", f"{s['of_SHOPEE20']} {s['of_MELIRC']}")
+    r.check(s["of_SHOPEE20"] == ["shopee|cup|SHOPEE20", "mercadolivre|cupb|p:30"]
+            and s["of_MELIRC"] == ["mercadolivre|cup|MELIRC", "mercadolivre|cupb|p:30"],
+            "28.ancora_do_codigo_intacta_e_a_do_item", f"{s['of_SHOPEE20']} {s['of_MELIRC']}")
     r.check(no_canal(c) == 2 and s["SHOPEE20"] and s["MELIRC"], "28.cria", f"{c.ids} {s}")
     r.check(barradas() == [], "28.sem_descarte", str(barradas()))
 
@@ -942,6 +959,114 @@ def test_30_ofertas_convertidas_oferta_diferente_publica(r):
         ids, p1, p2 = _dupla(primeira, segunda)
         r.check(len(ids) == 2 and p1 == ids[0] and p2 == ids[1],
                 f"30.{rot}.dois_posts", f"ids={ids} p1={p1} p2={p2}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# MISTA — o item sem código também tem identidade (revisão de 14/12)
+# ══════════════════════════════════════════════════════════════════
+T_ITEM_ML30 = "🔥 Cupom 30% OFF Mercado Livre\n\n✅ Resgate aqui:\nhttps://meli.la/1M4yad2"
+
+
+def _mista_oc():
+    return CS.msg(OFERTAS_CONV, T_MISTA, cupons=["SHOPEE20"], plat="shopee")
+
+
+def test_31_mista_ancora_o_item_como_sozinho(r):
+    mista = enriquecer(_mista_oc()).ofertas
+    item = enriquecer(ml_cupb(FADA_CUPONS, T_ITEM_ML30)).ofertas
+    r.check(mista == ["shopee|cup|SHOPEE20", "mercadolivre|cupb|p:30"],
+            "31.codigo_e_item", str(mista))
+    r.check(item == ["mercadolivre|cupb|p:30"] and item[0] in mista,
+            "31.item_igual_ao_sozinho", f"{item} {mista}")
+    ml = enriquecer(CS.msg(OFERTAS_CONV, T_MISTA_ML, cupons=["MELIRC"],
+                           plat="mercadolivre")).ofertas
+    r.check(ml and ml[0] == "mercadolivre|cup|MELIRC" and len(ml) == 2
+            and ml[1].startswith("mercadolivre|cupb|") and "geral" not in ml[1],
+            "31.mista_ml_um_item", str(ml))
+
+
+def _duas(primeira, segunda):
+    s = {}
+
+    async def corpo(c):
+        for rot, n in (("1", primeira), ("2", segunda)):
+            CS.MOTIVOS.clear()
+            await pela_entrada(n)
+            s[rot] = (origem.consultar(n.chat, n.msg_id), list(CS.MOTIVOS))
+        post = s["1"][0]
+        e = db_get_post(post) or {}
+        s["texto"] = e.get("texto", "")
+    c = cenario(corpo)
+    return list(c.ids), s
+
+
+def test_32_mista_antes_do_item_sozinho(r):
+    ids, s = _duas(_mista_oc(), ml_cupb(FADA_CUPONS, T_ITEM_ML30))
+    r.check(len(ids) == 1 and s["1"][0] == s["2"][0] == ids[0], "32.um_post_so",
+            f"{ids} {s}")
+    r.check("SHOPEE20" in s["texto"] and "30% OFF Mercado Livre" in s["texto"],
+            "32.as_duas_ofertas_no_ar", s["texto"][:120])
+    r.check(barradas() == [], "32.sem_descarte", str(barradas()))
+
+
+def test_33_item_sozinho_antes_da_mista(r):
+    ids, s = _duas(ml_cupb(FADA_CUPONS, T_ITEM_ML30), _mista_oc())
+    r.check(len(ids) == 1 and s["1"][0] == s["2"][0] == ids[0], "33.um_post_so",
+            f"{ids} {s}")
+    r.check(s["2"][1] == ["EVOLUI"] and "SHOPEE20" in s["texto"]
+            and "30% OFF Mercado Livre" in s["texto"],
+            "33.evolui_e_o_codigo_nao_se_perde", f"{s['2'][1]} {s['texto'][:120]}")
+
+
+def test_34_oferta_diferente_segue_publicando(r):
+    outro_ml = ml_cupb(FADA_CUPONS, "🔥 Cupom 20% OFF Mercado Livre\n\n✅ Resgate aqui:\n"
+                                    "https://meli.la/2Fada20")
+    ids, _s = _duas(_mista_oc(), outro_ml)
+    r.check(len(ids) == 2, "34.outro_cupom_ml", str(ids))
+    outro_cod = CS.msg(FADA_CUPONS, "🎟 Cupom Shopee R$ 40 OFF: PROMO40\n"
+                                    "https://s.shopee.com.br/pr40", cupons=["PROMO40"])
+    ids, _s = _duas(_mista_oc(), outro_cod)
+    r.check(len(ids) == 2, "34.outro_codigo", str(ids))
+
+
+def test_35_sem_plataforma_ou_sem_identidade_nao_ancora(r):
+    from pipeline.resolucao_identidade import _chaves_sem_codigo
+    t = T_MISTA.replace("https://meli.la/1M4yad2", "https://cutt.ly/xyz123")
+    of = enriquecer(CS.msg(OFERTAS_CONV, t, cupons=["SHOPEE20"], plat="shopee")).ofertas
+    r.check(of == ["shopee|cup|SHOPEE20"], "35.link_sem_plataforma_nao_ancora", str(of))
+    r.check(_chaves_sem_codigo("shopee", "geral", (), com_geral=False) == [],
+            "35.item_nunca_leva_geral")
+    r.check(_chaves_sem_codigo("shopee", "geral", (), com_geral=True)
+            == ["shopee|cupb|geral"], "35.mensagem_inteira_como_sempre")
+
+
+T_COD_SH20 = "• Cupom Shopee R$ 20 OFF em R$ 60: `SHOPEE20`\nhttps://s.shopee.com.br/sh20"
+
+
+def test_36_duas_plataformas_nome_sem_numero_nas_duas_ordens(r):
+    for nome, chave in (("Moda Feminina", "moda-feminina"), ("Moda", "moda"),
+                        ("Eletrônicos e Games", "eletronicos-games")):
+        item = f"• Cupom {nome} Mercado Livre\nhttps://meli.la/moda1"
+        sozinho = ml_cupb(FADA_CUPONS, f"🔥 Cupom {nome} Mercado Livre\n\n"
+                                       f"✅ Resgate aqui:\nhttps://meli.la/moda1")
+        r.check(enriquecer(sozinho).ofertas == [f"mercadolivre|cupb|{chave}"],
+                f"36.{chave}.sozinho", str(enriquecer(sozinho).ofertas))
+        # na produção, empate de links → a plataforma do 1º (normalizacao)
+        for ordem, texto, plat in (
+                ("ml_primeiro", f"Cupons do dia\n\n{item}\n\n{T_COD_SH20}", "mercadolivre"),
+                ("shopee_primeiro", f"Cupons do dia\n\n{T_COD_SH20}\n\n{item}", "shopee")):
+            mista = CS.msg(OFERTAS_CONV, texto, cupons=["SHOPEE20"], plat=plat)
+            of = enriquecer(mista).ofertas
+            r.check(f"mercadolivre|cupb|{chave}" in of and not any("geral" in o for o in of),
+                    f"36.{chave}.{ordem}.ancora_do_item", str(of))
+            for sentido in ("mista_primeiro", "item_primeiro"):
+                m = CS.msg(OFERTAS_CONV, texto, cupons=["SHOPEE20"], plat=plat)
+                i = ml_cupb(FADA_CUPONS, f"🔥 Cupom {nome} Mercado Livre\n\n"
+                                         f"✅ Resgate aqui:\nhttps://meli.la/moda1")
+                ids, st = _duas(*((m, i) if sentido == "mista_primeiro" else (i, m)))
+                r.check(len(ids) == 1 and "SHOPEE20" in st["texto"],
+                        f"36.{chave}.{ordem}.{sentido}.um_post_com_o_codigo",
+                        f"{ids} {st['texto'][:80]}")
 
 
 if __name__ == "__main__":
