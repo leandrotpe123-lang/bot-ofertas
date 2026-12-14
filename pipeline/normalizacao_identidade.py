@@ -241,12 +241,16 @@ def derivar_itens_sem_codigo(texto_limpo: str, cupons, plat: str) -> List[tuple]
         return []
     from pipeline.itens_cupom import itens_sem_codigo
     from pipeline.normalizacao_texto import sem_marcacao
+    def plataforma_de(url: str):
+        p = registry.resolver(url)
+        return p.identificador if p is not None else None
+
     out = []
     for texto_item, url in itens_sem_codigo(texto_limpo, cupons, {plat},
-                                            sem_marcacao):
-        plataforma = registry.resolver(url)
-        if plataforma is not None:
-            out.append((plataforma.identificador, texto_item))
+                                            sem_marcacao, plataforma_de):
+        p = plataforma_de(url)
+        if p is not None:
+            out.append((p, texto_item))
     return out
 
 

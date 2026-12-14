@@ -95,6 +95,10 @@ da sucessão são sintéticos, com os ids, as fontes e a ordem reais.
           34  oferta diferente segue publicando (outro cupom ML, outro código)
           35  item de link sem plataforma conhecida não ancora; o item sem
               nome nem benefício nunca leva "geral"
+          36  2ª revisão: duas plataformas, campanha só com NOME (sem número),
+              nas duas ordens dos links — o nome do item é lido na plataforma
+              DELE e na linha DELE (nunca no cabeçalho): a âncora é a do item
+              sozinho, e a Fada com o item cai no mesmo post, nos dois sentidos
 
     python tests/test_regra_fontes.py
 """
@@ -1034,6 +1038,35 @@ def test_35_sem_plataforma_ou_sem_identidade_nao_ancora(r):
             "35.item_nunca_leva_geral")
     r.check(_chaves_sem_codigo("shopee", "geral", (), com_geral=True)
             == ["shopee|cupb|geral"], "35.mensagem_inteira_como_sempre")
+
+
+T_COD_SH20 = "• Cupom Shopee R$ 20 OFF em R$ 60: `SHOPEE20`\nhttps://s.shopee.com.br/sh20"
+
+
+def test_36_duas_plataformas_nome_sem_numero_nas_duas_ordens(r):
+    for nome, chave in (("Moda Feminina", "moda-feminina"), ("Moda", "moda"),
+                        ("Eletrônicos e Games", "eletronicos-games")):
+        item = f"• Cupom {nome} Mercado Livre\nhttps://meli.la/moda1"
+        sozinho = ml_cupb(FADA_CUPONS, f"🔥 Cupom {nome} Mercado Livre\n\n"
+                                       f"✅ Resgate aqui:\nhttps://meli.la/moda1")
+        r.check(enriquecer(sozinho).ofertas == [f"mercadolivre|cupb|{chave}"],
+                f"36.{chave}.sozinho", str(enriquecer(sozinho).ofertas))
+        # na produção, empate de links → a plataforma do 1º (normalizacao)
+        for ordem, texto, plat in (
+                ("ml_primeiro", f"Cupons do dia\n\n{item}\n\n{T_COD_SH20}", "mercadolivre"),
+                ("shopee_primeiro", f"Cupons do dia\n\n{T_COD_SH20}\n\n{item}", "shopee")):
+            mista = CS.msg(OFERTAS_CONV, texto, cupons=["SHOPEE20"], plat=plat)
+            of = enriquecer(mista).ofertas
+            r.check(f"mercadolivre|cupb|{chave}" in of and not any("geral" in o for o in of),
+                    f"36.{chave}.{ordem}.ancora_do_item", str(of))
+            for sentido in ("mista_primeiro", "item_primeiro"):
+                m = CS.msg(OFERTAS_CONV, texto, cupons=["SHOPEE20"], plat=plat)
+                i = ml_cupb(FADA_CUPONS, f"🔥 Cupom {nome} Mercado Livre\n\n"
+                                         f"✅ Resgate aqui:\nhttps://meli.la/moda1")
+                ids, st = _duas(*((m, i) if sentido == "mista_primeiro" else (i, m)))
+                r.check(len(ids) == 1 and "SHOPEE20" in st["texto"],
+                        f"36.{chave}.{ordem}.{sentido}.um_post_com_o_codigo",
+                        f"{ids} {st['texto'][:80]}")
 
 
 if __name__ == "__main__":
