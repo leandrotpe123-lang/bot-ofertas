@@ -992,7 +992,7 @@ def test_19_main(r):
     i_sa = corpo.index("fontes = curadoria.fontes_sem_aval(fontes, avais)")
     r.check(i_av < i_sa < i_hd, "19.aval_sai_das_fontes_antes_dos_handlers", str((i_av, i_sa, i_hd)))
     i_cur = next(i for i, c in enumerate(corpo) if "curadoria.instalar(client, fontes, avais, "
-                 "processar)" in c)
+                 "processar, barreira=aguardar_lane)" in c)
     i_pa = next(i for i, c in enumerate(corpo) if "post_apagado.instalar" in c)
     r.check(i_av < i_hd < i_pa < i_cur, "19.ordem_no_boot", str((i_av, i_hd, i_pa, i_cur)))
     r.check(not any("avais" in c for c in corpo if "completude.instalar" in c

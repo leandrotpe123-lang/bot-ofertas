@@ -423,9 +423,11 @@ async def _preparar_processo() -> bool:
     # [Curadoria] Hardware só com aval (Fada Promoções / Nerd Ofertas): o
     # portão roda no pipeline; aqui liga a leitura do canal de aval e a
     # liberação das seguradas pelo MESMO ponto de entrada (processar).
-    # UMA varredura por processo; encerrada em _encerrar.
+    # UMA varredura por processo; encerrada em _encerrar. A barreira da lane
+    # deixa a soltura da fonte só imagem esperar o post de quem cria.
     try:
-        _TASKS_FUNDO["curadoria"] = curadoria.instalar(client, fontes, avais, processar)
+        _TASKS_FUNDO["curadoria"] = curadoria.instalar(client, fontes, avais, processar,
+                                                       barreira=aguardar_lane)
     except Exception as e:
         log_sys.error(f"❌ curadoria: {e}")
     # [Comentários] A resposta da fonte ao próprio post que é SINAL OBJETIVO

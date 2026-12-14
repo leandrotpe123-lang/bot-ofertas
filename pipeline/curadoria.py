@@ -69,7 +69,21 @@ A REGRA
     é pipeline.comentarios (liberar_por_sinal). O sinal é da MENSAGEM, não
     da chave: como a frase de destaque no próprio texto, solta também a
     segurada sem identidade exata; e a edição da segurada depois do sinal
-    volta a segurar (o portão só passa a reinjeção da versão soltada).
+    volta a segurar (o portão só passa a reinjeção da versão soltada);
+  · SINAL QUE É AVAL (decisão do Léo, 14/12/2026): o Samuel é só imagem
+    (config.FONTES_SO_IMAGEM) — a mensagem dele nunca vira post, então o
+    sinal dele sozinho não soltaria nada que chegue ao canal. Para a fonte
+    de config.CURADORIA_SINAL_E_AVAL, o comentário positivo é TAMBÉM aval:
+    os produtos das mensagens que ele identificou vão para curadoria_aval
+    com a data do COMENTÁRIO, pelo mesmo caminho do aval do Fada/Nerd, e
+    soltam a segurada do mesmo produto do Promotom/Fumotom (e valem para a
+    que chegar até 300 s depois). A mensagem do Samuel sem comentário NÃO é
+    aval (medido 07–14/12: 215 das 309 seguradas do Promotom/Fumotom tinham
+    o mesmo produto no Samuel — ser aval por mensagem desmontaria a regra);
+  · ORDEM DA SOLTURA: a segurada da fonte só imagem sai DEPOIS da de quem
+    cria o mesmo produto, quando a lane dela terminou (_liberar_em_ordem) —
+    antes, saía primeiro (ordem do banco pelo id do chat), não achava post
+    e a imagem se perdia.
 
 ═══════════════════════════════════════════════════════════════════
 COMO SOLTA — reinjeção no ponto de entrada (CLAUDE.md §3)
@@ -161,7 +175,8 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 import cliente_http
 import config
 import globals as g
-from database import (db_curadoria_avaliar, db_curadoria_desfecho,
+from database import (db_curadoria_avaliar, db_curadoria_chaves_atuais,
+                      db_curadoria_desfecho,
                       db_curadoria_em_liberacao, db_curadoria_expirar,
                       db_curadoria_liberar_por_sinal,
                       db_curadoria_reavaliar, db_curadoria_registrar_aval,
@@ -245,7 +260,7 @@ def _janela() -> float:
 # onde o aval é LIDO sem afiliar (o Nerd e o Fada Promoções, que também é
 # fonte e publica pelo caminho normal).
 _estado: dict = {"cliente": None, "despachar": None, "fontes": {}, "avais": {},
-                 "lidos": {}, "varredura": None}
+                 "lidos": {}, "varredura": None, "barreira": None}
 _TAREFAS: set = set()
 _aberto = False
 _vistos: Dict[tuple, None] = {}
@@ -333,10 +348,14 @@ def fontes_sem_aval(fontes: Iterable, avais: Iterable) -> list:
 
 
 def instalar(cliente, fontes: Iterable, avais: Iterable,
-             despachar: Callable) -> Optional[asyncio.Task]:
+             despachar: Callable,
+             barreira: Optional[Callable] = None) -> Optional[asyncio.Task]:
     """Liga a curadoria (main._preparar_processo, depois dos handlers das
     fontes). `fontes` são as entidades de GRUPOS_ORIGEM, `avais` as de
-    GRUPOS_AVAL, `despachar(evento, is_edit=)` o ponto de entrada. Confere
+    GRUPOS_AVAL, `despachar(evento, is_edit=)` o ponto de entrada.
+    `barreira(chat_id)`: a barreira da lane da fonte
+    (orchestrator_fila.aguardar_lane) — a soltura da fonte SÓ IMAGEM espera
+    por ela a publicação de quem cria (_liberar_em_ordem). Confere
     cada ID de config.GRUPO_ID contra o @ resolvido e registra o papel de
     cada fonte. Devolve a task da varredura, ou None com o modo DESLIGADO."""
     global _aberto, _repor_marcado
@@ -348,6 +367,7 @@ def instalar(cliente, fontes: Iterable, avais: Iterable,
         return None
     fontes, avais = list(fontes), list(avais)
     _estado["cliente"], _estado["despachar"] = cliente, despachar
+    _estado["barreira"] = barreira
     _estado["fontes"] = {get_peer_id(e): e for e in fontes}
     _estado["avais"] = {get_peer_id(e): e for e in avais}
     # O Fada Promoções (pelo ID real, entre as fontes resolvidas) é LIDO como
@@ -768,20 +788,23 @@ def reinjecao(event) -> bool:
 # AVAL — lido do post ORIGINAL do Nerd e do Fada, sem afiliar
 # ─────────────────────────────────────────────────────────────────
 def _registrar_aval(chat: str, msg_id: int, chaves: List[str], cat: str,
-                    ts_aval: float, parcial: bool = False) -> None:
+                    ts_aval: float, parcial: bool = False, *,
+                    soltar: bool = True) -> list:
     """Grava a versão atual da mensagem do avalista (só as lojas de
     identidade exata) e solta as seguradas com o MESMO produto na MESMA loja
     entrado até 300 s da data em que o produto entrou no avalista. `ts_aval`
     é a data DESTA versão (edit_date na edição): vale para o produto
     acrescentado ou reintroduzido; o que permanece conserva a data original
     (database_curadoria). Banco fora: o aval fica SÓ NA MEMÓRIA e é gravado
-    quando o banco voltar."""
+    quando o banco voltar. Devolve as seguradas que o aval marcou;
+    `soltar=False`: quem chama as solta junto com as dele (liberar_por_sinal),
+    numa única ordem."""
     agora = time.time()
     chaves = [c for c in chaves if c.split("|", 1)[0] in config.CURADORIA_LOJAS_AVAL]
     if not chaves:
         log_ded.info(f"🎯 [CURADORIA_AVAL_SEM_LOJA] {_nome(chat)} id={msg_id} cat={cat} — "
                      f"loja fora de {sorted(config.CURADORIA_LOJAS_AVAL)}; não é aval")
-        return
+        return []
     soltas = db_curadoria_registrar_aval(
         chaves, chat, msg_id, ts_aval, _janela(),
         agora - _janela() - _ATRASO_MAX_S, agora, parcial=parcial)
@@ -797,10 +820,38 @@ def _registrar_aval(chat: str, msg_id: int, chaves: List[str], cat: str,
                       f"MEMÓRIA (um reinício agora o perde); nova tentativa em "
                       f"{_REPOR_PRIMEIRO_S:g}s")
         _marcar_repor()
-        return
+        return []
     log_ded.info(f"✅ [CURADORIA_AVAL] {_nome(chat)} id={msg_id} cat={cat} "
                  f"produtos={chaves} solta={[f'{_nome(c)}/{m}' for c, m, _, _ in soltas]}")
-    _soltar(soltas, chat, agora)
+    if soltar:
+        _soltar(soltas, chat, agora)
+    return soltas
+
+
+def _aval_do_sinal(chat: str, msg_ids, sinal_id: int, ts_sinal: float) -> list:
+    """[Sinal é aval] Fonte de config.CURADORIA_SINAL_E_AVAL (o Samuel —
+    decisão do Léo, 14/12/2026): o comentário positivo dela vira AVAL dos
+    produtos das mensagens que ele identificou (as chaves ATUAIS delas, já
+    gravadas pelo portão quando foram seguradas), pelo MESMO caminho do aval
+    do Fada/Nerd: grava em curadoria_aval com a data do COMENTÁRIO e marca
+    as seguradas do mesmo produto, de qualquer fonte, entradas até a janela
+    dela. Devolve as marcadas, sem soltar (liberar_por_sinal solta tudo numa
+    ordem só). Sem produto identificado ou banco fora: o sinal segue só
+    local, como sempre."""
+    chaves = db_curadoria_chaves_atuais(chat, msg_ids)
+    alvos = sorted({int(m) for m in msg_ids or () if m})
+    if chaves is None:
+        log_ded.error(f"❌ [CURADORIA_SINAL_SEM_BANCO] {_nome(chat)} sinal={sinal_id} "
+                      f"alvos={alvos} — produtos não lidos: o sinal não vira aval")
+        return []
+    if not chaves:
+        log_ded.info(f"🎯 [CURADORIA_SINAL_SEM_PRODUTO] {_nome(chat)} sinal={sinal_id} "
+                     f"alvos={alvos} — nenhum produto identificado: o sinal não vira aval")
+        return []
+    log_ded.info(f"🎯 [CURADORIA_SINAL_E_AVAL] {_nome(chat)} sinal={sinal_id} alvos={alvos} "
+                 f"produtos={chaves} — o sinal de preço desta fonte é aval do produto")
+    return _registrar_aval(chat, int(sinal_id), chaves, "sinal", float(ts_sinal),
+                           soltar=False)
 
 
 def liberar_por_sinal(chat, msg_ids, sinal_id: int, ts_sinal: float) -> List[int]:
@@ -810,25 +861,36 @@ def liberar_por_sinal(chat, msg_ids, sinal_id: int, ts_sinal: float) -> List[int
     comentário identificou) cuja referência está a até a janela (300 s) da
     data dele. A soltura é a do aval: `liberando` no banco, reinjeção pelo
     ponto de entrada (via CURADORIA) e o portão confere a versão. Devolve os
-    ids soltos. Curadoria desligada, fechada ou banco fora: nada solta (o
-    log diz). Nunca levanta."""
+    ids soltos DESTE canal. Curadoria desligada, fechada ou banco fora: nada
+    solta (o log diz). Nunca levanta.
+
+    [Sinal é aval] Fonte de config.CURADORIA_SINAL_E_AVAL (o Samuel): o
+    sinal TAMBÉM é aval dos produtos dessas mensagens (_aval_do_sinal) e
+    solta a segurada do mesmo produto de outra fonte. Tudo o que foi marcado
+    sai numa ordem só (_soltar): quem cria primeiro, a fonte só imagem
+    depois."""
     try:
         if _modo() == DESLIGADO or not _aberto or g._encerrando:
             return []
         chat = str(chat)
         agora = time.time()
+        do_aval = (_aval_do_sinal(chat, msg_ids, sinal_id, ts_sinal)
+                   if chat in config.CURADORIA_SINAL_E_AVAL else [])
         soltas = db_curadoria_liberar_por_sinal(chat, msg_ids, sinal_id, ts_sinal,
                                                 _janela(), agora)
         if soltas is None:
             log_ded.error(f"❌ [CURADORIA_SINAL_SEM_BANCO] {_nome(chat)} sinal={sinal_id} "
-                          f"alvos={sorted(msg_ids)} — banco indisponível: nada solto")
-            return []
-        if soltas:
+                          f"alvos={sorted(msg_ids)} — banco indisponível: o sinal local "
+                          f"não soltou nada")
+            soltas = []
+        elif soltas:
             log_ded.info(f"✅ [CURADORIA_SINAL_DA_FONTE] {_nome(chat)} sinal={sinal_id} "
                          f"solta={[m for _, m, _, _ in soltas]} de alvos={sorted(msg_ids)} — "
                          f"o comentário positivo da própria fonte, dentro de {_janela():g}s")
-            _soltar(soltas, chat, agora)
-        return [m for _, m, _, _ in soltas]
+        todas = list(do_aval) + list(soltas)
+        if todas:
+            _soltar(todas, chat, agora)
+        return [m for c, m, _, _ in todas if str(c) == chat]
     except Exception as e:                              # noqa: BLE001
         log_ded.error(f"❌ curadoria.liberar_por_sinal: {type(e).__name__}: {e}", exc_info=True)
         return []
@@ -850,6 +912,21 @@ def fim_da_segurada(ts_ref: float) -> float:
 
 
 def _soltar(soltas, quem: str, agora: float) -> None:
+    """Reinjeta as seguradas que um aval (ou sinal) marcou. [Fontes] A da
+    fonte SÓ IMAGEM (config.FONTES_SO_IMAGEM) só age num post que JÁ existe
+    — nunca cria. Solta junto com a de quem cria o mesmo produto, ela
+    chegava primeiro (a ordem do banco é pelo id do chat: o Samuel antes do
+    Promotom e do Fumotom), não achava post e a imagem dela se perdia
+    (CRIACAO_RESERVADA). Então ela sai DEPOIS: _liberar_em_ordem."""
+    if _modo() != SOMBRA:
+        depois = [s for s in soltas if str(s[0]) in config.FONTES_SO_IMAGEM]
+        primeiro = [s for s in soltas if str(s[0]) not in config.FONTES_SO_IMAGEM]
+        if primeiro and depois:
+            log_ded.info(f"🔓 [CURADORIA_ORDEM] {[f'{_nome(c)}/{m}' for c, m, _, _ in depois]} "
+                         f"sai(em) depois de {[f'{_nome(c)}/{m}' for c, m, _, _ in primeiro]} — "
+                         f"fonte só imagem espera o post de quem cria")
+            _agendar(_liberar_em_ordem(primeiro, depois))
+            return
     for c, m, cat_r, tipo in soltas:
         if _modo() == SOMBRA:
             log_ded.info(f"👻 [CURADORIA_SOMBRA] {_nome(c)} id={m} cat={cat_r} — o aval "
@@ -857,6 +934,36 @@ def _soltar(soltas, quem: str, agora: float) -> None:
             db_curadoria_desfecho(c, m, LIBERADA, agora)
             continue
         _agendar(_liberar(c, m, cat_r, tipo))
+
+
+async def _liberar_em_ordem(primeiro, depois) -> None:
+    """[Fontes] Entrega `primeiro` (quem cria post) e, só quando o pipeline
+    delas terminou, `depois` (fonte só imagem). Cada entrega entra na lane
+    da fonte dela (orchestrator_fila); a barreira dessas lanes
+    (_estado["barreira"], injetada no instalar) volta quando tudo o que já
+    estava nelas rodou — o post existe, ou não vai existir — e então a
+    imagem chega a ele. O sleep(0) deixa as tarefas recém-criadas entrarem
+    na fila da lane antes da barreira. Sem barreira (teste antigo), só a
+    ordem de entrega. A reentrega de presa (_reentregar_presas, 30 s) segue
+    valendo: no pior caso a imagem chega como hoje, nunca em dobro (a
+    segunda entrega é OBSOLETA no portão). Em sequência, nesta mesma tarefa:
+    cada entrega só enfileira na lane e volta (nenhum mecanismo de
+    agendamento novo — test_tarefas_de_fundo T02)."""
+    for c, m, cat, tipo in primeiro:
+        await _liberar(c, m, cat, tipo)
+    await asyncio.sleep(0)
+    barreira = _estado.get("barreira")
+    if barreira is not None:
+        for c in sorted({str(s[0]) for s in primeiro}):
+            try:
+                await barreira(int(c))
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:                      # noqa: BLE001
+                log_ded.warning(f"⚠️ curadoria: barreira de {_nome(c)} "
+                                f"({type(e).__name__}) — a fonte só imagem sai assim mesmo")
+    for c, m, cat, tipo in depois:
+        await _liberar(c, m, cat, tipo)
 
 
 async def _liberar(chat: str, msg_id: int, cat: str, tipo: str = NOVA) -> None:
