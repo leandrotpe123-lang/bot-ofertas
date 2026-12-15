@@ -34,13 +34,15 @@ Segurança (nada se perde):
   P02  real 16050 (Xbox, Fada Promoções): o link solto ganha o rótulo —
        a saída exata
   P03  formatos das fontes: "-Link produto:" (🛍 → ⬇️), na mesma linha
-       (separa), "Controle :", "Coleira:", "Smart :"; colado no preço (bloco
+       (separa), "Controle :", "Coleira:", "Smart :", "Link do produto ⬇️",
+       "🔗 Compre aqui:", "👉 Veja aqui"; colado no preço (bloco
        próprio); embaixo da descrição do item com preço (Fumotom 58970: a
        linha fica, o rótulo vem depois); link em negrito; colado no título
   P04  nada muda: dois links de produto (sabores), produto de outra
        plataforma (com e sem rótulo), rótulo com informação acima (cupom
-       R$ 90 OFF, frase longa, aviso VIP), cupom na mesma linha, post só
-       com a página de cupons, sem rótulo declarado
+       R$ 90 OFF, frase longa, aviso VIP; a frase com "link do produto" ou
+       "veja aqui" e a linha marcada com 🔗/🛍/⬇️ — papel LINK não basta), cupom
+       na mesma linha, post só com a página de cupons, sem rótulo declarado
   P05  idempotente: montar de novo a saída dá a mesma saída
   P06  o contrato da plataforma: só a Shopee declara o rótulo
   P07  caminho completo: normalizar() (resolvedor com a canônica de cada
@@ -154,6 +156,15 @@ def test_P03_formatos_das_fontes(r):
         "sacola_da_fonte": f"🔥 Coleira e Guia para Cachorros Grandes\n\n✅ R$ 18\n"
                            f"🎟 Resgate todos os cupons desta página:\n{CUPONS}\n\n"
                            f"🛍 Link produto:\n{PRODUTO}",
+        "setinha_sem_dois_pontos": f"🔥 Coleira e Guia para Cachorros Grandes\n\n✅ R$ 18\n"
+                                   f"🎟 Resgate todos os cupons desta página:\n{CUPONS}\n\n"
+                                   f"Link do produto ⬇️\n{PRODUTO}",
+        "corrente_compre_aqui": f"🔥 Coleira e Guia para Cachorros Grandes\n\n✅ R$ 18\n"
+                                f"🎟 Resgate todos os cupons desta página:\n{CUPONS}\n\n"
+                                f"🔗 Compre aqui:\n{PRODUTO}",
+        "veja_aqui_sem_dois_pontos": f"🔥 Coleira e Guia para Cachorros Grandes\n\n✅ R$ 18\n"
+                                     f"🎟 Resgate todos os cupons desta página:\n{CUPONS}\n\n"
+                                     f"👉 Veja aqui\n{PRODUTO}",
     }
     for nome, md in casos.items():
         saida = montar(md, [CUPONS, PRODUTO])
@@ -221,6 +232,27 @@ def test_P04_nada_muda(r):
         saida = montar(md, [PRODUTO])
         r.check(linha in saida and ROTULO not in saida, f"P04.rotulo_com_informacao.{nome}",
                 repr(saida))
+    # papel LINK com INFORMAÇÃO — a frase com "link do produto"/"veja aqui",
+    # ou a linha que a fonte marcou com 🔗, 🛍 ou ⬇️: não é rótulo puro, a
+    # linha fica e o link é dela (antes, virava "⬇️ Link produto:")
+    for nome, linha, fica in (
+            ("veja_aqui_o_video", "Veja aqui o vídeo do produto funcionando:",
+             "⬇️ Veja aqui o vídeo do produto funcionando:"),
+            ("frase_com_link_do_produto",
+             "Clique no link do produto e garanta o seu antes que acabe:",
+             "⬇️ Clique no link do produto e garanta o seu antes que acabe:"),
+            ("corrente", "🔗 Oferta relâmpago", "⬇️ Oferta relâmpago"),
+            ("sacola", "🛍 Oferta relâmpago", "⬇️ Oferta relâmpago"),
+            ("setinha", "⬇️ Oferta relâmpago", "⬇️ Oferta relâmpago")):
+        md = f"🔥 Coleira\n\n✅ R$ 18\n\n{linha}\n{PRODUTO}"
+        saida = montar(md, [PRODUTO])
+        r.check(saida == f"🔥 Coleira\n\n💵 R$ 18\n\n{fica}\n{PUB[PRODUTO]}",
+                f"P04.link_com_informacao.{nome}", repr(saida))
+    # a setinha no FIM não declara papel (I-P9: só o emoji que abre a linha):
+    # a linha é conteúdo, fica, e o rótulo abre o bloco do link
+    saida = montar(f"🔥 Coleira\n\n✅ R$ 18\n\nOferta relâmpago ⬇️\n{PRODUTO}", [PRODUTO])
+    r.check(saida == f"🔥 Coleira\n\n💵 R$ 18\n\nOferta relâmpago\n\n{ROTULO}\n{PUB[PRODUTO]}",
+            "P04.link_com_informacao.setinha_no_fim", repr(saida))
     # só a página de cupons (nenhum produto)
     md = f"🚨 CUPOM SHOPEE\n\n🎟 R$15 OFF em R$75: PR3S3NT3\n\n✅ Resgate aqui:\n{CUPONS}"
     saida = montar(md, [CUPONS])
@@ -232,14 +264,17 @@ def test_P04_nada_muda(r):
 
 
 def test_P05_idempotente(r):
-    for md, links in ((FADA_16050, [CUPONS, PRODUTO]),
-                      (f"🔥 Coleira\n\n✅ R$ 18\n\n-Link produto: {PRODUTO}", [PRODUTO])):
+    for nome, md, links in (
+            ("real_16050", FADA_16050, [CUPONS, PRODUTO]),
+            ("na_mesma_linha", f"🔥 Coleira\n\n✅ R$ 18\n\n-Link produto: {PRODUTO}", [PRODUTO]),
+            ("marcada_pela_fonte", f"🔥 Coleira\n\n✅ R$ 18\n\n🔗 Oferta relâmpago\n{PRODUTO}",
+             [PRODUTO])):
         saida = montar(md, links)
         ident = {PUB[u]: PUB[u] for u in links}
         rot = {PUB[u]: v for u, v in derivar_rotulos_link_produto(
             {u: CANONICAS[u] for u in links}).items()}
         r.check(montar(saida, list(ident), mapa=ident, rotulos=rot) == saida,
-                f"P05.{links[-1][-6:]}", repr(saida))
+                f"P05.{nome}", repr(saida))
 
 
 def test_P06_so_a_shopee_declara(r):

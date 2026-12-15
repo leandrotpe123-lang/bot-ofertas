@@ -334,19 +334,31 @@ def _rotulo_do_link(trecho: str, rotulos: Dict[str, str]) -> str:
     return rotulos.get(url, "")
 
 
+# O rótulo de link que a fonte escreve, e NADA mais: "Link produto:",
+# "Link do produto", "Link da oferta:", "Link:", "Veja aqui:". O papel LINK
+# sozinho não basta: ele também vale para frase com "link do produto" no
+# meio ("Clique no link do produto e garanta o seu…") e para a linha que a
+# fonte marcou com 🔗/🛍/⬇️ ("🔗 Oferta relâmpago") — informação.
+_RE_ROTULO_LINK_PURO = re.compile(
+    r'^(?:link(?:\s+(?:d[oa]\s+)?(?:produto|oferta))?|veja\s+aqui)\s*:?$',
+    re.I,
+)
+
+
 def _rotulo_puro(item) -> bool:
     """A linha é SÓ o rótulo de um link — "Link produto:" (papel LINK) ou
-    um nome curto com dois-pontos ("Controle :", "Coleira:") —, e trocá-la
-    não apaga informação. Cupom, preço, resgate, carrinho e aviso nunca."""
+    um nome curto com dois-pontos ("Controle :", "Coleira:", "🔗 Compre
+    aqui:") —, e trocá-la não apaga informação. Cupom, preço, resgate,
+    carrinho e aviso nunca."""
     texto, p, url = item
     if url:
         return False
-    if p == papel.LINK:
-        return True
-    if p not in (None, papel.VARIANTE):
+    if p not in (None, papel.VARIANTE, papel.LINK):
         return False
     base, _ = _separar_emoji_origem((texto or "").strip())
     base = _RE_BULLET_PREFIXO.sub("", base).strip()
+    if p == papel.LINK and _RE_ROTULO_LINK_PURO.match(base):
+        return True
     if not base.endswith(":"):
         return False
     nome = base[:-1].strip()
