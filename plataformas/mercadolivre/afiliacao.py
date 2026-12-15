@@ -56,6 +56,7 @@ import aiohttp
 
 import config
 import medicao_desempenho
+import transitorio
 from logger import log_nrm
 from plataformas.contrato import AUSENTE, Afiliacao, IdentidadeProduto, TipoLink
 from utils import url_resolver
@@ -64,6 +65,20 @@ from utils.url_resolver import desencurtar
 from utils.urls import _sanitizar_url
 
 from . import afiliado, cliente, descoberta, links, lista_propria, sessao
+
+
+def _sem_item() -> None:
+    """A vitrine caiu na lista GERAL do perfil: o `ref` não resolve AGORA —
+    link recém-criado que o Mercado Livre ainda não reflete (produção
+    14/12/2026: Fada 19521 às 18:00:05; o mesmo link abria a lista horas
+    depois), ou expirado. AUSENTE nesta passagem, sem NADA no cache de
+    resolução (gravar a lista geral prendia toda passagem seguinte nela até
+    o processo reiniciar) e com pedido TRANSITÓRIO: a mensagem ganha uma
+    nova passagem (pipeline.reinjecao), que busca de novo."""
+    medicao_desempenho.motivo("vitrine_sem_item")
+    transitorio.pedir("vitrine_sem_item")
+    log_nrm.info(f"🛒 ML {descoberta.RAZAO_SEM_ITEM}: o link não abre o item agora "
+                 f"(recém-criado ou expirado) → ausente nesta passagem, nova passagem")
 
 
 # Uma tentativa extra apenas para falha transitória de rede ou
@@ -138,8 +153,10 @@ async def _busca_unica(
     Devolve o alvo (str), None ou _SEGUIR. Nunca levanta.
     """
     chave = _sanitizar_url(url)
-    if url_resolver._get_raw(chave):
+    em_cache = url_resolver._get_raw(chave)
+    if em_cache and not links.eh_lista_geral_do_perfil(em_cache):
         return _SEGUIR
+    # (a lista geral do perfil no cache não é expansão: busca de novo e se cura)
     t_busca = medicao_desempenho.agora()
     busca = await descoberta.buscar(chave, sessao_http)
     final = busca.final
@@ -160,6 +177,9 @@ async def _busca_unica(
 
     if final == chave or url_resolver._eh_intermediario(final):
         return _SEGUIR
+    if links.eh_lista_geral_do_perfil(final):
+        _sem_item()                       # nada no cache: a próxima passagem busca de novo
+        return None
     url_resolver._set_raw(chave, final)
     if busca.destino is None:
         if busca.razao:
@@ -193,6 +213,9 @@ async def _resolver_alvo(
         medicao_desempenho.etapa(afiliado.IDENTIFICADOR, "expandir", t_exp, expandida is not None)
         if expandida is None:
             medicao_desempenho.motivo("falha_expansao")
+            return None
+        if links.eh_lista_geral_do_perfil(expandida):
+            _sem_item()
             return None
         alvo = expandida
 

@@ -14,8 +14,10 @@ e ela só vinha se a fonte editasse a mensagem.
 
 COMO — o mesmo caminho de pipeline.sucessao e pipeline.completude
 (CLAUDE.md §3: nunca um segundo caminho de escrita):
-  1. o pipeline pede (`agendar`) quando a mensagem terminou sem link
-     convertido e a conversão declarou motivo transitório (`transitorio`);
+  1. o pipeline pede (`agendar`) quando a conversão declarou motivo
+     transitório (`transitorio`) — a mensagem terminou sem link convertido,
+     ou com PARTE dos links (a que converteu segue agora; a nova passagem
+     pode trazer o que faltou e editar o post);
   2. depois de _ESPERA_S, a mensagem é BUSCADA DE NOVO na fonte, por id —
      a versão atual (com as edições da fonte); se não existe mais, nada;
   3. ela entra no `processar` como EventoRecuperado(via TRANSITORIA) e

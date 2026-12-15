@@ -49,6 +49,20 @@ documentados).
   15  afilia de ponta a ponta: mesma Afiliacao, createLink com o MESMO alvo
   16  identifica (curadoria): mesma identidade, sem afilia e sem cache de links
   17  medição P0: etapa busca_unica na ficha e no [CONV_MS] pelo core
+  18  VITRINE SEM O ITEM (produção 14/12/2026, Fada 19521 às 18:00:05): o
+      `ref` ainda não resolve e a vitrine manda para `/social/<perfil>/lists`
+      → AUSENTE AGORA, motivo vitrine_sem_item, pedido TRANSITÓRIO (nova
+      passagem) e NADA no cache de resolução; a passagem seguinte busca de
+      novo e, com o `ref` já resolvido, converte. Antes: o cache gravava a
+      lista geral do perfil e toda passagem seguinte falhava até o deploy
+  19  cache de resolução que JÁ guarda a lista geral do perfil (envenenado
+      por outro caminho): não é usado — a busca única vai à rede e se cura;
+      o mesmo desfecho pelo caminho anterior forçado, sem rede
+  20  a FORMA da lista geral do perfil (links.eh_lista_geral_do_perfil):
+      `/social/<perfil>/lists` com ou sem barra; nunca a lista de afiliado
+      (`/lists/<uuid>`), a vitrine, outro host do ML ou fora do ML
+  21  vitrine que JÁ resolveu e depois expirou (cache bom, `descobrir`): a
+      lista geral do perfil → None, sem ler o corpo, e o log diz o porquê
 
     python tests/test_ml_busca_unica.py
 """
@@ -857,6 +871,98 @@ def test_17_medicao_p0(r):
     etapa = [l for l in cap.linhas if "[CONV_ETAPA]" in l]
     r.check(len(etapa) == 1 and "etapa=busca_unica" in etapa[0] and "resultado=ok" in etapa[0],
             "17.curadoria_conv_etapa", etapa)
+
+
+_GERAL = "https://www.mercadolivre.com.br/social/terceiro/lists"
+
+
+def _mundo_sem_item():
+    """meli.la → vitrine?ref → 302 → lista geral do perfil (o `ref` ainda não
+    resolve). `resolver()` muda o mundo: a vitrine passa a abrir a lista."""
+    curta, social, _ = _mundo("lista")
+    mundo = _Mundo({curta: social, social: _GERAL},
+                   {_GERAL: (200, "<html><body>listas do perfil</body></html>")})
+
+    def resolver():
+        mundo.saltos.pop(social)
+        mundo.paginas[social] = (200, _DOC_LISTA)
+    return curta, social, mundo, resolver
+
+
+async def _resolver_com_pedido(url, mundo):
+    import transitorio
+    pedido = transitorio.abrir()
+    with md.link() as ficha:
+        alvo = await ml._resolver_alvo(url, mundo)
+    return alvo, ficha, pedido.motivo
+
+
+def test_18_vitrine_sem_o_item_nao_envenena_e_pede_nova_passagem(r):
+    curta, social, mundo, resolver = _mundo_sem_item()
+    with _Captura() as cap:
+        alvo, ficha, pedido = _rodar(lambda: _resolver_com_pedido(curta, mundo))
+    cache = url_resolver._get_raw(curta)
+    r.check(alvo is None and ficha.motivo == "vitrine_sem_item" and pedido == "vitrine_sem_item",
+            "18.ausente_agora_com_pedido_transitorio", (alvo, ficha.motivo, pedido))
+    r.check(cache is None, "18.nada_no_cache_de_resolucao", cache)
+    r.check(len(mundo.gets) == 1 and mundo.leituras == [],
+            "18.uma_ida_sem_ler_a_lista_geral", (mundo.gets, mundo.leituras))
+    r.check(any("vitrine sem o item" in l and "lista geral do perfil" in l for l in cap.linhas),
+            "18.log_diz_o_porque", cap.linhas)
+    # o Mercado Livre passa a resolver o `ref`: a passagem seguinte converte
+    resolver()
+    alvo2, ficha2, pedido2 = _rodar(lambda: _resolver_com_pedido(curta, mundo))
+    r.check(alvo2 == _LISTAGEM and pedido2 is None, "18.passagem_seguinte_converte",
+            (alvo2, ficha2.motivo, pedido2))
+    r.check(url_resolver._get_raw(curta) == social, "18.cache_so_com_a_vitrine_boa",
+            url_resolver._get_raw(curta))
+
+
+def test_19_cache_com_a_lista_geral_nao_vale(r):
+    curta, social, mundo, resolver = _mundo_sem_item()
+    url_resolver._set_raw(curta, _GERAL)              # envenenado por outro caminho
+    resolver()                                        # e o `ref` já resolve
+    alvo, ficha, pedido = _rodar(lambda: _resolver_com_pedido(curta, mundo))
+    r.check(alvo == _LISTAGEM and url_resolver._get_raw(curta) == social,
+            "19.busca_de_novo_e_se_cura", (alvo, url_resolver._get_raw(curta), mundo.gets))
+    # caminho anterior forçado (o expansor do core devolve a lista geral do cache)
+    curta, social, mundo, _ = _mundo_sem_item()
+    url_resolver._set_raw(curta, _GERAL)
+    with _anterior():
+        alvo, ficha, pedido = _rodar(lambda: _resolver_com_pedido(curta, mundo))
+    r.check(alvo is None and ficha.motivo == "vitrine_sem_item" and pedido == "vitrine_sem_item"
+            and mundo.gets == [], "19.caminho_anterior_mesmo_desfecho_sem_rede",
+            (alvo, ficha.motivo, pedido, mundo.gets))
+
+
+def test_20_forma_da_lista_geral_do_perfil(r):
+    from plataformas.mercadolivre import links as ml_links
+    sim = ["https://www.mercadolivre.com.br/social/fadadoscupons/lists",
+           "https://www.mercadolivre.com.br/social/fadadoscupons/lists/",
+           "https://mercadolivre.com.br/social/samuel.f3lipe/lists"]
+    nao = ["https://www.mercadolivre.com.br/social/promotom/lists/"
+           "8f90988a-1c69-4f23-8b26-76286c3cdc87",
+           "https://www.mercadolivre.com.br/social/fadadoscupons?ref=abc",
+           "https://www.mercadolivre.com.br/social/fadadoscupons",
+           "https://www.mercadolivre.com.br/social/fadadoscupons/lists/x/y",
+           "https://lista.mercadolivre.com.br/social/fadadoscupons/lists",
+           "https://meli.la/social/x/lists",
+           "https://outro.exemplo/social/x/lists", "", None]
+    r.check(all(ml_links.eh_lista_geral_do_perfil(u) for u in sim), "20.reconhece",
+            [u for u in sim if not ml_links.eh_lista_geral_do_perfil(u)])
+    r.check(not any(ml_links.eh_lista_geral_do_perfil(u) for u in nao), "20.nunca_outra_forma",
+            [u for u in nao if ml_links.eh_lista_geral_do_perfil(u)])
+
+
+def test_21_vitrine_expirada_pelo_descobrir(r):
+    curta, social, mundo, _ = _mundo_sem_item()
+    with _Captura() as cap:
+        destino = _rodar(lambda: ml_desc.descobrir(social, mundo))
+    r.check(destino is None and mundo.leituras == [], "21.none_sem_ler_o_corpo",
+            (destino, mundo.leituras))
+    r.check(any(f"ML descoberta | {ml_desc.RAZAO_SEM_ITEM}" in l for l in cap.linhas)
+            and not any("estrutura não reconhecida" in l for l in cap.linhas),
+            "21.log_diz_o_porque", cap.linhas)
 
 
 if __name__ == "__main__":

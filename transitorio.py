@@ -11,9 +11,9 @@ mensagem morria como NORMALIZACAO_VAZIA, sem outra passagem.
 
 COMO: o pipeline ABRE um pedido por mensagem (`abrir`, antes de
 normalizar); a plataforma, lá no fundo da conversão, PEDE (`pedir`) com
-um dos motivos da lista fechada. Se a mensagem terminar sem nenhum link
-convertido e houver pedido, o pipeline agenda UMA nova passagem
-(pipeline.reinjecao). O canal é um ContextVar com um objeto mutável: as
+um dos motivos da lista fechada. Havendo pedido — a mensagem terminou sem
+nenhum link convertido, ou com parte deles —, o pipeline agenda UMA nova
+passagem (pipeline.reinjecao). O canal é um ContextVar com um objeto mutável: as
 tarefas filhas da conversão (asyncio.gather) copiam o contexto e veem o
 MESMO pedido; mensagens diferentes, cada uma na sua tarefa, nunca se
 misturam.
@@ -36,7 +36,12 @@ __all__ = ["Pedido", "MOTIVOS", "abrir", "pedir"]
 #   nao_visto            — aceito pela API e ainda fora da página pública
 #   publica_desabilitada — "Pública" desabilitada logo depois de incluir
 #   http_transitorio     — o ML pediu para esperar (408/425/429)
-MOTIVOS = frozenset({"nao_visto", "publica_desabilitada", "http_transitorio"})
+#   vitrine_sem_item     — a vitrine caiu na lista geral do perfil: o `ref`
+#                          do link ainda não resolve (link recém-criado;
+#                          produção 14/12/2026, a pedido do dono: "se tiver
+#                          lista, eu preciso do link da lista")
+MOTIVOS = frozenset({"nao_visto", "publica_desabilitada", "http_transitorio",
+                     "vitrine_sem_item"})
 
 
 class Pedido:
