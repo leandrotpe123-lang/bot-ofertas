@@ -60,7 +60,8 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_espelho_cupons import (CANAL, PRODUTO_COM_CUPOM, PRODUTO_URL,  # noqa: E402
-                                 cenario, drenar, msg, principal_de, pub)
+                                 cenario, drenar, msg, principal_de, pub,
+                                 publicados)
 from _harness_e5 import rodar                                   # noqa: E402
 import config                                                   # noqa: E402
 from config import GRUPO_DESTINO                                # noqa: E402
@@ -120,18 +121,22 @@ def disputa(mensagens):
     c = cenario(corpo)
     principal = list(c.no_canal(GRUPO_DESTINO).values())
     cupons = list(c.no_canal(CANAL).values())
+    # [Canais] o texto no ar é o da mensagem do POST, no canal onde ele vive
+    no_ar = publicados(c).get(out.get("dests", [None])[0])
     out.update(n_principal=len(principal), n_cupons=len(cupons),
                ops_principal=c.ops_em(GRUPO_DESTINO), ops_cupons=c.ops_em(CANAL),
-               no_ar=principal[0].message if principal else None,
-               copia=cupons[0].message if cupons else None)
+               no_ar=no_ar.message if no_ar is not None else None)
     return out
 
 
-def _um_post_espelhado(r, rot, d):
-    r.check(d["n_principal"] == 1 and d["n_cupons"] == 1, f"{rot}.um_post_em_cada_canal",
+def _um_post_so_no_canal_de_cupons(r, rot, d):
+    """[Canais, decisão do dono 15/12/2026] O post da linha da Fada vive SÓ no
+    canal de cupons: nada no principal, nenhuma cópia."""
+    r.check(d["n_principal"] == 0 and d["n_cupons"] == 1, f"{rot}.so_no_canal_de_cupons",
             f"{d['n_principal']} {d['n_cupons']}")
     r.check(len(set(d["dests"])) == 1, f"{rot}.todas_as_origens_no_mesmo_post", str(d["dests"]))
-    r.check(d["copia"] == d["no_ar"], f"{rot}.copia_igual_ao_principal")
+    r.check(d["no_ar"] is not None and d["dests"][0] < 0, f"{rot}.o_post_e_a_mensagem_de_la",
+            str(d["dests"]))
 
 
 def _venceu(r, rot, d, n):
@@ -151,7 +156,7 @@ def test_01_mesmo_score_o_primeiro_vence_nas_duas_ordens(r):
     for rot, ordem in (("fada_antes", (a, b)), ("samuel_antes", (b, a))):
         ordem = tuple(bfmp(n.chat, n.texto_limpo) for n in ordem)   # ids novos a cada cenário
         d = disputa(ordem)
-        _um_post_espelhado(r, f"01.{rot}", d)
+        _um_post_so_no_canal_de_cupons(r, f"01.{rot}", d)
         _venceu(r, f"01.{rot}", d, ordem[0])
         r.check(("R$100 OFF" in d["no_ar"]) is (ordem[0].chat == str(FADA_CUPONS))
                 and ("R$ 200 OFF" in d["no_ar"]) is (ordem[0].chat == str(SAMUEL)),
@@ -165,7 +170,7 @@ def test_02_psp_real_o_primeiro_vence_nas_duas_ordens(r):
     for rot, (x, y) in (("promotom_antes", (a, b)), ("fada_antes", (b, a))):
         x, y = psp(x.chat, x.texto_limpo), psp(y.chat, y.texto_limpo)
         d = disputa((x, y))
-        _um_post_espelhado(r, f"02.{rot}", d)
+        _um_post_so_no_canal_de_cupons(r, f"02.{rot}", d)
         _venceu(r, f"02.{rot}", d, x)
 
 
@@ -174,7 +179,7 @@ def test_03_mesmo_texto_sem_mudanca_real(r):
                           ("fada_antes", (FADA_CUPONS, SAMUEL))):
         x, y = cash(cx), cash(cy)
         d = disputa((x, y))
-        _um_post_espelhado(r, f"03.{rot}", d)
+        _um_post_so_no_canal_de_cupons(r, f"03.{rot}", d)
         _venceu(r, f"03.{rot}", d, x)
 
 
@@ -187,24 +192,24 @@ def test_04_sequencia_real_bfmp100_nas_tres_ordens(r):
     # ordem real (28/11): Fada, Promotom, Samuel → a Fada fica
     ordem = (f(), p(), s())
     d = disputa(ordem)
-    _um_post_espelhado(r, "04.real", d)
+    _um_post_so_no_canal_de_cupons(r, "04.real", d)
     _venceu(r, "04.real", d, ordem[0])
     # Samuel, Promotom, Fada → o Samuel fica (a Fada, igual, não o tira)
     ordem = (s(), p(), f())
     d = disputa(ordem)
-    _um_post_espelhado(r, "04.samuel_primeiro", d)
+    _um_post_so_no_canal_de_cupons(r, "04.samuel_primeiro", d)
     _venceu(r, "04.samuel_primeiro", d, ordem[0])
     # Promotom primeiro: o post é DELE; o conteúdo mais rico que chega depois
     # (a Fada) atualiza o MESMO post — uma edição, nos dois canais; o Samuel,
     # igual à Fada, não muda nada
     ordem = (p(), f(), s())
     d = disputa(ordem)
-    _um_post_espelhado(r, "04.promotom_primeiro", d)
+    _um_post_so_no_canal_de_cupons(r, "04.promotom_primeiro", d)
     r.check(d["dests"][0] == d["dests"][1] == d["dests"][2] and d["edicoes"] == 1
             and d["lider"] == str(FADA_CUPONS) and d["lider_msg"] == ordem[1].msg_id,
             "04.promotom_primeiro.mais_rico_atualiza_o_mesmo_post",
             f"{d['dests']} edicoes={d['edicoes']} lider={d['lider']}/{d['lider_msg']}")
-    r.check([op for op, _ in d["ops_principal"]].count("novo") == 1
+    r.check([op for op, _ in d["ops_principal"]].count("novo") == 0
             and [op for op, _ in d["ops_cupons"]].count("novo") == 1,
             "04.promotom_primeiro.nenhuma_segunda_publicacao",
             f"{d['ops_principal']} {d['ops_cupons']}")
@@ -220,8 +225,8 @@ def test_05_atualizacao_segue_o_conteudo_nunca_a_fonte(r):
     ordem = (bfmp(FADA_CUPONS, P116447), bfmp(PROMOTOM, F19136))
     d = disputa(ordem)
     r.check(d["edicoes"] == 1 and d["lider"] == str(PROMOTOM)
-            and d["lider_msg"] == ordem[1].msg_id and d["n_principal"] == 1
-            and d["n_cupons"] == 1 and d["copia"] == d["no_ar"],
+            and d["lider_msg"] == ordem[1].msg_id and d["n_principal"] == 0
+            and d["n_cupons"] == 1 and d["no_ar"] is not None,
             "05.rico_depois_atualiza_qualquer_fonte",
             f"{d['edicoes']} {d['lider']} {d['n_principal']} {d['n_cupons']}")
 
@@ -229,8 +234,8 @@ def test_05_atualizacao_segue_o_conteudo_nunca_a_fonte(r):
 def test_06_nenhuma_fonte_bloqueada(r):
     for nome in FONTES:
         d = disputa((bfmp(G[nome], F19136),))
-        r.check(d["n_principal"] == 1 and d["n_cupons"] == 1 and d["copia"] == d["no_ar"],
-                f"06.{nome}.nos_dois_canais", f"{d['n_principal']} {d['n_cupons']}")
+        r.check(d["n_principal"] == 0 and d["n_cupons"] == 1 and d["no_ar"] is not None,
+                f"06.{nome}.so_no_canal_de_cupons", f"{d['n_principal']} {d['n_cupons']}")
 
 
 def test_07_produto_nunca_vai_ao_canal_de_cupons(r):
@@ -251,8 +256,9 @@ def test_08_live_sozinha_fora_resgate_na_live_dentro(r):
         r.check(d["n_principal"] == 1 and d["ops_cupons"] == [],
                 f"08.{nome}.live_sozinha_so_no_principal", str(d["ops_cupons"]))
         d = disputa((msg(G[nome], CASH_NA_LIVE, urls_longas=[LIVE_8388256]),))
-        r.check(d["n_principal"] == 1 and d["n_cupons"] == 1 and d["copia"] == d["no_ar"],
-                f"08.{nome}.cashback_resgatado_na_live_nos_dois", str(d["ops_cupons"]))
+        r.check(d["n_principal"] == 0 and d["n_cupons"] == 1 and d["no_ar"] is not None,
+                f"08.{nome}.cashback_resgatado_na_live_so_no_canal_de_cupons",
+                str(d["ops_cupons"]))
 
 
 def _evento(n):
@@ -301,13 +307,13 @@ def disputa_pela_entrada(mensagens):
 def test_09_pela_entrada_real(r):
     for nome in FONTES:
         d = disputa_pela_entrada((bfmp(G[nome], F19136),))
-        r.check(d["n_principal"] == 1 and d["n_cupons"] == 1,
-                f"09.{nome}.entrada_ate_os_dois_canais", f"{d['n_principal']} {d['n_cupons']}")
+        r.check(d["n_principal"] == 0 and d["n_cupons"] == 1,
+                f"09.{nome}.entrada_ate_o_canal_de_cupons", f"{d['n_principal']} {d['n_cupons']}")
     for rot, (cx, tx, cy, ty) in (("fada_antes", (FADA_CUPONS, F19136, SAMUEL, S131020)),
                                   ("samuel_antes", (SAMUEL, S131020, FADA_CUPONS, F19136))):
         x, y = bfmp(cx, tx), bfmp(cy, ty)
         d = disputa_pela_entrada((x, y))
-        r.check(d["n_principal"] == 1 and d["n_cupons"] == 1 and d["dests"][0] == d["dests"][1]
+        r.check(d["n_principal"] == 0 and d["n_cupons"] == 1 and d["dests"][0] == d["dests"][1]
                 and d["lider"] == str(x.chat) and d["lider_msg"] == x.msg_id
                 and d["edicoes"] == 0, f"09.{rot}.primeiro_vence",
                 f"{d['n_principal']} {d['n_cupons']} {d['dests']} {d['lider']}/{d['lider_msg']} "

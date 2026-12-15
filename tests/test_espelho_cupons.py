@@ -297,9 +297,45 @@ class Cliente:
         return [t for t, c, o in self.inicios if c == canal and o == op]
 
 
+# [Canais] O modo da separação (pipeline.canais; CANAIS_SEPARADOS). Default:
+# a regra dos canais. Este arquivo testa o MODO ANTERIOR (o espelho que copia
+# o post de cupom para o canal de cupons), que segue suportado como a volta
+# atrás sem código (CANAIS_SEPARADOS=0): por isso, rodando como programa, ele
+# desliga a regra (ver o fim do arquivo). Quem importa este harness (os
+# testes de família, de campanha, de lista ML) roda com a regra ligada.
+SEPARADOS = True
+
+
+def _modo(separados):
+    """Põe CANAIS_SEPARADOS como o cenário pede e devolve o valor de antes."""
+    antes = os.environ.get("CANAIS_SEPARADOS")
+    os.environ["CANAIS_SEPARADOS"] = "1" if separados else "0"
+    return antes
+
+
+def _desfazer_modo(antes):
+    if antes is None:
+        os.environ.pop("CANAIS_SEPARADOS", None)
+    else:
+        os.environ["CANAIS_SEPARADOS"] = antes
+
+
+def publicados(c):
+    """[Canais] Os posts publicados, cada um pela CHAVE do sistema
+    (pipeline.canais): os do principal pelo id, os do canal de cupons pelo
+    -id. A família não depende do canal: quem conta posts conta aqui."""
+    posts = dict(c.no_canal(GRUPO_DESTINO))
+    posts.update({-i: m for i, m in c.no_canal(CANAL).items()})
+    return posts
+
+
 def cenario(corpo, cli=None, ligado=True):
     async def _run():
         _isolar_loop()
+        # [Canais] cada cenário é um mundo novo — os ids do fake recomeçam em
+        # 1: a anotação "o worker apagou" de outro cenário não vale aqui
+        from pipeline import apagados_pelo_worker
+        apagados_pelo_worker._ANOTADOS.clear()
         c = cli or Cliente()
         modulo_client.client = c
         antes = os.environ.get("CANAL_CUPONS")
@@ -307,12 +343,14 @@ def cenario(corpo, cli=None, ligado=True):
             os.environ["CANAL_CUPONS"] = CANAL
         else:
             os.environ.pop("CANAL_CUPONS", None)
+        modo = _modo(SEPARADOS)
         espelho_cupons.iniciar()
         try:
             await corpo(c)
             await drenar()
         finally:
             await espelho_cupons.encerrar()
+            _desfazer_modo(modo)
             if antes is None:
                 os.environ.pop("CANAL_CUPONS", None)
             else:
@@ -987,6 +1025,7 @@ def test_25_principal_falhou_apaga_a_copia_que_ja_saiu(r):
 
 
 if __name__ == "__main__":
+    SEPARADOS = False          # o modo anterior (ver SEPARADOS no topo)
     # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
     from _harness_e5 import regra_fontes_anterior   # noqa: E402
     regra_fontes_anterior(cupom_sem_codigo=('promotom',), texto=('SamuelF3lipePromo',))

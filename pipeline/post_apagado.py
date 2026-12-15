@@ -76,6 +76,13 @@ COMO (nenhum caminho de escrita novo):
      Telegram para o principal; status 'ok' e o espelho sai pelo caminho de
      sempre (espelho_cupons.removido); a mídia aceita é solta.
 
+[Canais, 15/12/2026] O post da linha da Fada VIVE no canal de cupons (chave
+negativa, pipeline.canais). O aviso do canal de cupons traz, então, dois
+tipos de id: a CÓPIA de um post antigo (o de sempre, acima) ou o PRÓPRIO
+post — que é tratado como a exclusão no principal: a mensagem já saiu, o
+post passa pelos itens 2 a 4 com a chave dele. A conferência (e a
+quarentena, e a suspeita) pergunta cada chave no canal onde o post vive.
+
 LIMITES: o aviso de exclusão não é garantido (por isso a conferência); o
 aviso do canal de cupons perdido (deploy, restart) não tem conferência: o
 post fica no principal, como antes — e a autoexclusão do Telegram, se um
@@ -115,7 +122,7 @@ from database import (db_exibida, db_fundir_posts, db_get_post,
                       db_posts_vivos_com_prefixo, db_posts_vivos_recentes,
                       db_set_delete_status, db_silenciar_post_apagado)
 from logger import log_out
-from pipeline import (apagados_pelo_worker, convergencia, cupom_lancamento,
+from pipeline import (apagados_pelo_worker, canais, convergencia, cupom_lancamento,
                       espelho_cupons, exclusao)
 from pipeline.familia import eh_chave_codigo_no_texto, eh_chave_link
 from pipeline.resolucao_identidade import prefixo_cupom_sem_codigo
@@ -266,14 +273,27 @@ def sobrevivente(apagado: int, est: dict, agora: float) -> tuple:
 # Tratamento
 # ─────────────────────────────────────────────────────────────────
 async def copias_apagadas(ids, via: str = "CUPONS") -> list:
-    """O DONO apagou cópias no canal de cupons (ids de lá): o post de cada
-    uma sai do principal também. Ver CUPONS no cabeçalho."""
-    posts = []
+    """O DONO apagou mensagens no canal de cupons (ids de lá). A CÓPIA de um
+    post antigo: o post sai do principal também (ver CUPONS no cabeçalho).
+    O PRÓPRIO post do canal de cupons ([Canais]): a exclusão dele, como no
+    principal (a mensagem já saiu)."""
+    posts, proprios = [], []
     for c in ids:
         mid = espelho_cupons.copia_apagada(c)
-        if mid and mid not in posts:
-            posts.append(mid)
-    return await apagados(posts, via, no_ar=True)
+        if mid:
+            if mid not in posts:
+                posts.append(mid)
+            continue
+        try:
+            chave = canais.chave(canais.CUPONS, int(c))
+        except (TypeError, ValueError):
+            continue
+        if chave not in proprios:
+            proprios.append(chave)
+    feitos = await apagados(posts, via, no_ar=True) if posts else []
+    if proprios:
+        feitos += await apagados(proprios, via)
+    return feitos
 
 
 async def apagados(ids, via: str = "TELEGRAM", no_ar: bool = False) -> list:
@@ -296,7 +316,8 @@ async def apagados(ids, via: str = "TELEGRAM", no_ar: bool = False) -> list:
             else:
                 # ── fora de todos os locks: a mensagem já não existe no canal ──
                 db_set_delete_status(mid, "ok")
-                espelho_cupons.removido(mid)
+                if not canais.separados() or espelho_cupons.tem_copia(mid):
+                    espelho_cupons.removido(mid)
         except asyncio.CancelledError:
             raise
         except Exception as e:                          # noqa: BLE001
@@ -393,14 +414,35 @@ def _presentes(msgs, pedidos) -> Optional[set]:
     return ids
 
 
+async def _ler(chaves: list) -> Optional[set]:
+    """[Canais] As chaves cujos posts o Telegram devolveu — cada uma
+    perguntada no canal onde o post vive (uma chamada por canal), validada
+    contra os ids daquela pergunta. None = resposta malformada em qualquer
+    canal, ou post do canal de cupons com o canal desligado: não prova nada."""
+    from client import client
+    por_canal: dict = {}
+    for k in chaves:
+        por_canal.setdefault(canais.canal(k), []).append(k)
+    presentes = set()
+    for canal, ks in por_canal.items():
+        destino = canais.entidade(canal)
+        if destino is None:
+            return None
+        reais = [canais.real(k) for k in ks]
+        vistos = _presentes(await client.get_messages(destino, ids=reais), reais)
+        if vistos is None:
+            return None
+        presentes |= {k for k in ks if canais.real(k) in vistos}
+    return presentes
+
+
 async def _perguntar(ids: list, via: str) -> tuple:
     """(confirmados, presentes). Confirmado = FALTA duas vezes seguidas (a
     2ª pergunta só pelos que faltaram). Cada resposta é validada contra os
     ids daquela pergunta. confirmados None = resposta malformada (em
     qualquer dos dois estágios): não prova nada e não devolve presentes.
     Exceção sobe a quem chamou."""
-    from client import client
-    presentes = _presentes(await client.get_messages(config.GRUPO_DESTINO, ids=ids), ids)
+    presentes = await _ler(ids)
     if presentes is None:
         log_out.warning(f"⚠️ [CONFERENCIA_DESTINO] resposta malformada via={via} — nada muda")
         return None, set()
@@ -410,7 +452,7 @@ async def _perguntar(ids: list, via: str) -> tuple:
     # Um "falta" isolado (rede, Telegram) fundiria um post que está no ar.
     # O que o worker apagou é filtrado no tratamento (_um), sob o lock.
     await asyncio.sleep(_CONFIRMAR_S)
-    de_novo = _presentes(await client.get_messages(config.GRUPO_DESTINO, ids=sumidos), sumidos)
+    de_novo = await _ler(sumidos)
     if de_novo is None:
         log_out.warning(f"⚠️ [CONFERENCIA_DESTINO] resposta malformada via={via} — nada muda")
         return None, set()

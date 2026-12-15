@@ -39,6 +39,7 @@ CONTRATO DE AQUISIÇÃO — uma operação de saída, UMA aquisição:
       apagar_post                 ([Frente 8] remoção do post fundido)
       responder                   ([Comentários] resposta ao post do canal)
       operar                      ([Cupons] uma operação com nova tentativa)
+      mover                       ([Canais] cada passo por `operar`)
 
   INTERNAS (NÃO adquirem; uso EXCLUSIVO de dentro de uma pública):
       _enviar_msg_no_sem
@@ -51,6 +52,13 @@ CONTRATO DE AQUISIÇÃO — uma operação de saída, UMA aquisição:
   _enviar_msg_no_sem / _editar_inner_no_sem com destino= o canal de
   cupons — mesma regra, nunca aninhada, nunca de dentro de outra pública.
   Nenhum outro módulo adquire o _SEM_ENVIO.
+
+[Canais, 15/12/2026] O post vive no principal OU no canal de cupons
+(pipeline.canais): `msg_id_dest` das rotinas do POST é a CHAVE do post —
+negativa no canal de cupons — e é aqui, na fronteira com o Telegram, que
+ela vira (canal, id da mensagem). As rotinas com `destino=` explícito
+(o espelho das cópias antigas, pipeline.espelho_cupons) seguem recebendo o
+id real da cópia, sem rota e sem log, como sempre.
 
 asyncio.Semaphore NÃO é reentrante — e com 3 vagas a reentrada não
 falha na hora: ela só trava quando 3 tarefas estiverem aninhadas ao
@@ -70,7 +78,7 @@ import config
 import medicao_edicao
 from config import GRUPO_DESTINO
 from logger import log_out
-from pipeline import apagados_pelo_worker
+from pipeline import apagados_pelo_worker, canais
 from pipeline.mensagem_montada import MensagemMontada
 
 
@@ -113,7 +121,7 @@ class ResultadoEdicao(NamedTuple):
 
 # ── Envio ─────────────────────────────────────────────────────────
 async def _enviar_msg_no_sem(texto: str, img, *,
-                             destino=GRUPO_DESTINO) -> object:
+                             destino=GRUPO_DESTINO, logar=None) -> object:
     """Envia SEM adquirir _SEM_ENVIO. Use APENAS de dentro de uma
     função pública que já segura o semáforo.
 
@@ -122,9 +130,12 @@ async def _enviar_msg_no_sem(texto: str, img, *,
 
     `destino` — o canal de cupons usa a MESMA rotina (publicação
     simultânea, pipeline.espelho_cupons). Default: o canal principal.
-    Só o canal principal loga."""
+    Só o canal principal loga — e o POST do canal de cupons (`logar=True`,
+    pipeline.canais); a cópia antiga não."""
     from client import client
-    log = log_out if destino == GRUPO_DESTINO else _SEM_LOG
+    if logar is None:
+        logar = destino == GRUPO_DESTINO
+    log = log_out if logar else _SEM_LOG
     if img:
         if len(texto) <= LIMITE_LEGENDA:
             try:
@@ -150,7 +161,8 @@ async def _enviar_msg_no_sem(texto: str, img, *,
 
 
 async def responder(msg_id_dest: int, texto: str) -> object:
-    """[Comentários] Responde ao post `msg_id_dest` do canal principal —
+    """[Comentários] Responde ao post `msg_id_dest` (a chave: no canal onde
+    ele vive — pipeline.canais) —
     a mensagem do canal MARCANDO o post, como as fontes fazem ("Precinho"
     respondendo a Fritadeira). Não é o grupo de discussão vinculado: é o
     próprio canal, onde o inscrito é notificado.
@@ -162,22 +174,39 @@ async def responder(msg_id_dest: int, texto: str) -> object:
     PÚBLICA: adquire o _SEM_ENVIO UMA vez. Devolve a Message enviada (o id
     é a prova do fato) ou levanta."""
     from client import client
+    destino = _destino_do_post(msg_id_dest)
     async with config._SEM_ENVIO:
         return await client.send_message(
-            GRUPO_DESTINO, texto, reply_to=int(msg_id_dest), parse_mode=None,
+            destino, texto, reply_to=canais.real(msg_id_dest), parse_mode=None,
             link_preview=False, silent=False)
 
 
-async def _enviar_msg(texto: str, img) -> object:
+def _destino_do_canal(canal: str):
+    """[Canais] O destino do Telegram do canal. O canal de cupons desligado
+    não tem para onde ir: falha — nunca cai no principal."""
+    destino = canais.entidade(canal)
+    if destino is None:
+        raise RuntimeError(f"canal {canal} desligado")
+    return destino
+
+
+def _destino_do_post(chave_post):
+    """[Canais] O canal onde o post (a chave) vive."""
+    return _destino_do_canal(canais.canal(chave_post))
+
+
+async def _enviar_msg(texto: str, img, *, canal: str = canais.PRINCIPAL) -> object:
     """Envio PÚBLICO — UMA aquisição do _SEM_ENVIO cobrindo a operação
-    inteira, inclusive os fallbacks internos.
+    inteira, inclusive os fallbacks internos. `canal` (pipeline.canais):
+    onde o post nasce; a chave dele é canais.chave(canal, enviada.id).
 
     O laço de re-tentativa de _aplicar_novo_envio fica FORA: cada
     tentativa envia um payload DIFERENTE (a 2ª degrada para img=None),
     logo é outra operação de saída, com a própria aquisição. Nunca
     duas ao mesmo tempo, nunca aninhadas."""
+    destino = _destino_do_canal(canal)
     async with config._SEM_ENVIO:
-        return await _enviar_msg_no_sem(texto, img)
+        return await _enviar_msg_no_sem(texto, img, destino=destino, logar=True)
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -192,10 +221,12 @@ async def _editar_inner_no_sem(msg_id_dest: int, texto_novo: str,
                                 imagem_nova=None,
                                 exigir_imagem: bool = False,
                                 trocar_midia: bool = True,
-                                *, destino=GRUPO_DESTINO) -> ResultadoEdicao:
+                                *, destino=None) -> ResultadoEdicao:
     """Edita mensagem sem adquirir _SEM_ENVIO. Use APENAS dentro de
-    funções que já seguram o semáforo. `destino` como em
-    _enviar_msg_no_sem (default: o canal principal; só ele loga).
+    funções que já seguram o semáforo. `destino` None (default): a
+    mensagem do POST `msg_id_dest` (a chave), no canal onde ele vive
+    (pipeline.canais) — loga e, sumida, pede a conferência. Explícito: a
+    cópia antiga do canal de cupons (o id real dela), sem log.
 
     Com exigir_imagem=True, se a edição COM imagem falhar (post nasceu
     sem mídia), devolve False SEM editar só o texto, para o chamador cair
@@ -222,7 +253,16 @@ async def _editar_inner_no_sem(msg_id_dest: int, texto_novo: str,
     contraditório — sem autorização não há imagem a exigir. A Fase 2
     (política de mídia) é quem deve impedir essa combinação."""
     from client import client
-    log = log_out if destino == GRUPO_DESTINO else _SEM_LOG
+    chave_post = msg_id_dest
+    do_post = destino is None or destino == GRUPO_DESTINO
+    if destino is None:
+        try:
+            destino = _destino_do_post(chave_post)
+        except RuntimeError as e:
+            log_out.error(f"❌ edit post:{chave_post}: {e}")
+            return ResultadoEdicao(False, False)
+        msg_id_dest = canais.real(chave_post)
+    log = log_out if do_post else _SEM_LOG
     # A mídia só entra na chamada se houver AUTORIZAÇÃO e imagem.
     midia = imagem_nova if trocar_midia else None
     for t in range(1, 4):
@@ -246,7 +286,7 @@ async def _editar_inner_no_sem(msg_id_dest: int, texto_novo: str,
                     if exigir_imagem:
                         log.info(
                             f"🖼 imagem não entrou (post sem mídia) "
-                            f"dest_id={msg_id_dest}: {e_img}"
+                            f"dest_id={chave_post}: {e_img}"
                         )
                         return ResultadoEdicao(False, False)
                     await client.edit_message(
@@ -258,7 +298,7 @@ async def _editar_inner_no_sem(msg_id_dest: int, texto_novo: str,
                     destino, msg_id_dest, texto_novo,
                     parse_mode="md",
                 )
-            log.info(f"✏️ Editado | dest_id={msg_id_dest}")
+            log.info(f"✏️ Editado | dest_id={chave_post}")
             return ResultadoEdicao(True, midia_aplicada)
         except MessageNotModifiedError:
             # Nada mudou no destino — conservadoramente, a mídia NÃO
@@ -276,10 +316,10 @@ async def _editar_inner_no_sem(msg_id_dest: int, texto_novo: str,
             # dono apagou: no canal principal, para as tentativas e pede a
             # conferência por id (pipeline.post_apagado), que é quem decide.
             # O canal de cupons segue o caminho de sempre (nunca suspeita).
-            if destino == GRUPO_DESTINO:
-                log.warning(f"⚠️ [EDIT_POST_SUMIU] dest_id={msg_id_dest} — "
+            if do_post:
+                log.warning(f"⚠️ [EDIT_POST_SUMIU] dest_id={chave_post} — "
                             f"sem novas tentativas; conferência por id agendada")
-                apagados_pelo_worker.suspeitar(msg_id_dest, "EDICAO")
+                apagados_pelo_worker.suspeitar(chave_post, "EDICAO")
                 return ResultadoEdicao(False, False)
             log.error(f"❌ edit t={t}: {e}")
             if t < 3:
@@ -356,26 +396,34 @@ def _abortar_substituicao(msg_id_dest: int, motivo: str) -> None:
 # (que não duplica). Sem essa proteção, o canal duplicaria.
 # ─────────────────────────────────────────────────────────────────
 async def _substituir_inner_no_sem(
-    msg_id_dest_antigo: int, montada: MensagemMontada,
+    msg_id_dest_antigo: int, montada: MensagemMontada, *, canal_novo: Optional[str] = None,
 ) -> Optional[object]:
     """Apaga a mensagem antiga e reenvia com a imagem nova.
+
+    [Canais] `msg_id_dest_antigo` é a CHAVE do post: apaga no canal onde ele
+    vive. O reenvio sai em `canal_novo` (default: o mesmo) — o post que
+    mudou de natureza muda de canal; a chave nova é
+    canais.chave(canal_novo, enviada.id).
 
     SEM adquirir _SEM_ENVIO: usa _enviar_msg_no_sem no reenvio, porque
     a vaga já é segurada pela pública _substituir_post_com_midia e
     readquiri-la aqui seria aninhamento."""
     from client import client
     try:
+        destino_antigo = _destino_do_post(msg_id_dest_antigo)
+        destino_novo = _destino_do_canal(canal_novo or canais.canal(msg_id_dest_antigo))
+        real_antigo = canais.real(msg_id_dest_antigo)
         # 1. Apaga a mensagem antiga. [Frente M] Anotada ANTES: o aviso desta
         # exclusão chega com o post ainda vivo no banco e não é do dono.
         apagados_pelo_worker.marcar(msg_id_dest_antigo)
         try:
-            apagou = await client.delete_messages(GRUPO_DESTINO, msg_id_dest_antigo)
+            apagou = await client.delete_messages(destino_antigo, real_antigo)
         except FloodWaitError as e:
             if e.seconds <= 30:
                 await asyncio.sleep(e.seconds)
                 try:
                     apagou = await client.delete_messages(
-                        GRUPO_DESTINO, msg_id_dest_antigo,
+                        destino_antigo, real_antigo,
                     )
                 except Exception as e2:
                     return _abortar_substituicao(
@@ -398,7 +446,8 @@ async def _substituir_inner_no_sem(
         sent = None
         for t in range(1, 4):
             try:
-                sent = await _enviar_msg_no_sem(montada.texto, montada.imagem)
+                sent = await _enviar_msg_no_sem(montada.texto, montada.imagem,
+                                                destino=destino_novo, logar=True)
                 break
             except FloodWaitError as e:
                 if e.seconds > 60:
@@ -424,7 +473,7 @@ async def _substituir_inner_no_sem(
 
 
 async def _substituir_post_com_midia(
-    msg_id_dest_antigo: int, montada: MensagemMontada,
+    msg_id_dest_antigo: int, montada: MensagemMontada, *, canal_novo: Optional[str] = None,
 ) -> Optional[object]:
     """Substituição PÚBLICA — UMA aquisição do _SEM_ENVIO cobrindo
     DELETE + REPOST como UMA ÚNICA operação de Telegram.
@@ -438,7 +487,8 @@ async def _substituir_post_com_midia(
     decidir() quando a política de mídia diz PRESERVA. Esta frente só
     move a fronteira do limitador de I/O."""
     async with config._SEM_ENVIO:
-        return await _substituir_inner_no_sem(msg_id_dest_antigo, montada)
+        return await _substituir_inner_no_sem(msg_id_dest_antigo, montada,
+                                              canal_novo=canal_novo)
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -451,12 +501,90 @@ async def _substituir_post_com_midia(
 # política de nova tentativa.
 # ─────────────────────────────────────────────────────────────────
 async def apagar_post(msg_id_dest: int) -> bool:
-    """Apaga a mensagem do destino. True quando o Telegram aceitou."""
+    """Apaga a mensagem do post (a chave: no canal onde ele vive). True
+    quando o Telegram aceitou."""
     from client import client
+    destino = _destino_do_post(msg_id_dest)
     apagados_pelo_worker.marcar(msg_id_dest)     # [Frente M] não é do dono
     async with config._SEM_ENVIO:
-        await client.delete_messages(GRUPO_DESTINO, msg_id_dest)
+        await client.delete_messages(destino, canais.real(msg_id_dest))
     return True
+
+
+# ─────────────────────────────────────────────────────────────────
+# [Canais] O post que mudou de NATUREZA muda de canal (pipeline.canais).
+# Uma vez por mudança: o caso medido (12/12/2026, post 46738) foi 1 em
+# 7 dias. Pública: cada passo é UMA operação por `operar` (uma aquisição
+# do _SEM_ENVIO por tentativa; nunca aninhada).
+# ─────────────────────────────────────────────────────────────────
+def _midia_copiavel(mensagem):
+    """A mídia do post (foto/documento) para reuso por referência; None
+    para texto puro ou prévia de link (que o Telegram gera sozinho)."""
+    midia = getattr(mensagem, "media", None)
+    if midia is None or type(midia).__name__ == "MessageMediaWebPage":
+        return None
+    return midia
+
+
+async def _copiar_para(c, destino, mensagem):
+    """Cópia fiel do que está no ar: texto cru + entidades de formatação
+    (parse_mode=None) e a mídia por referência, sem novo upload — a mesma
+    regra da cópia do canal de cupons (pipeline.espelho_cupons._copiar)."""
+    midia = _midia_copiavel(mensagem)
+    if midia is not None:
+        return await c.send_file(
+            destino, midia, caption=mensagem.message or "",
+            formatting_entities=mensagem.entities or None, parse_mode=None,
+            force_document=False)
+    return await c.send_message(
+        destino, mensagem.message or "",
+        formatting_entities=mensagem.entities or None, parse_mode=None,
+        link_preview=True)
+
+
+async def mover(chave_antiga: int, canal_novo: str) -> Optional[object]:
+    """Leva o post para `canal_novo`: lê o que está no ar, COPIA para lá (a
+    mídia que a política deixou no ar vai por referência) e só então apaga
+    o antigo, com a exclusão PROVADA. Devolve a mensagem nova; a chave nova
+    é canais.chave(canal_novo, nova.id). None = nada mudou de lugar: não
+    leu, não copiou, ou a exclusão do antigo não se provou (a cópia nova é
+    retirada — nunca o mesmo post nos dois canais). Nunca levanta."""
+    try:
+        destino_antigo = _destino_do_post(chave_antiga)
+        destino_novo = _destino_do_canal(canal_novo)
+        real_antigo = canais.real(chave_antiga)
+        atual = await operar(lambda c: c.get_messages(destino_antigo, ids=real_antigo))
+        if atual is None:
+            log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] post:{chave_antiga} não está no ar — fica")
+            return None
+        nova = await operar(lambda c: _copiar_para(c, destino_novo, atual), conexao=False)
+        apagados_pelo_worker.marcar(chave_antiga)
+        try:
+            apagou = await operar(lambda c: c.delete_messages(destino_antigo, real_antigo),
+                                  conexao=False)
+        except Exception as e:                          # noqa: BLE001
+            apagou, motivo = None, f"{type(e).__name__}: {e}"
+        else:
+            motivo = f"retorno {type(apagou).__name__}"
+        if exclusao_provada(apagou):
+            return nova
+        # Sem prova de que o antigo saiu: a cópia nova é retirada e o post
+        # fica onde estava (o antigo pode seguir no ar).
+        apagados_pelo_worker.desmarcar(chave_antiga)
+        apagados_pelo_worker.suspeitar(chave_antiga, "MUDANCA_DE_CANAL")
+        nova_chave = canais.chave(canal_novo, nova.id)
+        apagados_pelo_worker.marcar(nova_chave)
+        try:
+            await operar(lambda c: c.delete_messages(destino_novo, nova.id), conexao=False)
+        except Exception as e:                          # noqa: BLE001
+            log_out.error(f"❌ [MUDANCA_DE_CANAL] post:{chave_antiga} a cópia nova "
+                          f"post:{nova_chave} ficou no ar: {type(e).__name__}: {e}")
+        log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] post:{chave_antiga} exclusão sem prova "
+                        f"({motivo}) — fica no canal de antes")
+        return None
+    except Exception as e:                              # noqa: BLE001
+        log_out.error(f"❌ [MUDANCA_DE_CANAL] post:{chave_antiga}: {type(e).__name__}: {e}")
+        return None
 
 
 # ─────────────────────────────────────────────────────────────────

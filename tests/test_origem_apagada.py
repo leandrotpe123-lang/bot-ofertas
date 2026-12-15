@@ -376,6 +376,49 @@ def test_03_ponta_a_ponta_pelo_despacho_real(r):
     r.check(s["vinc"] == post, "03.vinculo_no_nascimento", str(s))
     r.check(c.deletes == [post], "03.apagado_no_canal", str(c.deletes))
     r.check(s["cupons"] == [post], "03.apagado_no_canal_de_cupons", str(s["cupons"]))
+
+
+def test_03b_post_antigo_com_copia_sai_do_canal_de_cupons(r):
+    """[Canais] Com a regra dos canais LIGADA: o post que nasceu nos DOIS
+    canais antes da separação (tem a cópia gravada) e cuja fonte apagou sai
+    do principal, e a cópia sai do canal de cupons, como sempre."""
+    import os
+    from database import db_espelho_set
+    from pipeline import espelho_cupons
+    s = {}
+
+    async def corpo(c):
+        antes = {k: os.environ.get(k) for k in ("CANAL_CUPONS", "CANAIS_SEPARADOS")}
+        os.environ.update(CANAL_CUPONS="FullPromotionCupons", CANAIS_SEPARADOS="1")
+        espelho_cupons.iniciar()
+        try:
+            await _corpo_03b(c)
+        finally:
+            await espelho_cupons.encerrar()
+            for k, v in antes.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            espelho_cupons.iniciar()
+
+    async def _corpo_03b(c):
+        n = produto(FUMOTOM, T_24548, _pid("t03b"), msg_id=35489)
+        await publicar(n)
+        s["post"] = c.criados[0]
+        db_espelho_set(s["post"], 9001)              # a cópia de antes da separação
+        tc = _tc()
+        origem_apagada.instalar(tc, [FUMOTOM_ENT])
+        with EspiaoCupons() as esp:
+            await tc._dispatch_update(_upd_canal(FUMOTOM_ID, [35489]))
+            await drenar()
+        s["cupons"] = esp.removidos
+    c = cenario(corpo)
+    post = s["post"]
+    # o post sai do principal e a cópia (9001) sai do canal de cupons
+    r.check(sorted(c.deletes) == sorted([post, 9001]), "03b.apagado_nos_dois_canais",
+            str(c.deletes))
+    r.check(s["cupons"] == [post], "03b.copia_sai_do_canal_de_cupons", str(s["cupons"]))
     e = db_get_post(post)
     r.check(e["delete_status"] == "ok" and e["janela_fim"] <= time.time()
             and e["fused_into"] is None, "03.encerrado_no_banco", str(e))

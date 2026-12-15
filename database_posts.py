@@ -595,6 +595,46 @@ def db_transferir_lideranca(dest: int, chat: str, msg_id: int,
         return False
 
 
+def db_mover_post(antiga: int, nova: int) -> bool:
+    """[Canais] O post mudou de canal (pipeline.canais): a chave dele passa de
+    `antiga` a `nova` em TODO lugar que aponta para ele — estado, índice de
+    ofertas, composição exibida, origens, os fundidos nele, a cópia antiga e
+    os comentários —, numa transação só. Nada é recalculado: é o mesmo post.
+    True = movido; False = não havia post `antiga`, `nova` já existe, ou
+    falhou (nada mudou)."""
+    try:
+        antiga, nova = int(antiga), int(nova)
+        with _db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                if db.execute("SELECT 1 FROM post_estado WHERE msg_id_dest=?",
+                              (antiga,)).fetchone() is None or db.execute(
+                        "SELECT 1 FROM post_estado WHERE msg_id_dest=?",
+                        (nova,)).fetchone() is not None:
+                    db.execute("ROLLBACK")
+                    return False
+                for sql in (
+                        "UPDATE post_estado SET msg_id_dest=? WHERE msg_id_dest=?",
+                        "UPDATE post_estado SET fused_into=? WHERE fused_into=?",
+                        "UPDATE oferta_index SET msg_id_dest=? WHERE msg_id_dest=?",
+                        "UPDATE post_exibida SET msg_id_dest=? WHERE msg_id_dest=?",
+                        "UPDATE origem_post SET dest=? WHERE dest=?",
+                        "UPDATE espelho_post SET msg_id_dest=? WHERE msg_id_dest=?",
+                        "UPDATE comentario_repasse SET dest=? WHERE dest=?",
+                        "UPDATE comentario_dono SET dest=? WHERE dest=?",
+                        "UPDATE comentario_lote SET dest=? WHERE dest=?",
+                        "UPDATE conflito_estrutural SET alvo=? WHERE alvo=?"):
+                    db.execute(sql, (nova, antiga))
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+        return True
+    except Exception as e:
+        log_db.error(f"❌ db_mover_post {antiga}→{nova}: {e}")
+        return False
+
+
 def db_remover_post(msg_id_dest: int):
     """Apaga o post e TODAS as suas ofertas do índice. Uso restrito ao
     fallback de SUBSTITUIÇÃO (msg antiga apagada no Telegram, nova criada),
@@ -634,7 +674,9 @@ def db_exibida(msg_id_dest: int) -> set:
 def db_composicoes(ids, agora: float) -> dict:
     """{msg_id: (chaves exibidas, score)} de cada post da lista que está
     VIVO e não fundido. Releitura sob os locks da consolidação."""
-    ids = [i for i in ids if i is not None and i >= 0]
+    # -1 é o post HIPOTÉTICO da auditoria (convergencia.auditar_composicao);
+    # a chave negativa de verdade é o post do canal de cupons (pipeline.canais)
+    ids = [i for i in ids if i is not None and i != -1]
     if not ids:
         return {}
     try:

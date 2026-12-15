@@ -42,6 +42,13 @@ NÃO faz:
   - escolher o post parente da mensagem (pipeline.familia)
   - derivar identidade (pipeline.identidade_oferta / resolucao_identidade)
 
+[Canais, 15/12/2026] Duplicidade é dentro do MESMO canal: o post vive
+num canal só, pela natureza do que exibe (pipeline.canais). Um vizinho da
+outra natureza — o produto com cupom no principal, o cupom no canal de
+cupons — não é duplicata do alvo: não funde, não bloqueia e não cobre
+(`_grupo`). Sem o filtro, o post de produto que mostra o cupom X fundiria
+o post do cupom X e o tiraria do canal de cupons.
+
 AUTORIDADE ÚNICA DA PERGUNTA "ISSO CRIA DUPLICIDADE ESTRUTURAL?"
   Sincronização, evolução, mídia, score e identidade PRODUZEM estado;
   só este módulo decide o conflito estrutural, em DOIS pontos fixos do
@@ -69,7 +76,7 @@ from database import (db_composicoes, db_exibida, db_fundir_posts,
                       db_remocoes_pendentes, db_set_delete_status,
                       db_vizinhos)
 from logger import log_out
-from pipeline import espelho_cupons, exclusao, familia, saida
+from pipeline import canais, espelho_cupons, exclusao, familia, saida
 
 __all__ = ["avaliar", "auditar_composicao", "consolidar", "Veredito", "agendar_remocao",
            "retomar_remocoes"]
@@ -104,12 +111,18 @@ def _grupo(alvo: int, chaves_alvo, score_alvo: int, excluir: set,
     scores = {alvo: score_alvo or 0}
     fronteira = set(familia.fortes(chaves_alvo))
     vistas = set(fronteira)
+    # [Canais] só vizinhos do MESMO canal (a natureza do que exibem)
+    canal = espelho_cupons.canal_da_natureza(chaves_alvo)
+    outro_canal = set()
     for _ in range(_SALTOS):
-        viz = db_vizinhos(sorted(fronteira), set(excluir) | set(comps), agora)
+        viz = db_vizinhos(sorted(fronteira), set(excluir) | set(comps) | outro_canal, agora)
         if not viz:
             break
         nova = set()
         for mid, (ch, sc) in viz.items():
+            if espelho_cupons.canal_da_natureza(ch) != canal:
+                outro_canal.add(mid)
+                continue
             comps[mid], scores[mid] = ch, sc
             nova |= familia.fortes(ch)
         fronteira = nova - vistas
@@ -185,7 +198,8 @@ def _simular(chave: int, rotulo: int, exibidas, score: int, excluir: set,
 def _pendentes(alvo, comps) -> set:
     """Fortes que a escrita traria e que NENHUM post vivo exibe (nem o
     próprio alvo hoje): conteúdo real sem representação no canal."""
-    atual = familia.fortes(db_exibida(alvo)) if alvo >= 0 else frozenset()
+    # -1: o post HIPOTÉTICO da auditoria; negativa de verdade = canal de cupons
+    atual = familia.fortes(db_exibida(alvo)) if alvo != -1 else frozenset()
     fora = set().union(*(familia.fortes(c) for m, c in comps.items() if m != alvo))
     return set(familia.fortes(comps[alvo])) - atual - fora
 
@@ -301,7 +315,9 @@ async def _remover(msg_id_dest: int, motivo: str = "FUSAO") -> None:
             await saida.apagar_post(msg_id_dest)
             db_set_delete_status(msg_id_dest, "ok")
             log_out.info(f"🗑 [{motivo}_REMOVIDO] post:{msg_id_dest}")
-            espelho_cupons.removido(msg_id_dest)
+            # [Canais] com a regra dos canais, só o post antigo tem cópia
+            if not canais.separados() or espelho_cupons.tem_copia(msg_id_dest):
+                espelho_cupons.removido(msg_id_dest)
             return
         except asyncio.CancelledError:
             raise

@@ -138,7 +138,7 @@ def _rodar(ns, cli=None, antes=None, juntos=False):
 
 
 def _posts(c):
-    return c.no_canal(E.GRUPO_DESTINO)
+    return E.publicados(c)
 
 
 # ══════════════════════════════════════════════════════════════════
