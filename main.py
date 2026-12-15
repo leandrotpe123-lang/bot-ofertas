@@ -78,6 +78,7 @@ from pipeline import convergencia
 from pipeline import curadoria
 from pipeline import origem_apagada
 from pipeline import post_apagado
+from pipeline import transferencia
 from pipeline import reinjecao
 from pipeline import sucessao
 
@@ -387,6 +388,14 @@ async def _preparar_processo() -> bool:
     # cópia logo depois do principal) — desligado sem CANAL_CUPONS. Não
     # cria task; o canal principal nunca espera.
     espelho_cupons.iniciar()
+    # [Canais] Mudança de canal que uma queda deixou com o antigo já apagado
+    # e o banco sem a troca de chave: a rota do post para a mensagem que
+    # existe volta a valer ANTES dos handlers (só banco; a conferência do
+    # destino retoma as mudanças em aberto já no 1º ciclo).
+    try:
+        transferencia.carregar()
+    except Exception as e:
+        log_sys.error(f"❌ transferencia.carregar: {e}")
 
     # [Frente 8] Remoções de posts FUNDIDOS que ficaram pendentes antes
     # do restart: UMA consulta local, agora, sem varredura periódica.

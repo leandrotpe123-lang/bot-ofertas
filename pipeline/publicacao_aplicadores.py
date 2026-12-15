@@ -49,9 +49,12 @@ está no ar. Desligado sem CANAL_CUPONS.
 no canal da natureza do que exibe — a linha da Fada no canal de cupons, o
 resto no principal (espelho_cupons.canal_da_natureza) — e, quando uma
 escrita de conteúdo muda essa natureza, MUDA DE CANAL logo depois de
-gravada e antes da convergência (`_no_canal_certo`: cópia por referência,
-exclusão provada do antigo, database.db_mover_post). A chave do post do
-canal de cupons é negativa. O post que nasceu nos DOIS canais antes da
+gravada e antes da convergência (`_no_canal_certo` → a transferência
+RECUPERÁVEL de pipeline.transferencia: diário no banco, cópia por
+referência, exclusão provada do antigo, database.db_mover_post). A
+substituição com mídia nunca muda o post de canal: reenvia onde ele vive e,
+se a natureza pede outro canal, a transferência o leva depois. A chave do
+post do canal de cupons é negativa. O post que nasceu nos DOIS canais antes da
 separação (espelho_cupons.tem_copia) segue como antes até o fim da vida:
 não muda de canal e é o único com o qual o espelho ainda fala.
 
@@ -70,8 +73,7 @@ import globals as g
 import medicao_edicao
 
 from config import GRUPO_DESTINO
-from database import (db_mover_post, db_ofertas_de_post, db_registrar_post,
-                      db_remover_post)
+from database import db_ofertas_de_post, db_registrar_post, db_remover_post
 from logger import log_out, log_sys
 # [E4.0] chave_midia é PURA (só lê atributos de um Message já
 # desserializado). Aqui ela tem um único uso: EVIDÊNCIA de que o
@@ -80,10 +82,9 @@ from pipeline.ingestao import chave_midia
 from pipeline.saida import (
     _enviar_msg,
     editar_msg,
-    mover,
     _substituir_post_com_midia,
 )
-from pipeline import canais, espelho_cupons
+from pipeline import canais, espelho_cupons, transferencia
 from pipeline.score_escala import V_CONTEUDO
 from pipeline.vida_oferta import estampar
 
@@ -133,27 +134,14 @@ def _canal_alvo(msg_id_dest, exibidas) -> str:
 
 async def _no_canal_certo(msg_id_dest: int, exibidas, identity: str = "") -> int:
     """[Canais] O post GRAVOU o conteúdo novo (`exibidas`). Se a natureza dele
-    mudou (cupom ↔ produto), ele muda de canal: cópia do que está no ar,
-    exclusão provada do antigo (saida.mover) e a chave nova em todo o banco
-    (db_mover_post) e na mídia aceita. Devolve a chave em vigor — a antiga
-    quando nada mudou de lugar. Sob o lock do post, antes da convergência."""
-    alvo = _canal_alvo(msg_id_dest, exibidas)
-    if alvo == canais.canal(msg_id_dest):
-        return msg_id_dest
-    nova = await mover(msg_id_dest, alvo)
-    if nova is None:
-        return msg_id_dest
-    chave = canais.chave(alvo, nova.id)
-    if not db_mover_post(msg_id_dest, chave):
-        log_out.error(f"❌ [MUDANCA_DE_CANAL] {identity} post:{msg_id_dest} saiu do ar e "
-                      f"post:{chave} entrou, mas o banco não mudou de chave")
-        return msg_id_dest
-    midia = g.midia_aceita_get(msg_id_dest)
-    g.midia_aceita_drop(msg_id_dest)
-    g.midia_aceita_set(chave, midia)
-    log_out.info(f"🔀 [MUDOU_DE_CANAL] post:{msg_id_dest} ({canais.canal(msg_id_dest)}) "
-                 f"→ post:{chave} ({alvo})")
-    return chave
+    mudou (cupom ↔ produto), ele muda de canal pela transferência
+    RECUPERÁVEL (pipeline.transferencia: diário no banco, cópia, exclusão
+    provada do antigo, troca de chave; a mudança que ficou em aberto é
+    fechada antes). Devolve a chave em vigor — a antiga quando nada mudou
+    de lugar (ou a troca de chave ficou pendente, com a rota desviada para a
+    mensagem que existe). Sob o lock do post, antes da convergência."""
+    return await transferencia.no_canal(
+        msg_id_dest, _canal_alvo(msg_id_dest, exibidas), identity)
 
 
 async def _aplicar_evolucao(montada, norm, d, estado, msg_id_dest,
@@ -226,10 +214,11 @@ async def _aplicar_evolucao(montada, norm, d, estado, msg_id_dest,
     log_out.info(
         f"🔄 [SUBSTITUI_FALLBACK] {identity} "
         f"score {d.score_atual}→{d.novo_score} chat={norm.chat}")
-    canal_novo = _canal_alvo(msg_id_dest, exibidas)
-    sent = await _substituir_post_com_midia(msg_id_dest, montada, canal_novo=canal_novo)
+    sent = await _substituir_post_com_midia(msg_id_dest, montada)
     if sent:
-        nova = canais.chave(canal_novo, sent.id)
+        # [Canais] reenviado no canal onde o post vive (a mesma rota da
+        # substituição, pipeline.saida).
+        nova = canais.chave(canais.canal(msg_id_dest), sent.id)
         db_remover_post(msg_id_dest)
         # [E4.0] O corpo físico mudou: o post antigo deixa de existir e
         # a chave só migra se o Message NOVO realmente tiver mídia — o
@@ -249,13 +238,16 @@ async def _aplicar_evolucao(montada, norm, d, estado, msg_id_dest,
             midia_chat=(norm.chat if montada.imagem else ""),
             score_versao=V_CONTEUDO, exibidas=exibidas,
             lider_msg=montada.msg_id, substitui=msg_id_dest)
+        # [Canais] A natureza mudou: a transferência recuperável leva o post
+        # reenviado ao canal dela, antes da convergência.
+        chave = await _no_canal_certo(nova, exibidas, identity)
         if pos_escrita is not None:
-            pos_escrita(nova)               # a chave NOVA, nunca a antiga
+            pos_escrita(chave)              # a chave NOVA, nunca a antiga
         if _com_espelho(msg_id_dest):
             espelho_cupons.substituido(msg_id_dest, sent)
         log_out.info(
             f"✅ [SUBSTITUIDO_OK] {identity} "
-            f"novo_id={nova} score={d.novo_score}")
+            f"novo_id={chave} score={d.novo_score}")
     else:
         log_out.warning(f"⚠️ [SUBSTITUI_FALHOU] {identity}")
         _espelho_depois(msg_id_dest, junto, res, d.trocar_midia, rastro)

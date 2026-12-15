@@ -3,7 +3,8 @@
 # Implementação: database_conexao (conexão única, mutex, schema),
 # database_links (links_cache + short_links), database_espelho
 # (espelho_post — projeção no canal de cupons), database_posts
-# (post_estado + oferta_index + origem_post), database_cupons
+# (post_estado + oferta_index + origem_post + post_transferencia — o
+# diário da mudança de canal), database_cupons
 # (cupom_idx), database_completude (completude_canal — continuidade da
 # completude da entrada), database_curadoria (curadoria_aval,
 # curadoria_retida e curadoria_chave — aval dos canais curadores) e
@@ -11,7 +12,7 @@
 #
 # Este arquivo é FACHADA: sem lógica, sem SQL, sem estado.
 #
-# Reexporta as 48 FUNÇÕES PÚBLICAS db_*. _db_conn e _db_lock NÃO são
+# Reexporta as 66 FUNÇÕES PÚBLICAS db_*. _db_conn e _db_lock NÃO são
 # reexportados: nenhum consumidor os acessa, e reexportá-los seria bug —
 # o import liga por VALOR e capturaria o None anterior a _init_db().
 from __future__ import annotations
@@ -45,6 +46,7 @@ from database_links import (
 from database_manutencao import db_limpar
 from database_posts import (
     db_absorver_ofertas,
+    db_chaves_ocupadas,
     db_composicoes,
     db_desvincular_origem,
     db_exibida,
@@ -65,6 +67,14 @@ from database_posts import (
     db_remover_post,
     db_set_delete_status,
     db_silenciar_post_apagado,
+    db_transferencia,
+    db_transferencia_abrir,
+    db_transferencia_apagada,
+    db_transferencia_copiada,
+    db_transferencia_desfazer,
+    db_transferencia_fechar,
+    db_transferencia_tentou,
+    db_transferencias,
     db_transferir_lideranca,
     db_vizinhos,
 )

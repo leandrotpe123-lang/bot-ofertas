@@ -599,32 +599,40 @@ def db_mover_post(antiga: int, nova: int) -> bool:
     """[Canais] O post mudou de canal (pipeline.canais): a chave dele passa de
     `antiga` a `nova` em TODO lugar que aponta para ele — estado, índice de
     ofertas, composição exibida, origens, os fundidos nele, a cópia antiga e
-    os comentários —, numa transação só. Nada é recalculado: é o mesmo post.
-    True = movido; False = não havia post `antiga`, `nova` já existe, ou
-    falhou (nada mudou)."""
+    os comentários — e a transferência (post_transferencia) FECHA, numa
+    transação só. Nada é recalculado: é o mesmo post.
+
+    IDEMPOTENTE (a retomada pode repetir): True = não resta post sob
+    `antiga` — movido agora, já movido antes, ou o post saiu do banco no
+    meio (substituição, retenção) — e a transferência está fechada. False =
+    nada mudou: as DUAS chaves têm post (conflito: ninguém escolhe), ou o
+    banco falhou. A decisão é toda lida dentro da transação."""
     try:
         antiga, nova = int(antiga), int(nova)
         with _db() as db:
             db.execute("BEGIN IMMEDIATE")
             try:
-                if db.execute("SELECT 1 FROM post_estado WHERE msg_id_dest=?",
-                              (antiga,)).fetchone() is None or db.execute(
-                        "SELECT 1 FROM post_estado WHERE msg_id_dest=?",
-                        (nova,)).fetchone() is not None:
+                tem_antiga = db.execute("SELECT 1 FROM post_estado WHERE msg_id_dest=?",
+                                        (antiga,)).fetchone() is not None
+                tem_nova = db.execute("SELECT 1 FROM post_estado WHERE msg_id_dest=?",
+                                      (nova,)).fetchone() is not None
+                if tem_antiga and tem_nova:
                     db.execute("ROLLBACK")
                     return False
-                for sql in (
-                        "UPDATE post_estado SET msg_id_dest=? WHERE msg_id_dest=?",
-                        "UPDATE post_estado SET fused_into=? WHERE fused_into=?",
-                        "UPDATE oferta_index SET msg_id_dest=? WHERE msg_id_dest=?",
-                        "UPDATE post_exibida SET msg_id_dest=? WHERE msg_id_dest=?",
-                        "UPDATE origem_post SET dest=? WHERE dest=?",
-                        "UPDATE espelho_post SET msg_id_dest=? WHERE msg_id_dest=?",
-                        "UPDATE comentario_repasse SET dest=? WHERE dest=?",
-                        "UPDATE comentario_dono SET dest=? WHERE dest=?",
-                        "UPDATE comentario_lote SET dest=? WHERE dest=?",
-                        "UPDATE conflito_estrutural SET alvo=? WHERE alvo=?"):
-                    db.execute(sql, (nova, antiga))
+                if tem_antiga:
+                    for sql in (
+                            "UPDATE post_estado SET msg_id_dest=? WHERE msg_id_dest=?",
+                            "UPDATE post_estado SET fused_into=? WHERE fused_into=?",
+                            "UPDATE oferta_index SET msg_id_dest=? WHERE msg_id_dest=?",
+                            "UPDATE post_exibida SET msg_id_dest=? WHERE msg_id_dest=?",
+                            "UPDATE origem_post SET dest=? WHERE dest=?",
+                            "UPDATE espelho_post SET msg_id_dest=? WHERE msg_id_dest=?",
+                            "UPDATE comentario_repasse SET dest=? WHERE dest=?",
+                            "UPDATE comentario_dono SET dest=? WHERE dest=?",
+                            "UPDATE comentario_lote SET dest=? WHERE dest=?",
+                            "UPDATE conflito_estrutural SET alvo=? WHERE alvo=?"):
+                        db.execute(sql, (nova, antiga))
+                db.execute("DELETE FROM post_transferencia WHERE antiga=?", (antiga,))
                 db.execute("COMMIT")
             except Exception:
                 db.execute("ROLLBACK")
@@ -633,6 +641,153 @@ def db_mover_post(antiga: int, nova: int) -> bool:
     except Exception as e:
         log_db.error(f"❌ db_mover_post {antiga}→{nova}: {e}")
         return False
+
+
+# ─────────────────────────────────────────────────────────────────
+# [Canais] TRANSFERÊNCIA — o diário da mudança de canal
+# (pipeline.transferencia). Uma linha por post EM mudança, escrita ANTES de
+# cada passo no Telegram; some quando a mudança termina (db_mover_post, na
+# mesma transação da troca de chave) ou é desfeita (db_transferencia_fechar).
+#   pedida  — gravada antes da cópia (a cópia pode ou não ter saído);
+#   copiada — a cópia `nova` existe; o antigo só é apagado DEPOIS disto;
+#   apagada — o antigo saiu com prova; falta só a troca de chave;
+#   desfazer — a mudança não acontece; falta só a cópia sair.
+# Cada escritor devolve False sem gravar (nunca levanta): sem o registro,
+# quem chama não dá o passo seguinte no Telegram.
+# ─────────────────────────────────────────────────────────────────
+_COLS_TRANSFERENCIA = "antiga, canal, nova, fase, assinatura, ts, tentativas"
+
+
+def _transferencia_dict(row) -> dict:
+    return {"antiga": row[0], "canal": row[1], "nova": row[2], "fase": row[3],
+            "assinatura": row[4], "ts": row[5], "tentativas": row[6]}
+
+
+def db_transferencia_abrir(antiga: int, canal: str, assinatura: str, ts: float) -> bool:
+    """Grava a mudança PEDIDA. False: já há uma mudança deste post em
+    aberto, ou o banco falhou."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "INSERT OR IGNORE INTO post_transferencia(antiga, canal, nova, fase,"
+                " assinatura, ts) VALUES(?,?,NULL,'pedida',?,?)",
+                (int(antiga), str(canal), str(assinatura), float(ts)))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_abrir {antiga}: {e}")
+        return False
+
+
+def db_transferencia_copiada(antiga: int, nova: int) -> bool:
+    """A cópia existe: `nova` é a chave dela. Só a partir de 'pedida'."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "UPDATE post_transferencia SET fase='copiada', nova=?"
+                " WHERE antiga=? AND fase='pedida'", (int(nova), int(antiga)))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_copiada {antiga}→{nova}: {e}")
+        return False
+
+
+def db_transferencia_apagada(antiga: int) -> bool:
+    """O antigo saiu com prova. Só a partir de 'copiada'."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "UPDATE post_transferencia SET fase='apagada'"
+                " WHERE antiga=? AND fase='copiada'", (int(antiga),))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_apagada {antiga}: {e}")
+        return False
+
+
+def db_transferencia_desfazer(antiga: int) -> bool:
+    """Decidido que a mudança não acontece (antes de a cópia sair). Só a
+    partir de 'pedida' ou 'copiada' — a 'apagada' só conclui."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "UPDATE post_transferencia SET fase='desfazer'"
+                " WHERE antiga=? AND fase IN ('pedida','copiada','desfazer')", (int(antiga),))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_desfazer {antiga}: {e}")
+        return False
+
+
+def db_transferencia_fechar(antiga: int) -> bool:
+    """A mudança foi DESFEITA (ou não havia o que trocar): a linha sai."""
+    try:
+        with _db() as db:
+            db.execute("DELETE FROM post_transferencia WHERE antiga=?", (int(antiga),))
+        return True
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_fechar {antiga}: {e}")
+        return False
+
+
+def db_transferencia_tentou(antiga: int) -> None:
+    """Uma retomada que não fechou a mudança (para o log)."""
+    try:
+        with _db() as db:
+            db.execute("UPDATE post_transferencia SET tentativas=tentativas+1"
+                       " WHERE antiga=?", (int(antiga),))
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_tentou {antiga}: {e}")
+
+
+def db_transferencia(antiga: int) -> Optional[dict]:
+    """A mudança em aberto do post `antiga` (ou None)."""
+    try:
+        with _db() as db:
+            row = db.execute(f"SELECT {_COLS_TRANSFERENCIA} FROM post_transferencia"
+                             " WHERE antiga=?", (int(antiga),)).fetchone()
+        return _transferencia_dict(row) if row else None
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia {antiga}: {e}")
+        return None
+
+
+def db_chaves_ocupadas(chaves) -> Optional[set]:
+    """Entre `chaves`, as que o banco CONHECE: post (vivo ou não), cópia
+    nova de uma mudança em aberto, ou — chave negativa — a cópia antiga de
+    um post no canal de cupons (espelho_post). None: o banco falhou, e quem
+    chama não decide nada com isso."""
+    try:
+        ks = sorted({int(k) for k in chaves})
+        if not ks:
+            return set()
+        marcas = ",".join("?" * len(ks))
+        with _db() as db:
+            ocupadas = {r[0] for r in db.execute(
+                f"SELECT msg_id_dest FROM post_estado WHERE msg_id_dest IN ({marcas})", ks)}
+            ocupadas |= {r[0] for r in db.execute(
+                f"SELECT nova FROM post_transferencia WHERE nova IN ({marcas})", ks)}
+            negativas = [-k for k in ks if k < 0]
+            if negativas:
+                m2 = ",".join("?" * len(negativas))
+                ocupadas |= {-r[0] for r in db.execute(
+                    f"SELECT msg_id_espelho FROM espelho_post WHERE msg_id_espelho IN ({m2})",
+                    negativas)}
+        return ocupadas
+    except Exception as e:
+        log_db.error(f"❌ db_chaves_ocupadas: {e}")
+        return None
+
+
+def db_transferencias() -> list:
+    """Todas as mudanças em aberto, as mais antigas primeiro."""
+    try:
+        with _db() as db:
+            rows = db.execute(f"SELECT {_COLS_TRANSFERENCIA} FROM post_transferencia"
+                              " ORDER BY ts, antiga").fetchall()
+        return [_transferencia_dict(r) for r in rows]
+    except Exception as e:
+        log_db.error(f"❌ db_transferencias: {e}")
+        return []
 
 
 def db_remover_post(msg_id_dest: int):

@@ -51,7 +51,9 @@ COMO (nenhum caminho de escrita novo):
      suspeita unitária seguem por id.
      O que o PRÓPRIO worker apagou (substituição, remoção da fusão) está
      anotado em pipeline.apagados_pelo_worker e é ignorado; post que não
-     está vivo no banco (fundido, encerrado, remoção marcada) também.
+     está vivo no banco (fundido, encerrado, remoção marcada) também; post
+     com MUDANÇA DE CANAL em aberto (pipeline.transferencia) não é julgado
+     — a retomada (no começo de cada ciclo) fecha a mudança antes.
   2. POST QUE FICOU (`sobrevivente`): só para post de cupom sem código
      (todas as âncoras `<plat>|cupb|…`, a classe das duplicatas medidas),
      entre os posts `cupb` vivos da mesma plataforma, de OUTRA fonte,
@@ -123,7 +125,7 @@ from database import (db_exibida, db_fundir_posts, db_get_post,
                       db_set_delete_status, db_silenciar_post_apagado)
 from logger import log_out
 from pipeline import (apagados_pelo_worker, canais, convergencia, cupom_lancamento,
-                      espelho_cupons, exclusao)
+                      espelho_cupons, exclusao, transferencia)
 from pipeline.familia import eh_chave_codigo_no_texto, eh_chave_link
 from pipeline.resolucao_identidade import prefixo_cupom_sem_codigo
 from pipeline.vida_oferta import VIDA_OFERTA_S, viva
@@ -370,6 +372,8 @@ async def _um(apagado: int) -> tuple:
             # ── sob os locks: relido e decidido de novo, sem await ──
             if apagados_pelo_worker.foi_o_worker(apagado):
                 return "do_worker", None, ""        # anotado enquanto esperava
+            if transferencia.pendente(apagado):
+                return "em_transferencia", None, ""   # a retomada fecha antes
             est = db_get_post(apagado)
             if not est:
                 return "sem_post", None, ""
@@ -528,6 +532,16 @@ async def conferir() -> list:
     sumidos não muda nada — nem parcial: todos vão para a quarentena antes
     de qualquer ação de banco ou espelho. Depois, a reavaliação."""
     _CICLO["n"] += 1
+    # [Canais] A mudança de canal que ficou em aberto (queda, falha do banco
+    # ou do Telegram no meio) fecha ANTES da conferência — que então lê cada
+    # post na chave e no canal certos. Falha aqui não derruba a conferência.
+    try:
+        await transferencia.retomar()
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:                              # noqa: BLE001
+        log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] retomada: {type(e).__name__}: {e} — "
+                        f"próximo ciclo")
     agora = time.time()
     _limpar_quarentena(agora)
     lote = [i for i in db_posts_vivos_recentes(agora, _LOTE + len(_QUARENTENA))

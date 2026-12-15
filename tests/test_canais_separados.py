@@ -26,16 +26,30 @@ test_espelho_cupons.publicados). Muda ONDE o post vive (pipeline.canais):
   C06  o comentário repassado responde o post no canal dele
   C07  a convergência não cruza canais: o produto com o cupom X não funde o
        post do cupom X (com a regra desligada, funde — o controle)
-  C08  db_mover_post: tudo que aponta para o post, numa transação; recusa
-       sem origem ou com destino ocupado
-  C09  mudar de canal sem prova de que o antigo saiu: a cópia nova é
-       retirada e o post fica onde estava
+  C08  db_mover_post: tudo que aponta para o post, numa transação, e fecha o
+       diário da mudança (post_transferencia) junto; IDEMPOTENTE (repetido
+       não muda nada; sem post na chave antiga, nada nasce na nova); com as
+       duas chaves ocupadas recusa, nada muda e o diário fica
+  C09  mudar de canal sem prova de que o antigo saiu (pts_count 0): a cópia
+       nova é retirada, o post fica onde estava e o diário fecha (a
+       recuperação de cada falha: tests/test_transferencia_canal.py)
   C10  o post antigo com cópia (nasceu nos dois canais) não muda de canal
   C11  CANAIS_SEPARADOS=0: o modo anterior (principal + cópia)
   C12  a remoção do post do canal de cupons sai lá (anotada como do worker);
        sem o canal de cupons, a edição dele falha sem levantar
   C07b a convergência FUNDE dentro do canal de cupons (a releitura da
        composição descartava toda chave negativa)
+
+CLASSIFICAÇÃO (regra do dono, revisão da MR !58), ponta a ponta — cada caso
+num banco novo, pelo caminho real de publicação:
+  C13  produto com cupom → principal (mesmo vindo da Fada dos Cupons)
+  C14  produto cujo link de compra é uma live → principal
+  C15  produtos DIFERENTES na mesma live → posts independentes, no
+       principal; o MESMO produto da mesma live em outra fonte → o mesmo post
+  C16  jogo gratuito Steam/Epic → principal
+  C17  a linha da Fada → canal de cupons: cupom com código, cupom sem
+       código, cupom da live, campanha Amazon (PSP), Shopee /m/, lista ML e
+       cashback — nada no principal
 
     python tests/test_canais_separados.py
 """
@@ -50,10 +64,11 @@ from _harness_e5 import rodar                                   # noqa: E402
 
 import config                                                   # noqa: E402
 from database import (db_espelho_get, db_espelho_set, db_get_post,  # noqa: E402
-                      db_mover_post, db_registrar_post)
+                      db_mover_post, db_registrar_post, db_transferencia,
+                      db_transferencia_abrir, db_transferencias)
 from database_conexao import _db                                # noqa: E402
-from pipeline import (canais, convergencia, espelho_cupons, origem,  # noqa: E402
-                      post_apagado, publicacao_aplicadores, saida)
+from pipeline import (canais, convergencia, espelho_cupons, exclusao,  # noqa: E402
+                      origem, post_apagado, publicacao_aplicadores, saida, transferencia)
 
 CANAL, PRINCIPAL = E.CANAL, E.GRUPO_DESTINO
 FADA_CUPONS = config.GRUPO_ID["fadadoscupons"]
@@ -350,9 +365,29 @@ def test_C08_db_mover_post(r):
             r.check(db.execute("SELECT dest FROM comentario_dono").fetchone()[0] == -500
                     and db.execute("SELECT dest FROM comentario_lote").fetchone()[0] == -500,
                     "C08.comentarios")
-        r.check(db_mover_post(500, -501) is False, "C08.sem_origem_recusa")
+        # IDEMPOTENTE (a retomada da mudança repete): repetido, nada muda
+        r.check(db_mover_post(500, -500) is True and db_get_post(500) is None
+                and db_get_post(-500)["texto"] == "t", "C08.repetido_e_no_op")
+        # sem post na chave antiga não há o que trocar: nada nasce na nova
+        r.check(db_mover_post(500, -501) is True and db_get_post(-501) is None,
+                "C08.sem_origem_nada_nasce")
         r.check(db_mover_post(-500, 501) is False and db_get_post(-500) is not None,
                 "C08.destino_ocupado_recusa_e_nada_muda")
+        # o diário da mudança fecha JUNTO com a troca de chave
+        db_registrar_post(600, ["shopee|url|https://shopee.com.br/m/x"], 4, "v", "shopee",
+                          "x", agora + 3600, 0)
+        db_transferencia_abrir(600, canais.CUPONS, "assinatura", agora)
+        r.check(db_mover_post(600, -600) is True and db_transferencia(600) is None
+                and db_get_post(-600) is not None, "C08.fecha_o_diario_junto")
+        # as duas chaves ocupadas: recusa e o diário FICA (ninguém escolhe)
+        db_registrar_post(700, ["shopee|url|https://shopee.com.br/m/y"], 4, "w", "shopee",
+                          "x", agora + 3600, 0)
+        db_registrar_post(-700, ["shopee|url|https://shopee.com.br/m/z"], 4, "z", "shopee",
+                          "x", agora + 3600, 0)
+        db_transferencia_abrir(700, canais.CUPONS, "assinatura", agora)
+        r.check(db_mover_post(700, -700) is False and db_transferencia(700) is not None
+                and db_get_post(700)["texto"] == "w" and db_get_post(-700)["texto"] == "z",
+                "C08.conflito_recusa_e_o_diario_fica")
     E.cenario(corpo)
 
 
@@ -373,12 +408,15 @@ def test_C09_mudar_sem_prova_fica_onde_estava(r):
                 return E.afetadas(list(ids) if isinstance(ids, (list, tuple)) else [ids], 0)
             return await apagar(dest, ids)
         c.delete_messages = sem_prova
-        out["nova"] = await saida.mover(chave, canais.PRINCIPAL)
+        async with await exclusao.lock_post(chave):
+            out["nova"] = await transferencia.no_canal(chave, canais.PRINCIPAL)
         out["chave"] = chave
+        out["diario"] = db_transferencias()
     c = E.cenario(corpo)
-    r.check(out["nova"] is None, "C09.nao_mudou", str(out["nova"]))
+    r.check(out["nova"] == out["chave"], "C09.nao_mudou", f"{out['nova']} {out['chave']}")
     r.check(not c.no_canal(PRINCIPAL) and len(c.no_canal(CANAL)) == 1,
             "C09.a_copia_nova_foi_retirada", f"{list(c.no_canal(PRINCIPAL))}")
+    r.check(out["diario"] == [], "C09.o_diario_fecha", str(out["diario"]))
 
 
 # ── C10 ────────────────────────────────────────────────────────────
@@ -446,6 +484,122 @@ def test_C11_regra_desligada_volta_o_modo_anterior(r):
     r.check(len(principal) == 1 and len(cupons) == 1
             and principal[0].message == cupons[0].message, "C11.principal_e_copia",
             f"{len(principal)} {len(cupons)}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# CLASSIFICAÇÃO — a regra do dono, ponta a ponta (revisão da MR !58)
+# ══════════════════════════════════════════════════════════════════
+# Promotom 115973 (12/12): o produto só com o link da live (a "sacola
+# laranja"). O segundo produto é da mesma live, outro título.
+TV_115973 = ('(Pelo App) Smart Tv 50" Philco Qled Uhd P50cra\n\nR$ 1407\n'
+             "-Resgate todos os cupons na Live (sacola laranja) no APP e adicione pela "
+             "sacola aqui:\nhttps://s.shopee.com.br/3Vm97FCOqP\n\n-Anúncio")
+FRITADEIRA_LIVE = ("(Pelo App) Fritadeira Air Fryer Mondial 4L AFN-40\n\nR$ 219\n"
+                   "-Resgate todos os cupons na Live (sacola laranja) no APP e adicione "
+                   "pela sacola aqui:\nhttps://s.shopee.com.br/4Xk21LmZpQ\n\n-Anúncio")
+LIVE_8388256 = "https://live.shopee.com.br/live/8388256"
+# Promotom 115660: o jogo grátis da Epic (a identidade do corpus de
+# test_cupons_campanhas: amazon|url|…/free-games). O da Steam, no mesmo molde.
+EPIC_URL = "https://store.epicgames.com/pt-BR/free-games"
+EPIC_115660 = ("🎮 JOGO GRÁTIS na Epic Games\n\nResgate e fique com ele para sempre:\n"
+               "https://store.epicgames.com/pt-BR/free-games")
+STEAM_URL = "https://store.steampowered.com/app/1144200/Ready_or_Not/"
+STEAM_GRATIS = ("🎮 GRÁTIS na Steam: Ready or Not (fim de semana gratuito)\n\n"
+                "https://store.steampowered.com/app/1144200/Ready_or_Not/")
+
+
+def _onde(casos):
+    """{nome: (n principal, n cupons, chaves, textos do principal)} — cada
+    caso num cenário próprio (banco novo), pelo caminho real. As fontes são
+    as que PUBLICAM: o Samuel é fonte só imagem (config.FONTES_SO_IMAGEM) e
+    não abre post — o texto real dele vai por outra fonte."""
+    res = {}
+    for nome, mensagens in casos.items():
+        out = {}
+
+        async def corpo(c, mensagens=mensagens):
+            for n in mensagens:
+                await E.pub(n, score=6)
+            await E.drenar()
+            out["chaves"] = [E.principal_de(c, n) for n in mensagens]
+        c = E.cenario(corpo)
+        res[nome] = (len(c.no_canal(PRINCIPAL)), len(c.no_canal(CANAL)), out["chaves"],
+                     [m.message for m in c.no_canal(PRINCIPAL).values()])
+    return res
+
+
+# ── C13 ────────────────────────────────────────────────────────────
+def test_C13_produto_com_cupom_no_principal(r):
+    res = _onde({
+        "produto_com_cupom_da_fada_dos_cupons": [E.msg(
+            FADA_CUPONS, E.PRODUTO_COM_CUPOM, urls_longas=[E.PRODUTO_URL], cupons=["FONE10"])],
+        "produto_com_cupom_da_fada_promocoes": [E.msg(
+            FADA_PROMOS, E.PRODUTO_COM_CUPOM, urls_longas=[E.PRODUTO_URL], cupons=["FONE10"])],
+    })
+    for nome, (np, nc, chaves, _t) in res.items():
+        r.check(np == 1 and nc == 0 and chaves[0] is not None and chaves[0] > 0,
+                f"C13.{nome}.principal", f"{np} {nc} {chaves}")
+
+
+# ── C14 ────────────────────────────────────────────────────────────
+def test_C14_produto_pelo_link_da_live_no_principal(r):
+    res = _onde({
+        "tv_so_com_a_live_115973": [E.msg(PROMOTOM, TV_115973, urls_longas=[LIVE_8388256])],
+        "aoc_produto_e_live": [E.msg(PROMOTOM, E.AOC32, urls_longas=[E.PRODUTO_URL, E.LIVE_URL])],
+    })
+    for nome, (np, nc, chaves, _t) in res.items():
+        r.check(np == 1 and nc == 0 and chaves[0] is not None and chaves[0] > 0,
+                f"C14.{nome}.principal", f"{np} {nc} {chaves}")
+
+
+# ── C15 ────────────────────────────────────────────────────────────
+def test_C15_produtos_diferentes_na_mesma_live_sao_posts_independentes(r):
+    res = _onde({
+        "diferentes": [E.msg(PROMOTOM, TV_115973, urls_longas=[LIVE_8388256]),
+                       E.msg(PROMOTOM, FRITADEIRA_LIVE, urls_longas=[LIVE_8388256])],
+        "diferentes_outra_fonte": [E.msg(PROMOTOM, TV_115973, urls_longas=[LIVE_8388256]),
+                                   E.msg(FADA_PROMOS, FRITADEIRA_LIVE, urls_longas=[LIVE_8388256])],
+        "o_mesmo_produto_outra_fonte": [E.msg(PROMOTOM, TV_115973, urls_longas=[LIVE_8388256]),
+                                        E.msg(FADA_PROMOS, TV_115973, urls_longas=[LIVE_8388256])],
+    })
+    for nome in ("diferentes", "diferentes_outra_fonte"):
+        np, nc, chaves, textos = res[nome]
+        r.check(np == 2 and nc == 0 and len(set(chaves)) == 2 and all(k > 0 for k in chaves)
+                and any("Philco" in t for t in textos) and any("Mondial" in t for t in textos),
+                f"C15.{nome}.dois_posts_no_principal", f"{np} {nc} {chaves}")
+    np, nc, chaves, _t = res["o_mesmo_produto_outra_fonte"]
+    r.check(np == 1 and nc == 0 and len(set(chaves)) == 1,
+            "C15.o_mesmo_produto_e_um_post_so", f"{np} {nc} {chaves}")
+
+
+# ── C16 ────────────────────────────────────────────────────────────
+def test_C16_jogo_gratuito_steam_epic_no_principal(r):
+    res = _onde({
+        "epic_115660": [E.msg(PROMOTOM, EPIC_115660, urls_longas=[EPIC_URL], plat="amazon")],
+        "steam": [E.msg(PROMOTOM, STEAM_GRATIS, urls_longas=[STEAM_URL], plat="amazon")],
+    })
+    for nome, (np, nc, chaves, _t) in res.items():
+        r.check(np == 1 and nc == 0 and chaves[0] is not None and chaves[0] > 0,
+                f"C16.{nome}.principal", f"{np} {nc} {chaves}")
+
+
+# ── C17 ────────────────────────────────────────────────────────────
+def test_C17_a_linha_da_fada_no_canal_de_cupons(r):
+    import test_cupons_campanhas as K
+    res = _onde({
+        "cupom_com_codigo_ml_110373": [E.msg(PROMOTOM, E.ML_110373,
+                                             cupons=["PROMOAQU", "PROMOML"], plat="mercadolivre")],
+        "cupom_sem_codigo_17525": [E.rodada(E.FADA, E.RICO_17525)],
+        "cupom_da_live_118656": [E.msg(PROMOTOM, E.CUPOM_LIVE_118656, urls_longas=[E.LIVE_URL])],
+        "campanha_amazon_psp_19170": [K.psp_19170()],
+        "shopee_m_19409": [_campanha(FADA_CUPONS, CAMPANHA_19409)],
+        "lista_ml_118773": [E.msg(FADA_CUPONS, E.LISTA_118773, urls_longas=[E.LISTA_URL],
+                                  cupons=["TEMPROMO"], plat="mercadolivre")],
+        "cashback_19172": [K.cash_19172()],
+    })
+    for nome, (np, nc, chaves, _t) in res.items():
+        r.check(np == 0 and nc == 1 and chaves[0] is not None and chaves[0] < 0,
+                f"C17.{nome}.canal_de_cupons", f"{np} {nc} {chaves}")
 
 
 if __name__ == "__main__":

@@ -334,8 +334,11 @@ def cenario(corpo, cli=None, ligado=True):
         _isolar_loop()
         # [Canais] cada cenário é um mundo novo — os ids do fake recomeçam em
         # 1: a anotação "o worker apagou" de outro cenário não vale aqui
-        from pipeline import apagados_pelo_worker
+        from pipeline import apagados_pelo_worker, canais, transferencia
         apagados_pelo_worker._ANOTADOS.clear()
+        # e a memória da mudança de canal (pipeline.transferencia) também não
+        transferencia._EM_CURSO.clear()
+        canais._DESVIO.clear()
         c = cli or Cliente()
         modulo_client.client = c
         antes = os.environ.get("CANAL_CUPONS")
