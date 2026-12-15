@@ -17,10 +17,10 @@ comportamento.
 from __future__ import annotations
 
 import re
-from typing import List, NamedTuple, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from plataformas import registry
-from plataformas.contrato import AUSENTE
+from plataformas.contrato import AUSENTE, TipoLink
 from urllib.parse import urlparse
 from utils.urls import _cache_key, _netloc, host_canonico_campanha, chaves_canonicas_campanha
 
@@ -57,6 +57,25 @@ def _identidade_de(url: str) -> Optional[Tuple[str, str, str]]:
         return None
     return (plataforma.identificador, str(ident.id_produto),
             ident.tipo_link.value)
+
+
+def derivar_rotulos_link_produto(canonicas: Dict[str, str]) -> Dict[str, str]:
+    """
+    {link original: rótulo} para cada link cuja canônica é um PRODUTO
+    individual (_identidade_de) de uma plataforma que declara
+    `rotulo_link_produto`. A apresentação é da plataforma; a normalização
+    só diz, por link, o que ela declarou.
+    """
+    rotulos: Dict[str, str] = {}
+    for original, canonica in (canonicas or {}).items():
+        trio = _identidade_de(canonica)
+        if not trio or trio[2] != TipoLink.PRODUTO.value:
+            continue
+        plataforma = registry.resolver(canonica)
+        rotulo = getattr(plataforma, "rotulo_link_produto", None)
+        if rotulo:
+            rotulos[original] = rotulo
+    return rotulos
 
 
 def _eh_host_de_campanha(url: str) -> bool:

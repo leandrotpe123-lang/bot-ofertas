@@ -70,6 +70,10 @@ from pipeline import papel
 # Ratificada contra o corpus do canal de referência. Trocar um emoji
 # é editar esta tabela: a classificação vive em pipeline.papel e não
 # é tocada. Papel sem entrada aqui não recebe emoji.
+#
+# LINK: a setinha ⬇️ aponta para o link da linha de baixo, em toda loja
+# (decisão do dono, 15/12/2026: no lugar da sacolinha 🛍). É o mesmo
+# emoji do rótulo que a Shopee declara (plataformas/shopee).
 # ─────────────────────────────────────────────────────────────────
 _EMOJI_POR_PAPEL: Dict[str, str] = {
     papel.TITULO:   "🔥",
@@ -77,7 +81,7 @@ _EMOJI_POR_PAPEL: Dict[str, str] = {
     papel.CUPOM:    "🎟",
     papel.RESGATE:  "✅",
     papel.PARCELA:  "💳",
-    papel.LINK:     "🛍",
+    papel.LINK:     "⬇️",
     papel.VARIANTE: "🔹",
     papel.CARRINHO: "🛒",
     papel.FRETE:    "🚚",
@@ -311,6 +315,80 @@ def _aceita_link_solto(bloco) -> bool:
     return True
 
 
+# ─────────────────────────────────────────────────────────────────
+# RÓTULO PADRÃO DO LINK DE PRODUTO (Shopee, decisão do dono 15/12/2026)
+#
+# A plataforma DECLARA o rótulo (contrato: rotulo_link_produto) e a
+# normalização diz, por link, qual é o de PRODUTO
+# (norm.rotulos_link_produto). Aqui só se decide ONDE ele cabe, sem apagar
+# informação: com UM link de produto no post; troca só rótulo PURO; o link
+# colado embaixo de outro rótulo (cupom, resgate, aviso) é dele e fica.
+# ─────────────────────────────────────────────────────────────────
+
+def _rotulo_do_link(trecho: str, rotulos: Dict[str, str]) -> str:
+    """O rótulo padrão do link de PRODUTO deste trecho, ou "". A chave é a
+    URL REAL (utils.marcacao), a mesma do mapa."""
+    if not rotulos:
+        return ""
+    url, _ = marcacao.url_do_texto(trecho)
+    return rotulos.get(url, "")
+
+
+# O rótulo de link que a fonte escreve, e NADA mais: "Link produto:",
+# "Link do produto", "Link da oferta:", "Link:", "Veja aqui:". O papel LINK
+# sozinho não basta: ele também vale para frase com "link do produto" no
+# meio ("Clique no link do produto e garanta o seu…") e para a linha que a
+# fonte marcou com 🔗/🛍/⬇️ ("🔗 Oferta relâmpago") — informação.
+_RE_ROTULO_LINK_PURO = re.compile(
+    r'^(?:link(?:\s+(?:d[oa]\s+)?(?:produto|oferta))?|veja\s+aqui)\s*:?$',
+    re.I,
+)
+
+
+def _rotulo_puro(item) -> bool:
+    """A linha é SÓ o rótulo de um link — "Link produto:" (papel LINK) ou
+    um nome curto com dois-pontos ("Controle :", "Coleira:", "🔗 Compre
+    aqui:") —, e trocá-la não apaga informação. Cupom, preço, resgate,
+    carrinho e aviso nunca."""
+    texto, p, url = item
+    if url:
+        return False
+    if p not in (None, papel.VARIANTE, papel.LINK):
+        return False
+    base, _ = _separar_emoji_origem((texto or "").strip())
+    base = _RE_BULLET_PREFIXO.sub("", base).strip()
+    if p == papel.LINK and _RE_ROTULO_LINK_PURO.match(base):
+        return True
+    if not base.endswith(":"):
+        return False
+    nome = base[:-1].strip()
+    return bool(nome) and papel.eh_rotulo_curto(nome)
+
+
+def _padronizar_link_produto(saida: list, produtos: Dict[int, str]) -> list:
+    """O link de produto (índice → rótulo da plataforma) com o rótulo padrão
+    na linha de cima, num bloco próprio. Só com UM link de produto no post
+    (com vários — sabores, variantes —, o nome de cada um fica)."""
+    if len(produtos) != 1:
+        return saida
+    (i, rotulo), = produtos.items()
+    novo = (rotulo, papel.LINK, "")
+    ant = saida[i - 1] if i > 0 else None
+    if ant is None or ant[2] == _VAZIA:
+        return saida[:i] + [novo] + saida[i:]
+    if _rotulo_puro(ant):
+        antes = saida[:i - 1]
+        if antes and antes[-1][2] != _VAZIA:
+            antes = antes + [("", None, _VAZIA)]
+        return antes + [novo] + saida[i:]
+    if _eh_rotulo(ant) and not (ant[1] == papel.VARIANTE
+                                and not ant[0].rstrip().endswith(":")):
+        return saida              # o link é do rótulo de cima (cupom, resgate…): fica
+    # conteúdo (título, preço, a descrição do item com preço — "🔹 … = R$ 720"):
+    # a linha fica, e o rótulo abre o bloco do link
+    return saida[:i] + [("", None, _VAZIA), novo] + saida[i:]
+
+
 def _colar_links(itens) -> str:
     """Junta as linhas em blocos (separados por UMA linha em branco) e
     cola no bloco de cima o bloco que é só de links, quando
@@ -373,6 +451,10 @@ def montar_texto(norm: MensagemNormalizada) -> str:
 
     cupons_vistos: set = set()
 
+    # [Shopee] índice do item que é o link de PRODUTO → rótulo padrão
+    rotulos = getattr(norm, "rotulos_link_produto", None) or {}
+    produtos: Dict[int, str] = {}
+
     total_linhas = len(linhas)
 
     for idx, linha in enumerate(linhas):
@@ -408,6 +490,9 @@ def montar_texto(norm: MensagemNormalizada) -> str:
 
             for u in urls_na_linha:
 
+                rotulo = _rotulo_do_link(u, rotulos)
+                if rotulo:
+                    produtos[len(saida)] = rotulo
                 saida.append((_url_publicada(u, mapa, so_url=True), None, _SO_URL))
 
             continue
@@ -429,6 +514,8 @@ def montar_texto(norm: MensagemNormalizada) -> str:
         # Linha que, sem estilo, ficou só URL (fonte com "**https://…**").
         so_url = not _RE_URL_RENDER.sub("", l).strip()
         if so_url:
+            if len(urls_na_linha) == 1 and _rotulo_do_link(urls_na_linha[0], rotulos):
+                produtos[len(saida)] = _rotulo_do_link(urls_na_linha[0], rotulos)
             saida.append((l, None, _SO_URL))
             continue
 
@@ -516,6 +603,16 @@ def montar_texto(norm: MensagemNormalizada) -> str:
         primeiro = (p == papel.GATILHO)
 
         tem_url = "inline" if _RE_URL_RENDER.search(l) else ""
+        do_produto = [u for u in urls_na_linha if _rotulo_do_link(u, rotulos)]
+        so_rotulo = _RE_URL_RENDER.sub("", l).strip()
+        if (tem_url and len(urls_na_linha) == 1 and len(do_produto) == 1
+                and _rotulo_puro((so_rotulo, p, ""))):
+            # "-Link produto: <link>" → o rótulo e o link em linhas próprias
+            saida.append((so_rotulo, p, ""))
+            produtos[len(saida)] = _rotulo_do_link(do_produto[0], rotulos)
+            saida.append((_url_publicada(do_produto[0], mapa, so_url=True), None, _SO_URL))
+            continue
         saida.append((l, p, tem_url))
 
+    saida = _padronizar_link_produto(saida, produtos)
     return _colar_links(saida).strip()

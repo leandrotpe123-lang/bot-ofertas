@@ -94,3 +94,9 @@ class MensagemNormalizada:
     # que conhece a plataforma de cada link —, lidos pela identidade, que
     # dá a cada item a âncora que ele teria sozinho. Vazio fora da mista.
     itens_sem_codigo: List[Tuple[str, str]] = field(default_factory=list)
+    # [Shopee, 15/12/2026] Link ORIGINAL (a chave do mapa) → o rótulo
+    # padrão que a plataforma DECLARA para o link de PRODUTO
+    # (rotulo_link_produto). Só link cuja canônica é produto, só de
+    # plataforma que declara. Derivado pela normalização — que conhece a
+    # plataforma de cada link —, aplicado pela montagem. Vazio = nada muda.
+    rotulos_link_produto: Dict[str, str] = field(default_factory=dict)
