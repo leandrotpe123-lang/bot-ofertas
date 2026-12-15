@@ -112,7 +112,8 @@ def decidir(norm, montada, score: int, estado: dict | None,
             composicao: str | None = None,
             retencao: bool = False,
             mesma_fonte: bool | None = None,
-            so_imagem: bool = False) -> Decisao:
+            so_imagem: bool = False,
+            cupom_com_destino: bool = False) -> Decisao:
     """Decide a ação para um candidato: PUBLICAR (sem estado vivo),
     EVOLUIR ou IGNORAR (com estado). Não executa nada.
 
@@ -160,7 +161,15 @@ def decidir(norm, montada, score: int, estado: dict | None,
     mídia, com a trava de composição de [24423]. Ciclo morto não muda
     (edição → IGNORAR; mensagem nova → PUBLICAR, que o portão de criação
     da publicação barra). False preserva byte a byte o comportamento
-    anterior."""
+    anterior.
+
+    [ML lista] `cupom_com_destino` é FATO do orquestrador: o candidato é
+    CUPOM e DECLARA destino (a lista de cada cupom). Só age com `so_imagem`
+    — a ÚNICA exceção à fonte só imagem (decisão do dono, 14/12/2026: "se
+    tiver lista, eu preciso do link da lista"): cupom com destino sobre post
+    que NÃO exibe destino, sem perder o que o post exibe → DESTINO_PREVALECE,
+    a mesma regra de qualquer fonte. False preserva byte a byte o
+    comportamento anterior."""
     if not estado:
         return Decisao(PUBLICAR, "SEM_ESTADO")
 
@@ -235,6 +244,22 @@ def decidir(norm, montada, score: int, estado: dict | None,
     if so_imagem:
         if composicao in ("REDUZ", "PARCIAL") or retencao:
             trocar_midia, motivo_midia = False, PRESERVA_COMPOSICAO
+        # [ML lista] A ÚNICA exceção (dono, 14/12/2026): a LISTA de cupom
+        # que o post ainda não exibe — a mesma regra DESTINO > MECANISMO da
+        # DECISÃO 0 abaixo, nas mesmas travas (composição, teto). Caso real
+        # 14/12 18:00: o post 47326 seguiu com o `/sec/` enquanto as listas
+        # do Samuel 133298 já estavam convertidas. Renascimento,
+        # sincronização, evolução por score: nunca, como antes.
+        if (cupom_com_destino and destino_candidato and destino_post is False
+                and composicao not in ("REDUZ", "PARCIAL")):
+            if edit_count >= _MAX_EDITS:
+                return _com_midia(Decisao(IGNORAR, "EVOLUCAO_LIMITE_ATINGIDO",
+                                          na_janela=na_janela,
+                                          score_atual=score_atual))
+            return _com_midia(Decisao(
+                EVOLUIR, "DESTINO_PREVALECE", novo_score=score,
+                exigir_imagem=fato_midia, permite_substituir=True,
+                na_janela=na_janela, score_atual=score_atual))
         return _com_midia(Decisao(IGNORAR, "FONTE_SO_IMAGEM",
                                   na_janela=na_janela,
                                   score_atual=score_atual))
