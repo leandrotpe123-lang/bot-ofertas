@@ -2886,7 +2886,11 @@ def _reinjecao():
     return reinjecao
 
 
-def test_105_reinjecao_uma_por_mensagem_pelo_ponto_de_entrada(r):
+def test_105_reinjecao_em_serie_pelo_ponto_de_entrada(r):
+    """A nova passagem entra pelo ponto de entrada como EDIÇÃO, com a versão
+    atual buscada na fonte e contexto vazio. Uma agendada por vez; a que
+    falhar de novo pede a próxima da série (tests/test_reinjecao_serie.py:
+    a série inteira, Fada 19526)."""
     rj = _reinjecao()
     if not r.check(rj is not None, "105.modulo_existe"):
         return
@@ -2902,31 +2906,41 @@ def test_105_reinjecao_uma_por_mensagem_pelo_ponto_de_entrada(r):
         entregues.append((evento, is_edit))
         herdado.append(transitorio._ATUAL.get())
 
+    esperas = []
+
+    async def dormir(s):
+        esperas.append(s)
+        await asyncio.sleep(0)
+
     async def rodar():
         transitorio.abrir().motivo = "nao_visto"     # o contexto da passagem que falhou
         rj._resetar_para_teste()
         rj.instalar(cli, {int(chat): object()}, despachar)
-        antes = rj._ESPERA_S
-        rj._ESPERA_S = 0
+        antes = rj._dormir
+        rj._dormir = dormir
         try:
             a = rj.agendar(chat, 116418, "nao_visto")
+            dup = rj.agendar(chat, 116418, "nao_visto")   # outra falha com a passagem agendada
             await asyncio.sleep(0.05)
             b = rj.agendar(chat, 116418, "nao_visto")     # a reinjetada falhou de novo
             await asyncio.sleep(0.05)
             c = rj.agendar(chat, 999, "nao_visto")         # apagada na fonte
             await asyncio.sleep(0.05)
         finally:
-            rj._ESPERA_S = antes
-        return a, b, c
-    a, b, c = asyncio.run(rodar())
+            rj._dormir = antes
+        return a, dup, b, c
+    a, dup, b, c = asyncio.run(rodar())
     ev = entregues[0][0] if entregues else None
-    r.check(a is True and b is False and c is True and len(entregues) == 1,
-            "105.uma_reinjecao_so", (a, b, c, len(entregues)))
+    r.check(a is True and dup is False and b is True and c is True and len(entregues) == 2,
+            "105.uma_agendada_por_vez_e_a_serie_segue", (a, dup, b, c, len(entregues)))
+    r.check(esperas == list(rj._ESPERAS_S[:2]) + [rj._ESPERAS_S[0]],
+            "105.esperas_da_serie", esperas)
     r.check(ev is not None and type(ev).__name__ == "EventoRecuperado"
             and ev.message is msg and ev.via == "TRANSITORIA" and entregues[0][1] is True,
             "105.evento_recuperado_como_edicao", (ev, entregues[:1]))
-    r.check(cli.pedidos == [[116418], [999]], "105.busca_a_mensagem_na_fonte", cli.pedidos)
-    r.check(herdado == [None], "105.nao_herda_o_contexto_da_que_falhou", herdado)
+    r.check(cli.pedidos == [[116418], [116418], [999]], "105.busca_a_mensagem_na_fonte",
+            cli.pedidos)
+    r.check(herdado == [None, None], "105.nao_herda_o_contexto_da_que_falhou", herdado)
     # não instalado / encerrando → nada
     rj._resetar_para_teste()
     r.check(rj.agendar(chat, 1, "nao_visto") is False, "105.sem_instalar_nada")
@@ -2940,8 +2954,8 @@ def test_105_reinjecao_uma_por_mensagem_pelo_ponto_de_entrada(r):
     # memória limitada
     rj.instalar(cli, {int(chat): object()}, despachar)
     for i in range(rj._MAX_LEMBRADAS + 10):
-        rj._lembrar((chat, i))
-    r.check(len(rj._FEITAS) == rj._MAX_LEMBRADAS, "105.memoria_limitada", len(rj._FEITAS))
+        rj._serie((chat, i, "conversao"))
+    r.check(len(rj._SERIES) == rj._MAX_LEMBRADAS, "105.memoria_limitada", len(rj._SERIES))
     rj._resetar_para_teste()
 
 
