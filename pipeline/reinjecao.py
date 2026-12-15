@@ -39,10 +39,27 @@ COMO — o mesmo caminho de pipeline.sucessao e pipeline.completude
      edição de quem não é líder. Se falhar de novo, ela mesma pede a
      próxima passagem da série.
 
+A TENTATIVA EM VOO (revisão do !57): a tentativa é da série do agendamento
+até ser ENTREGUE à lane — espera, busca na fonte e entrega. Durante todo
+esse tempo:
+  - `concluir` a cancela, também no meio da busca; se a biblioteca engolir o
+    cancelamento, a tentativa vê, ao voltar da busca, que não é mais a da
+    série, e não entrega nada;
+  - `agendar` não abre outra (uma por vez) nem gasta tentativa.
+Só na entrega ela deixa de ser a agendada — sem await até a lane: a
+própria passagem reinjetada, se falhar de novo, pede a próxima.
+A VERSÃO: a lane da origem processa na ordem de ADMISSÃO
+(orchestrator_fila). Toda admissão registra a versão da mensagem
+(`admitida`: edit_date, ou date). A busca que volta com uma versão MAIS
+VELHA que uma já admitida — a edição natural chegou enquanto a busca
+estava no ar — não é entregue: na lane, ela rodaria DEPOIS da mais nova e
+o post voltaria para trás. A série segue (a próxima tentativa busca de
+novo).
+
 LIMITES:
   - uma passagem agendada por vez, por mensagem: a falha que chega com a
-    passagem já agendada (outra edição da fonte) não agenda outra nem gasta
-    tentativa;
+    passagem já agendada ou em voo (outra edição da fonte) não agenda outra
+    nem gasta tentativa;
   - a série tem len(_ESPERAS_S) passagens e cabe na vida da oferta
     (vida_oferta.VIDA_OFERTA_S): esgotada, desiste — a edição natural da
     fonte continua valendo, e a que converter encerra a série;
@@ -54,7 +71,7 @@ LIMITES:
     se reagendaria para sempre;
   - por processo, nada em disco: um reinício esquece a série — a passagem
     natural seguinte (edição da fonte) continua valendo. Memória limitada
-    (_MAX_LEMBRADAS séries);
+    (_MAX_LEMBRADAS séries; _MAX_VERSOES versões admitidas);
   - não instalado (testes, processo sem cliente) ou encerrando: nada;
   - como EDIÇÃO, a passagem não cruza o que é só de mensagem nova — a
     trava de flood de reativação (deduplicacao: a única recusa de lá) e
@@ -82,7 +99,7 @@ from logger import log_sys
 from pipeline.completude import EventoRecuperado
 from pipeline.identidade import username_de
 
-__all__ = ["VIA", "instalar", "agendar", "concluir"]
+__all__ = ["VIA", "instalar", "agendar", "concluir", "admitida"]
 
 VIA = "TRANSITORIA"
 
@@ -96,6 +113,7 @@ VIA = "TRANSITORIA"
 _ESPERAS_S = (15.0, 45.0, 120.0, 300.0, 600.0, 1200.0)
 
 _MAX_LEMBRADAS = 2048
+_MAX_VERSOES = 4096
 
 # A série da conversão (transitorio.MOTIVOS) — a que `concluir` encerra.
 _CONVERSAO = "conversao"
@@ -106,7 +124,8 @@ _dormir = asyncio.sleep
 
 class _Serie:
     """As novas passagens de UMA mensagem: quantas já foram agendadas e a
-    que está esperando (None = nenhuma)."""
+    que está em voo — esperando, buscando na fonte ou entregando (None =
+    nenhuma)."""
     __slots__ = ("tentativas", "tarefa", "desistiu")
 
     def __init__(self) -> None:
@@ -117,6 +136,7 @@ class _Serie:
 
 _estado: dict = {"cliente": None, "entidades": {}, "despachar": None}
 _SERIES: "OrderedDict[tuple, _Serie]" = OrderedDict()   # (chat, msg, família) → série
+_ADMITIDAS: "OrderedDict[tuple, float]" = OrderedDict()  # (chat, msg) → versão mais nova
 _TAREFAS: set = set()
 
 
@@ -137,7 +157,42 @@ def _resetar_para_teste() -> None:
         t.cancel()
     _TAREFAS.clear()
     _SERIES.clear()
+    _ADMITIDAS.clear()
     _estado.update(cliente=None, entidades={}, despachar=None)
+
+
+def _versao(mensagem) -> Optional[float]:
+    """A versão da mensagem: a data da última edição, ou a da criação.
+    None quando não há (o chamador não compara)."""
+    try:
+        quando = getattr(mensagem, "edit_date", None) or getattr(mensagem, "date", None)
+        return quando.timestamp() if quando is not None else None
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
+def admitida(event) -> None:
+    """A ADMISSÃO de um evento na lane da origem (orchestrator_fila, logo
+    depois de criar a task — a lane processa nessa ordem): guarda a versão
+    mais nova admitida da mensagem. Nunca levanta."""
+    try:
+        v = _versao(event.message)
+        if v is None:
+            return
+        chave = (str(event.chat_id), int(event.message.id))
+        if v > _ADMITIDAS.get(chave, float("-inf")):
+            _ADMITIDAS[chave] = v
+        _ADMITIDAS.move_to_end(chave)
+        while len(_ADMITIDAS) > _MAX_VERSOES:
+            _ADMITIDAS.popitem(last=False)
+    except Exception:                                   # noqa: BLE001
+        pass
+
+
+def _mais_velha(chat: str, msg_id: int, mensagem) -> bool:
+    """A versão buscada é mais velha que uma já admitida para a lane?"""
+    v, vista = _versao(mensagem), _ADMITIDAS.get((str(chat), int(msg_id)))
+    return v is not None and vista is not None and v < vista
 
 
 def _familia(motivo: str) -> str:
@@ -204,25 +259,38 @@ def concluir(chat, msg_id: int) -> None:
                  f"({serie.tentativas} nova(s) passagem(ns))")
 
 
-def _soltar(chave: tuple) -> None:
-    """A espera da tarefa corrente acabou: ela deixa de ser a agendada."""
+def _em_voo(chave: tuple) -> Optional[_Serie]:
+    """A série desta chave, se a tarefa corrente ainda é a tentativa dela;
+    None se a série acabou (concluir) ou já é de outra tentativa."""
     serie = _SERIES.get(chave)
     if serie is not None and serie.tarefa is asyncio.current_task():
+        return serie
+    return None
+
+
+def _soltar(chave: tuple) -> None:
+    """A tentativa corrente deixa de ser a agendada da série."""
+    serie = _em_voo(chave)
+    if serie is not None:
         serie.tarefa = None
 
 
 async def _reinjetar(chave: tuple, motivo: str, espera: float) -> None:
+    """Espera, busca a versão atual na fonte e a ENTREGA ao ponto de entrada.
+    Até a entrega a tentativa é a da série (concluir a cancela; agendar não
+    abre outra)."""
     chat, msg_id, _familia_ = chave
     await _dormir(espera)
-    _soltar(chave)
     if g._encerrando:
+        _soltar(chave)
         return
     try:
         ent = _estado["entidades"].get(int(chat))
         if ent is None:
             log_sys.warning(f"🔁 [REINJECAO] {_nome(chat)} id={msg_id} — fonte não monitorada: "
                             f"nada reinjetado")
-            _SERIES.pop(chave, None)
+            if _em_voo(chave) is not None:
+                _SERIES.pop(chave, None)
             return
         msgs = await _estado["cliente"].get_messages(ent, ids=[msg_id])
     except asyncio.CancelledError:
@@ -231,7 +299,15 @@ async def _reinjetar(chave: tuple, motivo: str, espera: float) -> None:
         # A busca falhou, a conversão não: a série segue (gasta a vez).
         log_sys.error(f"❌ [REINJECAO] {_nome(chat)} id={msg_id}: busca na fonte "
                       f"{type(e).__name__}: {e}")
-        agendar(chat, msg_id, motivo)
+        if _em_voo(chave) is not None:
+            _soltar(chave)
+            agendar(chat, msg_id, motivo)
+        return
+    # Daqui até a entrega não há await: nada se intercala.
+    serie = _em_voo(chave)
+    if serie is None:
+        log_sys.info(f"🔁 [REINJECAO] {_nome(chat)} id={msg_id} — a série acabou durante a "
+                     f"busca: nada reinjetado")
         return
     m = (msgs or [None])[0]
     if m is None or getattr(m, "action", None) is not None:
@@ -239,9 +315,15 @@ async def _reinjetar(chave: tuple, motivo: str, espera: float) -> None:
                      f"fonte: nada reinjetado")
         _SERIES.pop(chave, None)
         return
-    serie = _SERIES.get(chave)
-    vez = f" {serie.tentativas}/{len(_ESPERAS_S)}" if serie is not None else ""
-    log_sys.info(f"🔁 [REINJECAO] {_nome(chat)} id={msg_id} — reinjetada ({motivo}){vez}")
+    serie.tarefa = None                 # entregue: a passagem pede a próxima, se falhar
+    if _mais_velha(chat, msg_id, m):
+        # Uma edição mais nova já foi admitida: esta versão rodaria DEPOIS dela.
+        log_sys.info(f"🔁 [REINJECAO] {_nome(chat)} id={msg_id} — a versão buscada é mais "
+                     f"velha que a já admitida: não reinjeta, a série segue")
+        agendar(chat, msg_id, motivo)
+        return
+    log_sys.info(f"🔁 [REINJECAO] {_nome(chat)} id={msg_id} — reinjetada ({motivo}) "
+                 f"{serie.tentativas}/{len(_ESPERAS_S)}")
     try:
         await _estado["despachar"](EventoRecuperado(m, via=VIA), is_edit=True)
     except asyncio.CancelledError:

@@ -50,6 +50,7 @@ import time
 import globals as g
 import medicao_desempenho
 from logger import log_sys
+from pipeline import reinjecao
 from pipeline.orchestrator_pipeline import _pipeline
 from pipeline.vida_oferta import VIDA_OFERTA_S
 from utils.uma_por_vez import uma_por_vez
@@ -131,6 +132,9 @@ async def _enfileirar(event, is_edit: bool) -> None:
     g._buf.add(tarefa)
     tarefa.add_done_callback(g._buf.discard)
     medicao_desempenho.admitida(tarefa)     # [P0] hora da admissão (sem await)
+    # A versão admitida da mensagem, na ORDEM da lane: a nova passagem
+    # transitória não entrega versão mais velha que esta (pipeline.reinjecao).
+    reinjecao.admitida(event)
 
 
 async def _nada() -> None:
