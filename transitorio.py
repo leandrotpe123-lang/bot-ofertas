@@ -12,8 +12,9 @@ mensagem morria como NORMALIZACAO_VAZIA, sem outra passagem.
 COMO: o pipeline ABRE um pedido por mensagem (`abrir`, antes de
 normalizar); a plataforma, lá no fundo da conversão, PEDE (`pedir`) com
 um dos motivos da lista fechada. Havendo pedido — a mensagem terminou sem
-nenhum link convertido, ou com parte deles —, o pipeline agenda UMA nova
-passagem (pipeline.reinjecao). O canal é um ContextVar com um objeto mutável: as
+nenhum link convertido, ou com parte deles —, o pipeline agenda a próxima
+nova passagem da série (pipeline.reinjecao); sem pedido, a série acaba. O
+canal é um ContextVar com um objeto mutável: as
 tarefas filhas da conversão (asyncio.gather) copiam o contexto e veem o
 MESMO pedido; mensagens diferentes, cada uma na sua tarefa, nunca se
 misturam.

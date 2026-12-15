@@ -23,8 +23,9 @@ da curadoria, deduplicação, montagem, publicação) e o log são falsos.
   02  EDIÇÃO: sem idempotência, sem origem-já-publicada, sem deduplicação;
       enriquecer_edicao; o portão de fontes vale; chega a enviar com
       is_edit=True
-  03  NORMALIZACAO_VAZIA com pedido transitório agenda UMA reinjeção; sem
-      pedido, nenhuma
+  03  NORMALIZACAO_VAZIA com pedido transitório agenda a próxima nova
+      passagem da série; sem pedido, conclui a série (pipeline.reinjecao);
+      erro na normalização, nenhum dos dois
   04  a reinjeção da curadoria (prova no banco) pula a idempotência
 
     python tests/test_pipeline_caminhos.py
@@ -144,6 +145,9 @@ class Camadas:
     def agendar(self, chat, mid, motivo):
         self.chamadas.append(("reinjecao.agendar", chat, mid, motivo))
 
+    def concluir(self, chat, mid):
+        self.chamadas.append(("reinjecao.concluir", chat, mid))
+
 
 class Log:
     def __init__(self):
@@ -177,7 +181,7 @@ def executar(caminho, mid, *, is_edit=False, via=None, **kw):
     op.fontes = _pytypes.SimpleNamespace(portao=cam.fontes_portao, so_imagem=cam.so_imagem)
     op.curadoria = _pytypes.SimpleNamespace(portao=cam.portao, reinjecao=cam.reinjecao)
     op.deve_enviar_async, op.montar, op.enviar = cam.deve_enviar, cam.montar, cam.enviar
-    op.reinjecao = _pytypes.SimpleNamespace(agendar=cam.agendar)
+    op.reinjecao = _pytypes.SimpleNamespace(agendar=cam.agendar, concluir=cam.concluir)
     op.log_sys = log
     buf, w = set(g._buf), g._w_ativos
     g._buf.clear()
@@ -208,17 +212,20 @@ def _entrou(mid, edit=False):
 def _novo_ate(mid, ponto):
     seq = [("ingerir", mid), ("apagada", CHAT, mid), ("curadoria.reinjecao", mid),
            ("checar_e_marcar", f"{CHAT}:{mid}"), ("destino_vivo", CHAT, mid),
-           ("normalizar", mid), ("enriquecer", mid),
+           ("normalizar", mid),
+           # sem pedido transitório: a série de novas passagens acabou
+           ("reinjecao.concluir", CHAT, mid),
+           ("enriquecer", mid),
            ("fontes.portao", mid, _Enr.ofertas, mid),
            ("portao", f"ENR:{mid}", False, "texto da fonte", None),
            ("fontes.so_imagem", CHAT),
            ("deve_enviar", f"ENR:{mid}"), ("montar", mid),
            ("enviar", f"MONTADA:{mid}", f"ENR:{mid}", False)]
     if ponto == "so_imagem":            # SÓ IMAGEM: sem deduplicação
-        return seq[:10] + seq[11:]
+        return seq[:11] + seq[12:]
     fim = {"ingerir": 1, "apagada": 2, "checar_e_marcar": 4, "destino_vivo": 5,
-           "normalizar": 6, "fontes": 8, "portao": 9, "deve_enviar": 11, "montar": 12,
-           "enviar": 13}[ponto]
+           "normalizar": 6, "vazia": 7, "fontes": 9, "portao": 10, "deve_enviar": 12,
+           "montar": 13, "enviar": 14}[ponto]
     return seq[:fim]
 
 
@@ -229,7 +236,7 @@ def test_01_caminhos_da_mensagem_nova(r):
         "JA_PROCESSADO": ("checar_e_marcar", [None]),
         "ORIGEM_JA_PUBLICADA": ("destino_vivo", [None]),
         "ERRO_NORMALIZAR": ("normalizar", ["entrou", ("error", "❌ normalizar: normalização quebrou")]),
-        "NORMALIZACAO_VAZIA": ("normalizar", ["entrou", None]),
+        "NORMALIZACAO_VAZIA": ("vazia", ["entrou", None]),
         "FONTES": ("fontes", ["entrou"]),
         "CURADORIA": ("portao", ["entrou"]),
         "DEDUP": ("deve_enviar", ["entrou", None]),
@@ -261,12 +268,12 @@ def test_02_edicao_sem_idempotencia_sem_dedup(r):
         mid = 7100 + i
         chamadas, linhas = executar(caminho, mid, is_edit=True)
         esperado = [("ingerir", mid), ("apagada", CHAT, mid), ("normalizar", mid),
-                    ("enriquecer_edicao", mid),
+                    ("reinjecao.concluir", CHAT, mid), ("enriquecer_edicao", mid),
                     ("fontes.portao", mid, _Enr.ofertas, mid),
                     ("portao", f"ENR_EDICAO:{mid}", True, "texto da fonte", None),
                     ("montar", mid), ("enviar", f"MONTADA:{mid}", f"ENR_EDICAO:{mid}", True)]
         if caminho == "FONTES":           # a edição barrada para no portão de fontes
-            esperado = esperado[:5]
+            esperado = esperado[:6]
         r.check(chamadas == esperado, f"02.{caminho}.edicao_vai_a_publicacao", f"{chamadas}")
         r.check(linhas == [_entrou(mid, edit=True)], f"02.{caminho}.log", f"{linhas}")
 
@@ -274,25 +281,32 @@ def test_02_edicao_sem_idempotencia_sem_dedup(r):
 def test_03_normalizacao_vazia_e_o_pedido_transitorio(r):
     chamadas, _ = executar("NORMALIZACAO_VAZIA", 7200, pedido="nao_visto")
     r.check(chamadas[-1] == ("reinjecao.agendar", CHAT, 7200, "nao_visto")
-            and sum(c[0] == "reinjecao.agendar" for c in chamadas) == 1,
+            and sum(c[0] == "reinjecao.agendar" for c in chamadas) == 1
+            and not any(c[0] == "reinjecao.concluir" for c in chamadas),
             "03.com_pedido_agenda_uma", f"{chamadas}")
     chamadas, _ = executar("NORMALIZACAO_VAZIA", 7201)
-    r.check(not any(c[0] == "reinjecao.agendar" for c in chamadas), "03.sem_pedido_nada",
+    r.check(not any(c[0] == "reinjecao.agendar" for c in chamadas)
+            and chamadas[-1] == ("reinjecao.concluir", CHAT, 7201), "03.sem_pedido_conclui",
             f"{chamadas}")
     chamadas, _ = executar("NORMALIZACAO_VAZIA", 7202, pedido="motivo_fora_da_lista")
-    r.check(not any(c[0] == "reinjecao.agendar" for c in chamadas),
-            "03.motivo_fora_da_lista_nada", f"{chamadas}")
+    r.check(not any(c[0] == "reinjecao.agendar" for c in chamadas)
+            and chamadas[-1] == ("reinjecao.concluir", CHAT, 7202),
+            "03.motivo_fora_da_lista_conclui", f"{chamadas}")
+    # a normalização quebrou: nem agenda nem conclui (não se sabe o motivo)
+    chamadas, _ = executar("ERRO_NORMALIZAR", 7203, pedido="nao_visto")
+    r.check(not any(c[0].startswith("reinjecao.") for c in chamadas),
+            "03.erro_na_normalizacao_nada", f"{chamadas}")
 
 
 def test_05_parte_dos_links_com_pedido_transitorio(r):
     """Produção 14/12/2026, Fada 19515: dois links, um converteu e a lista
     do ML não abria ainda (vitrine_sem_item). A mensagem SEGUE com o que
-    converteu e ganha UMA nova passagem — que pode trazer a lista e editar o
-    post. Sem pedido, nada muda."""
+    converteu e ganha a nova passagem — que pode trazer a lista e editar o
+    post. Sem pedido, a série acaba (concluir) e o resto não muda."""
     chamadas, _ = executar("CONCLUSAO", 7400, pedido="vitrine_sem_item")
     esperado = _novo_ate(7400, "enviar")
-    esperado.insert(esperado.index(("normalizar", 7400)) + 1,
-                    ("reinjecao.agendar", CHAT, 7400, "vitrine_sem_item"))
+    esperado[esperado.index(("reinjecao.concluir", CHAT, 7400))] = (
+        "reinjecao.agendar", CHAT, 7400, "vitrine_sem_item")
     r.check(chamadas == esperado, "05.segue_e_agenda_uma", f"{chamadas}")
     chamadas, _ = executar("CONCLUSAO", 7401, is_edit=True, pedido="vitrine_sem_item")
     r.check(chamadas.count(("reinjecao.agendar", CHAT, 7401, "vitrine_sem_item")) == 1

@@ -90,23 +90,22 @@ async def _pipeline(event, is_edit: bool = False) -> None:
     except Exception as e:
         log_sys.error(f"❌ normalizar: {e}")
         return
+    # Conversão TRANSITÓRIA (pipeline.reinjecao) — nenhum link convertido,
+    # ou PARTE deles (a lista do ML ainda não abre — Fada 19515, 14/12/2026):
+    # a próxima nova passagem da série pelo ponto de entrada, que pode trazer
+    # o link que faltou e editar o post (o dono: "se tiver lista, eu preciso
+    # do link da lista"); a mensagem segue agora com o que converteu. SEM
+    # pedido, a série desta mensagem acabou: a falha seguinte abre outra
+    # (Fada 19526, 15/12/2026 — a edição que trouxe o VALEPROMOS).
+    if pedido.motivo:
+        reinjecao.agendar(bruta.chat, msg_id, pedido.motivo)
+    else:
+        reinjecao.concluir(bruta.chat, msg_id)
     if norm is None:
         log_sys.info(
             f"🧭 TL | id={msg_id} chat={bruta.chat} | DESCARTE | "
             f"motivo=NORMALIZACAO_VAZIA")
-        # Nenhum link convertido e a conversão disse que o motivo passa
-        # sozinho (atraso do ML): UMA nova passagem pelo ponto de entrada
-        # (pipeline.reinjecao). Sem pedido, o descarte é o de sempre.
-        if pedido.motivo:
-            reinjecao.agendar(bruta.chat, msg_id, pedido.motivo)
         return
-    # PARTE dos links não converteu por um motivo que passa sozinho (a
-    # lista do ML ainda não abre — Fada 19515, 14/12/2026): a mensagem segue
-    # agora com o que converteu e ganha a MESMA nova passagem, que pode
-    # trazer o link que faltou e editar o post (o dono: "se tiver lista, eu
-    # preciso do link da lista"). Uma por mensagem (pipeline.reinjecao).
-    if pedido.motivo:
-        reinjecao.agendar(bruta.chat, msg_id, pedido.motivo)
 
     # ── Camada 3a: Enriquecimento (derivados prontos p/ consumo) ─
     #   Roda em AMBOS os caminhos. A edição usa a porta PURA (derivar),
