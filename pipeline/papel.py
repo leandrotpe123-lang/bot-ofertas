@@ -236,7 +236,10 @@ _PAPEL_DO_EMOJI_ORIGEM = {
     "🚚": "frete",
     "💳": "parcela",
     **dict.fromkeys("💵💰💲", "preco"),
-    **dict.fromkeys("🛍🔗", "link"),
+    # ⬇ é o emoji do link na paleta (decisão do dono, 15/12/2026): o post
+    # que volta como fonte (grupo de teste) mantém o papel. 🛍 era o de
+    # antes e segue reconhecido.
+    **dict.fromkeys("⬇🛍🔗", "link"),
 }
 
 # Vocabulário de emoji da ORIGEM — usado só para detectar que o

@@ -26,7 +26,8 @@ Segurança (nada se perde):
   · só troca rótulo PURO (o "Link produto:", ou um nome curto com ":"):
     linha com cupom, preço, resgate ou aviso nunca é apagada — se o link
     do produto está colado embaixo dela, ele é dela e fica como está;
-  · fora da Shopee, nada muda.
+  · fora da Shopee o rótulo não é inserido nem trocado (a setinha ⬇️ é o
+    emoji da paleta para a linha de link em toda loja — test_visual_padrao 23).
 
   P01  derivação por link: produto Shopee → rótulo; página de cupons,
        campanha e outra plataforma → nada
@@ -37,9 +38,9 @@ Segurança (nada se perde):
        próprio); embaixo da descrição do item com preço (Fumotom 58970: a
        linha fica, o rótulo vem depois); link em negrito; colado no título
   P04  nada muda: dois links de produto (sabores), produto de outra
-       plataforma, rótulo com informação acima (cupom R$ 90 OFF, frase longa,
-       aviso VIP), cupom na mesma linha, post só com a página de cupons, sem
-       rótulo declarado
+       plataforma (com e sem rótulo), rótulo com informação acima (cupom
+       R$ 90 OFF, frase longa, aviso VIP), cupom na mesma linha, post só
+       com a página de cupons, sem rótulo declarado
   P05  idempotente: montar de novo a saída dá a mesma saída
   P06  o contrato da plataforma: só a Shopee declara o rótulo
   P07  caminho completo: normalizar() (resolvedor com a canônica de cada
@@ -190,11 +191,17 @@ def test_P04_nada_muda(r):
     saida = montar(md, [SABOR_A, SABOR_B])
     r.check("Khaotic" in saida and "Pacific Punch" in saida and ROTULO not in saida,
             "P04.dois_produtos", repr(saida))
-    # produto de OUTRA plataforma: o 🛍 de sempre
+    # produto de OUTRA plataforma: o rótulo da fonte fica como está — a
+    # setinha é a da paleta, a mesma em toda loja (test_visual_padrao 23)
     md = f"🔥 Raquete X\n\n✅ R$ 271\n\n-Link produto:\n{ML_PRODUTO}"
     saida = montar(md, [ML_PRODUTO])
-    r.check(saida == f"🔥 Raquete X\n\n💵 R$ 271\n\n🛍 Link produto:\n{PUB[ML_PRODUTO]}",
+    r.check(saida == f"🔥 Raquete X\n\n💵 R$ 271\n\n⬇️ Link produto:\n{PUB[ML_PRODUTO]}",
             "P04.mercado_livre", repr(saida))
+    # …e, sem rótulo na fonte, a montagem não inventa um fora da Shopee
+    md = f"🔥 Raquete X\n\n✅ R$ 271\n{ML_PRODUTO}"
+    saida = montar(md, [ML_PRODUTO])
+    r.check(saida == f"🔥 Raquete X\n\n💵 R$ 271\n{PUB[ML_PRODUTO]}" and "Link produto" not in saida,
+            "P04.mercado_livre_sem_rotulo", repr(saida))
     # rótulo com informação logo acima: o link é dele
     md = (f"🔥 Smart TV 50\" Philco QLED\n\n✅ R$ 1517\n"
           f"🎟 Resgate cupom R$ 90 OFF aqui:\n{PRODUTO}")

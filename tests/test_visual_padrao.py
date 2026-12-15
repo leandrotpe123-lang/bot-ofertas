@@ -78,7 +78,7 @@ from utils.marcacao import sem_estilo                           # noqa: E402
 DADOS = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                      "dados", "visual_posts_reais.json")
 _RE_URL = re.compile(r'https?://[^\s\)\]>,"\'<​‌‍⁠]+')
-PALETA = ("🔥", "💵", "🎟", "✅", "💳", "🛍", "🔹", "🛒", "🚚", "⚠️")
+PALETA = ("🔥", "💵", "🎟", "✅", "💳", "⬇️", "🔹", "🛒", "🚚", "⚠️")
 
 
 def montar(md, codigos=(), mapa=None):
@@ -365,7 +365,7 @@ def test_13_corpus_real_so_o_visual_muda(r):
                 dono = next((x for x in reversed(ls[:i - 1])
                              if x.strip() and not _RE_URL.fullmatch(x)), "")
                 rotulo = dono.rstrip().endswith(":") or dono.startswith(
-                    ("✅", "🛒", "🛍", "🔹", "⚠️"))
+                    ("✅", "🛒", "⬇️", "🔹", "⚠️"))
                 r.check(not rotulo or f"{ls[i - 1]}\n{ls[i]}" in antes,
                         f"13.{nome}.link_colado_em_rotulo", f"{ls[i - 1]} / {ls[i]}")
         # idempotência: montar de novo o texto montado não muda nada
@@ -392,7 +392,7 @@ def test_14_corpus_real_estilo_samuel(r):
             link_na_linha = bool(_RE_URL.search(ult)) and not _RE_URL.fullmatch(ult)
             dono = next((x for x in reversed(bloco) if not _RE_URL.fullmatch(x)), "")
             de_rotulo = bool(_RE_URL.fullmatch(ult)) and (
-                dono.rstrip().endswith(":") or dono.startswith(("✅", "🛒", "🛍", "🔹", "⚠️")))
+                dono.rstrip().endswith(":") or dono.startswith(("✅", "🛒", "⬇️", "🔹", "⚠️")))
             r.check(so_titulo or link_na_linha or de_rotulo,
                     f"14.{c['post']}.linha_em_branco_sem_motivo", repr(saida[:200]))
     r.check(depois < antes, "14.menos_espaco_que_antes", f"{depois} >= {antes}")
@@ -730,6 +730,53 @@ def test_16_telegram_recebe_cupom_em_codigo_e_nenhum_negrito(r):
     r.check(codigos == ["AFFBF03", "CUSU002"], "16.codigos", str(codigos))
     r.check(not any(isinstance(e, MessageEntityBold) for e in ents), "16.sem_negrito")
     r.check("Moedas no APP" in final and "**" not in final, "16.texto_limpo", repr(final))
+
+
+# ══════════════════════════════════════════════════════════════════
+# PARTE 8 — a setinha ⬇️ é o emoji do link, em toda plataforma
+# ══════════════════════════════════════════════════════════════════
+def test_23_setinha_no_link_em_toda_plataforma(r):
+    """Decisão do dono (15/12/2026): "troca o emoji daquela sacolinha por
+    essa setinha … vai que chega outro link aí de outra plataforma e fica
+    mandando essa sacolinha". A linha de link (papel LINK) sai com ⬇️ em
+    qualquer loja e qualquer fonte; a 🛍 não sai mais. O layout não muda:
+    só o emoji."""
+    casos = {
+        # Promotom/Fumotom (Mercado Livre, Amazon…): "-Link produto:"
+        "traco_da_fonte": (f"🔥 Raquete X\n\n✅ R$ 271\n\n-Link produto:\n{U1}",
+                           f"🔥 Raquete X\n\n💵 R$ 271\n\n⬇️ Link produto:\n{U1}"),
+        # a fonte mandou a sacolinha: sai a setinha
+        "sacola_da_fonte": (f"🔥 Raquete X\n\n💵 R$ 271\n\n🛍 Link do produto:\n{U1}",
+                            f"🔥 Raquete X\n\n💵 R$ 271\n\n⬇️ Link do produto:\n{U1}"),
+        # a fonte marcou o link só pelo emoji (🔗, I-P9): sai a setinha
+        "corrente_da_fonte": (f"🔥 Raquete X\n\n💵 R$ 271\n\n🔗 Compre aqui:\n{U1}",
+                              f"🔥 Raquete X\n\n💵 R$ 271\n\n⬇️ Compre aqui:\n{U1}"),
+        # a fonte já mandou a setinha: uma só (antes virava 🛍)
+        "setinha_da_fonte": (f"🔥 Raquete X\n\n💵 R$ 271\n\n⬇️ Link produto:\n{U1}",
+                             f"🔥 Raquete X\n\n💵 R$ 271\n\n⬇️ Link produto:\n{U1}"),
+        "setinha_no_fim": (f"🔥 Raquete X\n\n💵 R$ 271\n\nLink do produto ⬇️\n{U1}",
+                           f"🔥 Raquete X\n\n💵 R$ 271\n\n⬇️ Link do produto\n{U1}"),
+        "link_da_oferta": (f"🔥 Echo Dot\n\n💵 R$ 299\n\n👉 Link da oferta:\n{U1}",
+                           f"🔥 Echo Dot\n\n💵 R$ 299\n\n⬇️ Link da oferta:\n{U1}"),
+        "veja_aqui": (f"🔥 Echo Dot\n\n💵 R$ 299\n\nVeja aqui:\n{U1}",
+                      f"🔥 Echo Dot\n\n💵 R$ 299\n\n⬇️ Veja aqui:\n{U1}"),
+        # link na mesma linha (canal, post 46344): só o emoji muda
+        "na_mesma_linha": (f"🔥 Echo Dot\n\n💵 R$ 299\n\nLink: {U1}",
+                           f"🔥 Echo Dot\n\n💵 R$ 299\n\n⬇️ Link: {U1}"),
+    }
+    for nome, (md, esperado) in casos.items():
+        saida, cupons = montar(md)
+        r.check(saida == esperado, f"23.{nome}", repr(saida))
+        r.check("🛍" not in saida and saida.count("⬇") == 1, f"23.{nome}.uma_setinha",
+                repr(saida))
+        r.check(remontar(saida, cupons) == saida, f"23.{nome}.idempotente", repr(saida))
+    # a setinha é só do link: rótulo de outro papel continua com o seu emoji
+    md = (f"🔥 Raquete X\n\n💵 R$ 271\n\n⬇️ Resgate aqui:\n{U1}\n\n"
+          f"⬇️ Carrinho:\n{U2}\n\n⬇️ Cupom: `RAQ10`")
+    saida, _ = montar(md, ["RAQ10"])
+    r.check(saida == (f"🔥 Raquete X\n\n💵 R$ 271\n\n✅ Resgate aqui:\n{U1}\n\n"
+                      f"🛒 Carrinho:\n{U2}\n\n🎟 Cupom: `RAQ10`"),
+            "23.outros_papeis_com_o_seu_emoji", repr(saida))
 
 
 if __name__ == "__main__":

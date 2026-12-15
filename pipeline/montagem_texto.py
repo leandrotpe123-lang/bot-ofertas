@@ -70,6 +70,10 @@ from pipeline import papel
 # Ratificada contra o corpus do canal de referência. Trocar um emoji
 # é editar esta tabela: a classificação vive em pipeline.papel e não
 # é tocada. Papel sem entrada aqui não recebe emoji.
+#
+# LINK: a setinha ⬇️ aponta para o link da linha de baixo, em toda loja
+# (decisão do dono, 15/12/2026: no lugar da sacolinha 🛍). É o mesmo
+# emoji do rótulo que a Shopee declara (plataformas/shopee).
 # ─────────────────────────────────────────────────────────────────
 _EMOJI_POR_PAPEL: Dict[str, str] = {
     papel.TITULO:   "🔥",
@@ -77,7 +81,7 @@ _EMOJI_POR_PAPEL: Dict[str, str] = {
     papel.CUPOM:    "🎟",
     papel.RESGATE:  "✅",
     papel.PARCELA:  "💳",
-    papel.LINK:     "🛍",
+    papel.LINK:     "⬇️",
     papel.VARIANTE: "🔹",
     papel.CARRINHO: "🛒",
     papel.FRETE:    "🚚",
