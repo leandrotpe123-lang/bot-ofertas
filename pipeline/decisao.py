@@ -252,10 +252,7 @@ def decidir(norm, montada, score: int, estado: dict | None,
         # sincronização, evolução por score: nunca, como antes.
         if (cupom_com_destino and destino_candidato and destino_post is False
                 and composicao not in ("REDUZ", "PARCIAL")):
-            if edit_count >= _MAX_EDITS:
-                return _com_midia(Decisao(IGNORAR, "EVOLUCAO_LIMITE_ATINGIDO",
-                                          na_janela=na_janela,
-                                          score_atual=score_atual))
+            # fora do teto de edições, como a DECISÃO 0 (dono, 15/12/2026)
             return _com_midia(Decisao(
                 EVOLUIR, "DESTINO_PREVALECE", novo_score=score,
                 exigir_imagem=fato_midia, permite_substituir=True,
@@ -383,10 +380,12 @@ def decidir(norm, montada, score: int, estado: dict | None,
                 return _com_midia(Decisao(IGNORAR, "COMPOSICAO_PERDERIA_IDENTIDADE",
                                           na_janela=na_janela,
                                           score_atual=score_atual))
-            if not tem_orcamento:
-                return _com_midia(Decisao(IGNORAR, "EVOLUCAO_LIMITE_ATINGIDO",
-                                          na_janela=na_janela,
-                                          score_atual=score_atual))
+            # [ML lista] FORA do teto de edições (decisão do dono, 15/12/2026:
+            # "se tiver lista, eu preciso do link da lista"): enquanto o post
+            # vive, a lista que ele ainda não exibe sempre entra. Não há vaivém:
+            # depois dela o post exibe destino, e o mecanismo não a substitui
+            # (abaixo). Medido 08–15/12: o teto barrou 2 evoluções, nenhuma de
+            # lista. Score e composição seguem com o teto.
             return _com_midia(Decisao(
                 EVOLUIR, "DESTINO_PREVALECE", novo_score=score,
                 exigir_imagem=fato_midia, permite_substituir=True,

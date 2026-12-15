@@ -1107,9 +1107,10 @@ def test_37_d7_lista_de_cupom_do_samuel_entra_no_post_sem_lista(r):
         d = _decidir(SAMUEL, _estado(PROMOTOM), composicao=comp, **lista)
         r.check((d.acao, d.motivo) == ("IGNORAR", "FONTE_SO_IMAGEM") and d.trocar_midia is False,
                 f"37.{comp}.nada", f"{d.acao} {d.motivo} {d.trocar_midia}")
+    # a lista não conta o teto de edições (decisão do dono, 15/12/2026)
     cheio = dict(_estado(PROMOTOM), edit_count=_MAX_EDITS)
     d = _decidir(SAMUEL, cheio, composicao="AMPLIA", **lista)
-    r.check((d.acao, d.motivo) == ("IGNORAR", "EVOLUCAO_LIMITE_ATINGIDO"), "37.teto_de_edicoes",
+    r.check((d.acao, d.motivo) == ("EVOLUIR", "DESTINO_PREVALECE"), "37.lista_fora_do_teto",
             f"{d.acao} {d.motivo}")
     morto = _estado(PROMOTOM, vivo=False)
     for is_edit, esperado in ((True, "JANELA_ENCERRADA"), (False, "JANELA_ENCERRADA_NOVO_CICLO")):
