@@ -259,6 +259,16 @@ class Plataforma:
                            equivale a não declarar: o core chama
                            `afilia`, como sempre.
 
+      - rotulo_link_produto : str | None. O rótulo PADRÃO do link de
+                              PRODUTO desta plataforma no post (a linha
+                              logo acima do link), qualquer que seja o
+                              rótulo da fonte. Só para o link cuja
+                              canônica é TipoLink.PRODUTO. Apresentação
+                              declarada, sem lógica: a normalização o
+                              entrega por link e a montagem decide onde
+                              ele cabe. None equivale a não declarar: o
+                              rótulo da fonte fica, como sempre.
+
     """
     # Identidade
     identificador:   str
@@ -279,3 +289,4 @@ class Plataforma:
     afiliacao_vigente:    Optional[Callable[["Afiliacao"], bool]] = None
     identifica:           Optional[Callable[..., Awaitable["IdentidadeProduto"]]] = None
     afilia_com_texto:     Optional[Callable[..., Awaitable[object]]] = None
+    rotulo_link_produto:  Optional[str] = None

@@ -99,6 +99,11 @@ CAMPOS_3B72BC8 = [
     # a âncora que ele teria sozinho. No fim, com padrão: nenhuma posição
     # nem construção muda.
     ("itens_sem_codigo", "List[Tuple[str, str]]", "SEM", "list"),
+    # [Shopee, 15/12/2026] campo NOVO, deliberado (padrão do dono): link
+    # original → o rótulo padrão que a plataforma declara para o link de
+    # PRODUTO, derivado pela normalização e aplicado pela montagem. No fim,
+    # com padrão: nenhuma posição nem construção muda.
+    ("rotulos_link_produto", "Dict[str, str]", "SEM", "dict"),
 ]
 PARAMS_3B72BC8 = {"init": True, "repr": True, "eq": True, "order": False,
                   "unsafe_hash": False, "frozen": False}

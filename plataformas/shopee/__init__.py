@@ -67,6 +67,11 @@ _HOSTS_CONTAINER = frozenset({
     "live.shopee.com.br",
 })
 
+# Padrão do dono (15/12/2026): o link do PRODUTO sai sempre com este
+# rótulo, na linha de cima — venha da fonte sem rótulo (Fada Promoções),
+# com "-Link produto:" (Promotom, Fumotom) ou com o nome do produto.
+_ROTULO_LINK_PRODUTO = "⬇️ Link produto:"
+
 # ── Definição da plataforma ───────────────────────────────────────
 PLATAFORMA = Plataforma(
     identificador=_IDENTIFICADOR,
@@ -78,6 +83,7 @@ PLATAFORMA = Plataforma(
     encurtadores=_ENCURTADORES,
     hosts_campanha=_HOSTS_CAMPANHA,
     sinais_cashback=_SINAIS_CASHBACK,
+    rotulo_link_produto=_ROTULO_LINK_PRODUTO,
     hosts_container=_HOSTS_CONTAINER,
     # Entrada de cache cuja canônica ainda é encurtador (expansão que
     # não aconteceu) não é servida: `afilia` refaz e sobrescreve.

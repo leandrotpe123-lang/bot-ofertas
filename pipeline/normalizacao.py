@@ -65,6 +65,7 @@ from pipeline.normalizacao_identidade import (
     derivar_pagina_raiz,
     derivar_campanha,
     derivar_produto,
+    derivar_rotulos_link_produto,
     remover_cupons_da_entidade,
 )
 from pipeline.normalizacao_links import (
@@ -198,6 +199,9 @@ async def normalizar(
 
     ancora_url = derivar_ancora_url(urls_longas)
     pagina_raiz = derivar_pagina_raiz(urls_longas)
+    # [Shopee] o rótulo padrão do link de PRODUTO, por link (a canônica diz
+    # qual é produto; a plataforma diz o rótulo). A montagem aplica.
+    rotulos_link_produto = derivar_rotulos_link_produto(canonicas)
     # ── ENCURTAMENTO TERMINAL ─────────────────────────────────────
     # ÚLTIMA transformação antes do retorno. Toda a identidade —
     # produto e campanha — já foi derivada acima sobre as URLs
@@ -250,6 +254,7 @@ async def normalizar(
         ancora_url=ancora_url,
         pagina_raiz=pagina_raiz,
         itens_sem_codigo=derivar_itens_sem_codigo(texto_limpo, cupons, plat_dom),
+        rotulos_link_produto=rotulos_link_produto,
         code_entities=bruta.code_entities,
         midia_key=getattr(bruta, "midia_key", ""),
         is_reply=bruta.is_reply,
