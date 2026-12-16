@@ -9,8 +9,8 @@ runtime.txt; Pipfile; e, sem nenhum deles, o padrão "3.13" — que o build de
 01/12/2026 resolveu para 3.13.18, enquanto o CI testava 3.13.13. O
 [variables] PYTHON_VERSION do railway.toml não entra nessa escolha.
 
-A versão fica num lugar só, o .python-version, e o CI usa a imagem da
-mesma versão:
+A versão fica num lugar só, o .python-version, e o CI usa a mesma versão
+(a imagem do GitLab e o setup-python do GitHub Actions):
 
   V01  .python-version existe, uma linha, X.Y.Z exato
   V02  o job testes do .gitlab-ci.yml usa a imagem python:<a mesma versão>
@@ -20,8 +20,10 @@ mesma versão:
   V04  o railway.toml não declara PYTHON_VERSION (o mecanismo que não
        funciona não volta para enganar)
   V05  o CLAUDE.md cita a mesma versão
-  V06  NO CI (GITLAB_CI=true), o interpretador que roda a suíte é a
-       versão do .python-version — fora do CI, só informa
+  V06  NO CI (GITLAB_CI=true ou GITHUB_ACTIONS=true), o interpretador que
+       roda a suíte é a versão do .python-version — fora do CI, só informa
+  V07  o .github/workflows/ci.yml lê a versão do .python-version
+       (python-version-file) e não fixa outra (python-version)
 
 A RAILPACK_PYTHON_VERSION é variável do serviço na Railway, fora do
 repositório: em 01/12/2026 o serviço não a tinha (e não deve ter, ou ela
@@ -105,10 +107,21 @@ def test_v05_claude_md_cita_a_versao(r):
 
 def test_v06_no_ci_o_interpretador_e_o_fixado(r):
     atual = platform.python_version()
-    if os.environ.get("GITLAB_CI") == "true":
+    if os.environ.get("GITLAB_CI") == "true" or os.environ.get("GITHUB_ACTIONS") == "true":
         r.check(atual == versao(), "V06.interpretador_do_ci", f"{atual} x {versao()}")
     else:
         print(f"   (fora do CI: interpretador local {atual}; fixado {versao()})")
+
+
+def test_v07_github_actions_le_o_python_version(r):
+    linhas = [l.split("#", 1)[0].rstrip() for l in _ler(".github/workflows/ci.yml").splitlines()]
+    arquivo = [l for l in linhas if re.fullmatch(r"\s+python-version-file:.*", l)]
+    fixa = [l for l in linhas if re.fullmatch(r"\s+python-version:.*", l)]
+    r.check(len(arquivo) == 1
+            and re.fullmatch(r"""\s+python-version-file:\s*["']?\.python-version["']?""", arquivo[0])
+            is not None,
+            "V07.ci_github_python_version_file", f"{arquivo}")
+    r.check(not fixa, "V07.ci_github_sem_python_version", f"{fixa}")
 
 
 if __name__ == "__main__":

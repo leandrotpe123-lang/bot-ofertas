@@ -32,6 +32,7 @@ PRAZO_S = 120
 V = open(os.path.join(RAIZ, ".python-version"), encoding="utf-8").read().strip()
 OUTRA = "3.13.13" if V != "3.13.13" else "3.13.12"
 IMG = f"  image: python:{V}\n"
+GHA = "          python-version-file: .python-version\n"
 CLAUDE = f"(Python\n  {V}, o mesmo da produção"
 
 # (trocas [(arquivo, original, sabotagem)], arquivos novos {rel: conteúdo},
@@ -63,6 +64,16 @@ MUTACOES = [
       ("CLAUDE.md", CLAUDE, f"(Python\n  {OUTRA}, o mesmo da produção")], {},
      {"GITLAB_CI": "true"},
      "V06.interpretador_do_ci", "imagem do CI com outro interpretador"),
+    # o mesmo, no GitHub Actions
+    ([(".python-version", f"{V}\n", f"{OUTRA}\n"),
+      (".gitlab-ci.yml", IMG, f"  image: python:{OUTRA}\n"),
+      ("CLAUDE.md", CLAUDE, f"(Python\n  {OUTRA}, o mesmo da produção")], {},
+     {"GITHUB_ACTIONS": "true"},
+     "V06.interpretador_do_ci", "GitHub Actions com outro interpretador"),
+    ([(".github/workflows/ci.yml", GHA, '          python-version: "3.13"\n')], {}, {},
+     "V07.ci_github_python_version_file", "GitHub Actions na 3.13.x mais nova"),
+    ([(".github/workflows/ci.yml", GHA, f"{GHA}          python-version: \"{OUTRA}\"\n")], {}, {},
+     "V07.ci_github_sem_python_version", "GitHub Actions com duas fontes de versão"),
 ]
 
 
@@ -97,6 +108,7 @@ def main() -> int:
               f"o caso V06 depende disso")
     base_env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
     base_env.pop("GITLAB_CI", None)
+    base_env.pop("GITHUB_ACTIONS", None)
     contagem = {"MORTA": 0, "VIVA!": 0, "TIMEOUT": 0, "ERRO": 0}
     with tempfile.TemporaryDirectory(prefix="mutacoes_py_") as tmp:
         _copiar(tmp)
@@ -111,7 +123,7 @@ def main() -> int:
                     print(f"ÂNCORA?  {quebra} — {rel} já existe")
                     return 1
         print(f"ÂNCORAS  {len(MUTACOES)}/{len(MUTACOES)} válidas (versão fixada {V})")
-        for env_extra in ({}, {"GITLAB_CI": "true"}):
+        for env_extra in ({}, {"GITLAB_CI": "true"}, {"GITHUB_ACTIONS": "true"}):
             rc, saida = _roda(tmp, dict(base_env, **env_extra))
             linha = next((l.strip() for l in saida.splitlines() if "TESTES:" in l), "")
             if rc != 0:
