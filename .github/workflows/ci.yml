@@ -43,10 +43,14 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Python 3.13 (mesma versão menor da produção — railway.toml)
+      # A versão EXATA da produção: o .python-version, que o Railpack da
+      # Railway lê (via mise). "3.13" sozinho seguiria a 3.13.x mais nova e
+      # deixaria o CI à frente da produção sem aviso. tests/test_versao_python.py
+      # (V06, V07) exige as duas iguais.
+      - name: Python do .python-version (o mesmo da produção)
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: "3.13"
+          python-version-file: .python-version
           cache: pip
           cache-dependency-path: requirements.txt
 
