@@ -1,0 +1,6343 @@
+[
+ {
+  "post": "promotom/100918",
+  "canal": "promotom",
+  "id": 100918,
+  "ts": 1781788972.0,
+  "texto": "Fumotom online\nhttps://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/100979",
+  "canal": "promotom",
+  "id": 100979,
+  "ts": 1781822712.0,
+  "texto": "Fumotom papocando\nhttps://t.me/fumotom/12921",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/101193",
+  "canal": "promotom",
+  "id": 101193,
+  "ts": 1782090362.0,
+  "texto": "Fumotom roncando\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 101192,
+    "antes_s": 31.0,
+    "titulo": "Palit RTX 5060 Infinity 2 OC 8GB GDDR7 HDMI 3XDP (NE75060V19P1-GB2063L)",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 101191,
+    "antes_s": 258.0,
+    "titulo": "PNY Placa gráfica GEFORCE RTX™ 5060 8GB Dual Fan DLSS 4",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 101190,
+    "antes_s": 362.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/101214",
+  "canal": "promotom",
+  "id": 101214,
+  "ts": 1782130613.0,
+  "texto": "Fumotom com mt coisa boa\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 101213,
+    "antes_s": 105.0,
+    "titulo": "Furadeira Parafusadeira Sem Fio A Bateria 10mm Com Maleta E Acessórios The Black Tools",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 101212,
+    "antes_s": 126.0,
+    "titulo": "Cupom Mercado Livre Produtos Selecionados",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/101528",
+  "canal": "promotom",
+  "id": 101528,
+  "ts": 1782228565.0,
+  "texto": "Fumotom pocando\nhttps://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/101795",
+  "canal": "promotom",
+  "id": 101795,
+  "ts": 1782358425.0,
+  "texto": "Vish https://t.me/promotomofertaschat/1009399",
+  "anteriores": [
+   {
+    "id": 101794,
+    "antes_s": 155.0,
+    "titulo": "Console Sony PlayStation 5, SSD 825GB, Controle Sem Fio DualSense + 2 Jogos Digitais, Edição Digital",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/101816",
+  "canal": "promotom",
+  "id": 101816,
+  "ts": 1782397360.0,
+  "texto": "Ótimos preços na Magalu!",
+  "anteriores": [
+   {
+    "id": 101815,
+    "antes_s": 54.0,
+    "titulo": "Mais Ofertas Magalu no APP",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 101814,
+    "antes_s": 61.0,
+    "titulo": "Ofertas Magalu no APP",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 101813,
+    "antes_s": 74.0,
+    "titulo": "Teclado Mecânico Gamer Husky Anchorage Full Size, RGB, Switch Gateron EF Brown, ABNT2, Preto - HTG200PTMA",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 101812,
+    "antes_s": 81.0,
+    "titulo": "Fonte MACH1 Steady, 650W, 80 Plus Bronze, PFC Ativo, Preto 650Steady",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 101811,
+    "antes_s": 86.0,
+    "titulo": "Caixa de Som Bluetooth JBL Authentics 300 50W RMS Bivolt Preto",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 101810,
+    "antes_s": 91.0,
+    "titulo": "Monitor Gamer ASUS TUF 27\", FHD, 240Hz, 0.3ms, IPS, FreeSync Premium, HDMI e DP, Preto - VG279QM5A",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 101809,
+    "antes_s": 95.0,
+    "titulo": "Cupom Magalu APP",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "loja_sem_post"
+ },
+ {
+  "post": "promotom/101940",
+  "canal": "promotom",
+  "id": 101940,
+  "ts": 1782502295.0,
+  "texto": "Fumotom bombando t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/102289",
+  "canal": "promotom",
+  "id": 102289,
+  "ts": 1782740760.0,
+  "texto": "Fumotom pocando:\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 102288,
+    "antes_s": 516.0,
+    "titulo": "Cupom KaBuM em SSDs selecionadas - 20% OFF",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/102478",
+  "canal": "promotom",
+  "id": 102478,
+  "ts": 1782833814.0,
+  "texto": "PQP",
+  "anteriores": [
+   {
+    "id": 102477,
+    "antes_s": 1.0,
+    "titulo": "Water Cooler MSI MAG Coreliquid A12, ARGB, 360mm, Intel e AMD, Preto - CLA12360",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102476,
+    "antes_s": 6.0,
+    "titulo": "Water Cooler MSI MAG Coreliquid A15, ARGB, 360mm, Intel e AMD, Preto - CLA15360",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102475,
+    "antes_s": 10.0,
+    "titulo": "Water Cooler MSI MAG Coreliquid A13, ARGB, 360mm, Intel e AMD, Preto - MAG CORELIQUID A13 360",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102474,
+    "antes_s": 16.0,
+    "titulo": "Water Cooler MSI Mag Coreliquid E360, ARGB, 360mm, AMD/Intel, Preto - MAG CORELIQUID E360",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102473,
+    "antes_s": 21.0,
+    "titulo": "Gabinete Gamer Rise Mode Galaxy Glass M Mini, M-ATX, Lateral e Frontal em Vidro Temperado, Sem FANs, Preto - RM-GA-GGMN-",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102472,
+    "antes_s": 26.0,
+    "titulo": "Gabinete Gamer Rise Mode Glass 06X, Mid Tower, ATX, Lateral em Vidro Fumê e Frontal em Vidro Temperado, Sem FANs, Preto ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102471,
+    "antes_s": 32.0,
+    "titulo": "Gabinete Gamer Rise Mode Galaxy Glass Standard V2, Mid Tower, ATX, Lateral e Frontal em Vidro Temperado, Sem FANs, Preto",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102470,
+    "antes_s": 74.0,
+    "titulo": "Placa de Vídeo Gigabyte RX 9060 XT Gaming OC AMD Radeon, 8GB, GDDR6, 128bits, Tripe Fan, OpenGL 4.6 - GV-R9060XTGAMING O",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102469,
+    "antes_s": 87.0,
+    "titulo": "Kabum surtou",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 102468,
+    "antes_s": 89.0,
+    "titulo": "Water Cooler Husky Freezy, Iluminação ARGB, 360mm, AMD e Intel, Preto - HWT300PT",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102467,
+    "antes_s": 101.0,
+    "titulo": "Fonte Husky Sledger 650W, 80 Plus Bronze, Cybenetics Bronze, PFC ativo, Bivolt - HFN650PT",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102466,
+    "antes_s": 128.0,
+    "titulo": "Placa Mãe Gigabyte B550M DS3H AC R2, AMD AM4, Micro ATX, DDR4, RGB, Wi-Fi, Bluetooth, Preto - B550M DS3H AC R2",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102465,
+    "antes_s": 207.0,
+    "titulo": "Placa Mãe ASUS TUF GAMING A620AM-PLUS WIFI, AMD AM5 , m-ATX, DDR5, Wi-fi6 - 90MB1MZ0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102464,
+    "antes_s": 258.0,
+    "titulo": "Placa de Vídeo XFX Quicksilver RX 9070 XT WHITE GAMING EDITION WITH AMD Radeon, 16GB, GDDR6, HDMI 3xDP, RDNA 4 - RX-97TQ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102463,
+    "antes_s": 290.0,
+    "titulo": "Impressora Multifuncional HP E42540F, Laser, Mono, USB, Visor LCD, 110V, Branco - 3PZ75A#696",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102462,
+    "antes_s": 510.0,
+    "titulo": "Só precin na Kabum",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 102461,
+    "antes_s": 528.0,
+    "titulo": "Water Cooler MACH1 Logic, RGB, 240mm, AMD e Intel",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102460,
+    "antes_s": 539.0,
+    "titulo": "Fonte Gigabyte P650G PG5, 650W, 80 PLUS Gold, PFC Ativo, Preto - 28200-P65G5-1CBRR",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102459,
+    "antes_s": 594.0,
+    "titulo": "Water Cooler MACH1 Logic, RGB, 360mm, AMD e Intel, Preto - GK360",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:palavrao"
+ },
+ {
+  "post": "promotom/102510",
+  "canal": "promotom",
+  "id": 102510,
+  "ts": 1782836332.0,
+  "texto": "Hj tá insano",
+  "anteriores": [
+   {
+    "id": 102509,
+    "antes_s": 46.0,
+    "titulo": "GPU ASROCK INTEL ARC B580 CHALLENGER 12G OC 192 BITS (B580 CL 12GO) 90-GA5LZZ-00UANF",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 102508,
+    "antes_s": 576.0,
+    "titulo": "Volante e Pedais Logitech G29 Driving Force",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   102509
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "promotom/102517",
+  "canal": "promotom",
+  "id": 102517,
+  "ts": 1782841152.0,
+  "texto": "Fumotom pocando desde cedo\n\nhttps://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/102780",
+  "canal": "promotom",
+  "id": 102780,
+  "ts": 1782919395.0,
+  "texto": "Fumotom pipocando\nhttps://t.me/fumotom/15124",
+  "anteriores": [
+   {
+    "id": 102779,
+    "antes_s": 260.0,
+    "titulo": "Pasta Térmica Husky Glaze, 5g, Cinza - HPT100CZ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 102778,
+    "antes_s": 414.0,
+    "titulo": "Mousepad Attack Shark CM02, base de borracha antiderrapante 450x400x4mm",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/102791",
+  "canal": "promotom",
+  "id": 102791,
+  "ts": 1782920925.0,
+  "texto": "Venha\nhttps://t.me/fumotom/15147",
+  "anteriores": [
+   {
+    "id": 102790,
+    "antes_s": 101.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 102789,
+    "antes_s": 129.0,
+    "titulo": "Placa de Video Galax Geforce RTX 5060 TI, 8GB, GDDR7 | 1-Click OC, 128 Bits, HDMI/DP, 56ISN8MDABCC",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 102788,
+    "antes_s": 308.0,
+    "titulo": "Kit Perfume Boss",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/103112",
+  "canal": "promotom",
+  "id": 103112,
+  "ts": 1783005439.0,
+  "texto": "Só preção nos monitores!",
+  "anteriores": [
+   {
+    "id": 103111,
+    "antes_s": 5.0,
+    "titulo": "Monitor Gamer Samsung Odyssey G5 34\" Ultrawide 165Hz 1ms HDR10 HDMI FreeSync Premium",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103110,
+    "antes_s": 91.0,
+    "titulo": "Monitor Gamer Samsung Odyssey G40 27 , 240 Hz, 1ms, Ajuste De Altura, Gsync, Freesync,hdmi, Dp, Fhd, Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103109,
+    "antes_s": 164.0,
+    "titulo": "Monitor Gamer Samsung Odyssey G5, 32 ,qhd, 165hz,1ms,hdmi,dp Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103108,
+    "antes_s": 198.0,
+    "titulo": "Monitor Gamer Samsung Odyssey G5, 27 , Qhd, 165hz Cor Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103107,
+    "antes_s": 231.0,
+    "titulo": "Monitor Gamer Aoc 32 Qhd Curvo 180hz 0,5ms Cq32g4e",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103106,
+    "antes_s": 523.0,
+    "titulo": "Samsung Galaxy Watch Ultra 2025 Smartwatch 47mm Lte, Galaxy Ai, Titânio Aeroespacial Titânio Azul",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103105,
+    "antes_s": 580.0,
+    "titulo": "Smart Tv LG UHD AI UA75 43 polegadas HDR10 Pro Processador α7 AI Ger8 webOS 25",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   103111
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/103118",
+  "canal": "promotom",
+  "id": 103118,
+  "ts": 1783005674.0,
+  "texto": "Bom preço nas TV's",
+  "anteriores": [
+   {
+    "id": 103117,
+    "antes_s": 25.0,
+    "titulo": "Smart TV AIWA 50” Android 4K Borda Ultrafina HDR10 Dolby Áudio AWS-TV-50-BL-02-A",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103116,
+    "antes_s": 60.0,
+    "titulo": "Televisão Smart Tv Hq 50 Qled, 4k Uhd, Dolby Audio, Wi-fi, Bluetooth, 3 Hdmi, 2 Usb, Netflix, Prime Video, Led Bivolt",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103115,
+    "antes_s": 116.0,
+    "titulo": "Monitor Samsung ViewFinity S5 34” UWQHD VA LS34C500GALMZD 100Hz 5(GTG) HDMI Headphone Display Port",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103114,
+    "antes_s": 134.0,
+    "titulo": "Notebook Gamer Acer Nitro V15 ANV15-41-R6J0 AMD Ryzen 7 7735HS 8GB RAM 512GB SSD RTX 4050 Linux 15.6”",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103113,
+    "antes_s": 226.0,
+    "titulo": "Smart Tv AOC 50” 4K UHD Roku Tv WIFI HDR10",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103112,
+    "antes_s": 235.0,
+    "titulo": "Só preção nos monitores!",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 103111,
+    "antes_s": 240.0,
+    "titulo": "Monitor Gamer Samsung Odyssey G5 34\" Ultrawide 165Hz 1ms HDR10 HDMI FreeSync Premium",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103110,
+    "antes_s": 326.0,
+    "titulo": "Monitor Gamer Samsung Odyssey G40 27 , 240 Hz, 1ms, Ajuste De Altura, Gsync, Freesync,hdmi, Dp, Fhd, Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103109,
+    "antes_s": 399.0,
+    "titulo": "Monitor Gamer Samsung Odyssey G5, 32 ,qhd, 165hz,1ms,hdmi,dp Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103108,
+    "antes_s": 433.0,
+    "titulo": "Monitor Gamer Samsung Odyssey G5, 27 , Qhd, 165hz Cor Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103107,
+    "antes_s": 466.0,
+    "titulo": "Monitor Gamer Aoc 32 Qhd Curvo 180hz 0,5ms Cq32g4e",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   103117
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/103135",
+  "canal": "promotom",
+  "id": 103135,
+  "ts": 1783010413.0,
+  "texto": "Só precin no ML",
+  "anteriores": [
+   {
+    "id": 103134,
+    "antes_s": 76.0,
+    "titulo": "Mouse Gamer Sem Fio Attack Shark V3",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103133,
+    "antes_s": 114.0,
+    "titulo": "Mouse Gamer Sem Fio Freewolf A6 24000 Dpi PAW3395",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103132,
+    "antes_s": 177.0,
+    "titulo": "Headset Gamer Sem Fio Onikuma Gt808 Rgb Gt808black",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103131,
+    "antes_s": 206.0,
+    "titulo": "2x Mouse Gamer Sem Fio Smailwolf Rs7 20000dpi",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103130,
+    "antes_s": 295.0,
+    "titulo": "COMBO Fechadura Digital YRD 256 BP para Porta de Correr - com Senha",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103129,
+    "antes_s": 341.0,
+    "titulo": "Mouse Gamer Sem Fio Ajazz Aj179p PAW3395 Com Base",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103128,
+    "antes_s": 431.0,
+    "titulo": "Cupom 50% OFF em produtos internacionais",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   103134
+  ],
+  "como": "loja"
+ },
+ {
+  "post": "promotom/103215",
+  "canal": "promotom",
+  "id": 103215,
+  "ts": 1783023188.0,
+  "texto": "monitores no precinho",
+  "anteriores": [
+   {
+    "id": 103214,
+    "antes_s": 9.0,
+    "titulo": "Monitor Gamer Rise Mode 24\", FHD, 180Hz, 1ms, IPS, HDMI e VGA, sRGB 110%, Preto - RM-MOG-24F180FH-B",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103213,
+    "antes_s": 32.0,
+    "titulo": "Monitor Gamer Asus Tuf 25\", Full Hd, 200hz, 0.3ms, Ips, Freesync Premium, Som Integrado, Preto - Vg259q5a",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103212,
+    "antes_s": 84.0,
+    "titulo": "Tira Manchas Vanish em Pó 1kg | Crystal White, Oxi Action, para Roupas Brancas, Refil Econômico",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103211,
+    "antes_s": 103.0,
+    "titulo": "Monitor Gamer LG UltraGear 27\" Full HD 180Hz",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103210,
+    "antes_s": 154.0,
+    "titulo": "Celular Samsung Galaxy A07 256GB, 8GB, Preto",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103209,
+    "antes_s": 170.0,
+    "titulo": "Placa-Mãe Asus Prime B550M-A, AMD AM4",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103208,
+    "antes_s": 264.0,
+    "titulo": "Fonte XPG Core Reactor II VE 850W",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103207,
+    "antes_s": 471.0,
+    "titulo": "Extratora Portátil WAP SPOT CLEANER W2, 220V",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103206,
+    "antes_s": 520.0,
+    "titulo": "Cadeira Gamer Python Fly, Cinza Escuro",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103205,
+    "antes_s": 549.0,
+    "titulo": "Tramontina, cortador de grama elétrico, 350 mm, coletor rígido e chassi de plástico, 1300W, 220v",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   103214
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/103252",
+  "canal": "promotom",
+  "id": 103252,
+  "ts": 1783024705.0,
+  "texto": "Q PORRA É ESSA",
+  "anteriores": [
+   {
+    "id": 103251,
+    "antes_s": 20.0,
+    "titulo": "Placa Mãe ASUS TUF GAMING A620AM-PLUS WIFI, AMD AM5 , m-ATX, DDR5, Wi-fi6 - 90MB1MZ0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103250,
+    "antes_s": 32.0,
+    "titulo": "Placa Mãe ASUS TUF GAMING A620AM-PLUS, AMD AM5 , m-ATX, DDR5 - 90MB1N30-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103249,
+    "antes_s": 73.0,
+    "titulo": "Gabinete Gamer Rise Mode Glass 06x, Mid Tower, ARGB, ATX, Lateral e Frente em Vidro, 6x Fans, Preto - RM-CA-06XB-ARGB",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103248,
+    "antes_s": 90.0,
+    "titulo": "Water Cooler Montech HyperFlow, 360mm, com 3 Fans ARGB, Preto - HyperFlow ARGB 360 (B)",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103247,
+    "antes_s": 93.0,
+    "titulo": "Fonte XPG Core Reactor II VE, 850W, 80 Plus Gold, Modular, PFC Ativo, Preto - 75261436",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103246,
+    "antes_s": 149.0,
+    "titulo": "Cupom KaBuM em Produtos Selecionados - 20% OFF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103245,
+    "antes_s": 187.0,
+    "titulo": "Water Cooler MSI Mag Coreliquid E360, ARGB, 360mm, AMD/Intel, Preto - MAG CORELIQUID E360",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103244,
+    "antes_s": 222.0,
+    "titulo": "Placa-Mãe Husky Nexus A520, M.2 NVMe, DDR4 3200MHz, Ryzen 5000/4000/3000, Micro-ATX, 64GB Dual Channel - HPM520",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103243,
+    "antes_s": 265.0,
+    "titulo": "Water Cooler Husky Freezy, Iluminação ARGB, 360mm, AMD e Intel, Preto - HWT300PT",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103242,
+    "antes_s": 283.0,
+    "titulo": "Baixou! Precin! Water Cooler MACH1 Logic, RGB, 360mm, AMD e Intel, Preto - GK360",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103241,
+    "antes_s": 326.0,
+    "titulo": "Water Cooler Husky Glacier, Iluminação ARGB, 240mm, AMD e Intel, Preto - HWT600PT",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103240,
+    "antes_s": 334.0,
+    "titulo": "Water Cooler Gigabyte Gaming 360, RGB, 360mm, AMD e Intel",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103239,
+    "antes_s": 348.0,
+    "titulo": "Water Cooler MACH1 Logic, RGB, 240mm, AMD e Intel, Preto - GK240",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103238,
+    "antes_s": 420.0,
+    "titulo": "Monitor Gamer ASUS TUF 27\", Full HD, 240Hz, 0.3ms, Fast IPS, VRR, G-Sync Comp, FreeSync Premium, HDR10, Som Integrado, P",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103237,
+    "antes_s": 500.0,
+    "titulo": "Monitor Gamer Curvo Rise Mode Elite 32\", FHD, 165Hz, VA, FreeSync, HDR 400, DisplayPort e HDMI, sRGB 99%, Preto - RM-MOG",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103236,
+    "antes_s": 545.0,
+    "titulo": "Placa-Mãe Asus TUF Gaming A520M-Plus WIFI, AMD AM4, RGB, Matx, DDR4, Preto",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103235,
+    "antes_s": 582.0,
+    "titulo": "Monitor Gamer Duex 27\", Full HD, 180Hz, 1ms, IPS, Adaptative-Sync, HDR 10, HDMI e DisplayPort, Som Integrado, Preto - DX",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:palavrao"
+ },
+ {
+  "post": "promotom/103257",
+  "canal": "promotom",
+  "id": 103257,
+  "ts": 1783024755.0,
+  "texto": "PQP só as boas",
+  "anteriores": [
+   {
+    "id": 103256,
+    "antes_s": 2.0,
+    "titulo": "Placa-Mãe ASUS TUF GAMING B760M-PLUS WIFI II, Intel, DDR5, Preto - 90MB1HE0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103255,
+    "antes_s": 16.0,
+    "titulo": "Placa-Mãe MSI B760M Gaming Plus, Intel LGA 1700, M-ATX, DDR5, Wi-Fi, Preto - B760M GAMING PLUS WIFI",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103254,
+    "antes_s": 26.0,
+    "titulo": "Placa-Mãe ASUS PRIME B550M-A AC, AMD AM4, mATX, DDR4, Wi-fi, Preto - 90MB15K0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103253,
+    "antes_s": 40.0,
+    "titulo": "Placa-Mãe Husky Nexus B450, M.2 NVMe, DDR4 3200MHz, Ryzen 5000/3000/2000, Micro-ATX, 64GB Dual Channel - HPM450",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103252,
+    "antes_s": 50.0,
+    "titulo": "Q PORRA É ESSA",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 103251,
+    "antes_s": 70.0,
+    "titulo": "Placa Mãe ASUS TUF GAMING A620AM-PLUS WIFI, AMD AM5 , m-ATX, DDR5, Wi-fi6 - 90MB1MZ0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103250,
+    "antes_s": 82.0,
+    "titulo": "Placa Mãe ASUS TUF GAMING A620AM-PLUS, AMD AM5 , m-ATX, DDR5 - 90MB1N30-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103249,
+    "antes_s": 123.0,
+    "titulo": "Gabinete Gamer Rise Mode Glass 06x, Mid Tower, ARGB, ATX, Lateral e Frente em Vidro, 6x Fans, Preto - RM-CA-06XB-ARGB",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103248,
+    "antes_s": 140.0,
+    "titulo": "Water Cooler Montech HyperFlow, 360mm, com 3 Fans ARGB, Preto - HyperFlow ARGB 360 (B)",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103247,
+    "antes_s": 143.0,
+    "titulo": "Fonte XPG Core Reactor II VE, 850W, 80 Plus Gold, Modular, PFC Ativo, Preto - 75261436",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103246,
+    "antes_s": 199.0,
+    "titulo": "Cupom KaBuM em Produtos Selecionados - 20% OFF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103245,
+    "antes_s": 237.0,
+    "titulo": "Water Cooler MSI Mag Coreliquid E360, ARGB, 360mm, AMD/Intel, Preto - MAG CORELIQUID E360",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103244,
+    "antes_s": 272.0,
+    "titulo": "Placa-Mãe Husky Nexus A520, M.2 NVMe, DDR4 3200MHz, Ryzen 5000/4000/3000, Micro-ATX, 64GB Dual Channel - HPM520",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103243,
+    "antes_s": 315.0,
+    "titulo": "Water Cooler Husky Freezy, Iluminação ARGB, 360mm, AMD e Intel, Preto - HWT300PT",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103242,
+    "antes_s": 333.0,
+    "titulo": "Baixou! Precin! Water Cooler MACH1 Logic, RGB, 360mm, AMD e Intel, Preto - GK360",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103241,
+    "antes_s": 376.0,
+    "titulo": "Water Cooler Husky Glacier, Iluminação ARGB, 240mm, AMD e Intel, Preto - HWT600PT",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103240,
+    "antes_s": 384.0,
+    "titulo": "Water Cooler Gigabyte Gaming 360, RGB, 360mm, AMD e Intel",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103239,
+    "antes_s": 398.0,
+    "titulo": "Water Cooler MACH1 Logic, RGB, 240mm, AMD e Intel, Preto - GK240",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103238,
+    "antes_s": 470.0,
+    "titulo": "Monitor Gamer ASUS TUF 27\", Full HD, 240Hz, 0.3ms, Fast IPS, VRR, G-Sync Comp, FreeSync Premium, HDR10, Som Integrado, P",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103237,
+    "antes_s": 550.0,
+    "titulo": "Monitor Gamer Curvo Rise Mode Elite 32\", FHD, 165Hz, VA, FreeSync, HDR 400, DisplayPort e HDMI, sRGB 99%, Preto - RM-MOG",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:palavrao"
+ },
+ {
+  "post": "promotom/103319",
+  "canal": "promotom",
+  "id": 103319,
+  "ts": 1783037723.0,
+  "texto": "otimo preços nos celulares",
+  "anteriores": [
+   {
+    "id": 103318,
+    "antes_s": 5.0,
+    "titulo": "Celular Samsung Galaxy S25 Ultra 5G, 256GB, 12GB RAM",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103317,
+    "antes_s": 104.0,
+    "titulo": "Apple iPhone 16 (128 GB)",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103316,
+    "antes_s": 147.0,
+    "titulo": "Apple iPhone 17 de 256 GB — Preto",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103315,
+    "antes_s": 459.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   103318
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/103426",
+  "canal": "promotom",
+  "id": 103426,
+  "ts": 1783099220.0,
+  "texto": "otimos preços nos monitores dell",
+  "anteriores": [
+   {
+    "id": 103425,
+    "antes_s": 10.0,
+    "titulo": "Monitor Dell 27\" Full HD (1920 x 1080) - 240Hz - IPS, 99% sRGB, TÜV 3 Estrelas, Conforto Ocular - SE2726HG",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103424,
+    "antes_s": 84.0,
+    "titulo": "Monitor Dell 24\" Full HD (1920 x 1080), 240 Hz | Painel IPS, 0,5 ms GtG, Brilho de 300 nits, Conforto Ocular TÜV 3 Estre",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   103425
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/103454",
+  "canal": "promotom",
+  "id": 103454,
+  "ts": 1783102993.0,
+  "texto": "SO PREÇAO",
+  "anteriores": [
+   {
+    "id": 103453,
+    "antes_s": 7.0,
+    "titulo": "Placa Mãe Asus Prime B550M-A, Wi-Fi II - 90MB19X0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103452,
+    "antes_s": 13.0,
+    "titulo": "Water Cooler Montech HyperFlow, 360mm, com 3 Fans ARGB, Preto - HyperFlow ARGB 360 (B)",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103451,
+    "antes_s": 25.0,
+    "titulo": "Water Cooler MSI MPG CORELIQUID P13 , ARGB, 360mm, Intel e AMD, Preto - CLP13360",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103450,
+    "antes_s": 41.0,
+    "titulo": "Fonte Montech Beta 2, 750W, Preto - BETA2750W",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103449,
+    "antes_s": 292.0,
+    "titulo": "Capa de manta macia antialérgica Dupla Face Cobre-leito Prades Karsten",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103448,
+    "antes_s": 337.0,
+    "titulo": "Controle Xbox Wireless Series X|s Carbon black",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103446,
+    "antes_s": 520.0,
+    "titulo": "Monitores em Oferta, Sem Juros",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   103453
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "promotom/103536",
+  "canal": "promotom",
+  "id": 103536,
+  "ts": 1783118612.0,
+  "texto": "Venham mulheres:\nhttps://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/103587",
+  "canal": "promotom",
+  "id": 103587,
+  "ts": 1783122315.0,
+  "texto": "so preçao no grupo",
+  "anteriores": [
+   {
+    "id": 103586,
+    "antes_s": 104.0,
+    "titulo": "2x Cadeira de Escritório Ergonômica Florença BlidShop, Preta",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103585,
+    "antes_s": 165.0,
+    "titulo": "Celular Samsung Galaxy A06 5G 128GB, 4GB, Preto",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103584,
+    "antes_s": 174.0,
+    "titulo": "Combo Ferramentas a Bateria 21V VK-CMB21 4 em 1 Brushless com 2 Baterias 4Ah Martelete Esmerilhadeira Furadeira de Impac",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103583,
+    "antes_s": 189.0,
+    "titulo": "Whisky Royal Salute 21 Anos 700ml",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103582,
+    "antes_s": 206.0,
+    "titulo": "Exclusivo Prime: Ganhe R$ 200 em compras a partir de R$ 500",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103581,
+    "antes_s": 476.0,
+    "titulo": "GPU Galax Nv RTX5050 8GB GDDR6 | Black, Gf 1-Click OC, Teclab Lite, 128BITS, 55NSL8MHDXRE",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:grupo_falando_de_si"
+ },
+ {
+  "post": "promotom/103676",
+  "canal": "promotom",
+  "id": 103676,
+  "ts": 1783177825.0,
+  "texto": "Ótimos preços no ML!",
+  "anteriores": [
+   {
+    "id": 103675,
+    "antes_s": 24.0,
+    "titulo": "Smart Tv Philips 50 4k 50pug7300 Comando De Voz Bluetooth",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103674,
+    "antes_s": 96.0,
+    "titulo": "Smart TV LG UHD AI UA75 50 polegadas HDR10 Pro Processador α7 AI Ger8 webOS 25",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103673,
+    "antes_s": 152.0,
+    "titulo": "Smart Tv Samsung 43 Ls43f6000fgxzd Full Hd Led 110v/220v",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103672,
+    "antes_s": 162.0,
+    "titulo": "Smart Tv 43 Full Hd P43cra Roku Tv Hdr10 Dolby Philco",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103671,
+    "antes_s": 185.0,
+    "titulo": "Smart TV AIWA 50” Android 4K Borda Ultrafina HDR10 Dolby Áudio AWS-TV-50-BL-02-A",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103670,
+    "antes_s": 196.0,
+    "titulo": "Televisão Smart Tv Hq 50 Qled, 4k Uhd, Dolby Audio, Wi-fi, Bluetooth, 3 Hdmi, 2 Usb, Netflix, Prime Video, Led Bivolt",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103669,
+    "antes_s": 214.0,
+    "titulo": "Notebook Gamer Acer Nitro V15 ANV15-41-R6J0 AMD Ryzen 7 7735HS 8GB RAM 512GB SSD RTX 4050 Linux 15.6”",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103668,
+    "antes_s": 279.0,
+    "titulo": "Monitor Gamer Curvo Samsung Odyssey 34\" G5 165 Hz 1ms Ultrawide Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103667,
+    "antes_s": 325.0,
+    "titulo": "Monitor Gamer Curvo Aoc Agon Quad 32 180hz 0,5ms Cq32g4e Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103666,
+    "antes_s": 345.0,
+    "titulo": "Samsung Galaxy Watch Ultra 2025 Smartwatch 47mm Lte, Galaxy Ai, Titânio Aeroespacial Titânio Azul",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103665,
+    "antes_s": 363.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103664,
+    "antes_s": 379.0,
+    "titulo": "Smart Tv 43 Aoc Led Roku Full Hd Wi-fi 60hz Hdmi Usb 43s5155/78g",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103663,
+    "antes_s": 390.0,
+    "titulo": "Smart TV AOC 50U6125 50'' 4K LED",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103662,
+    "antes_s": 401.0,
+    "titulo": "Monitor Gamer TCL 25 Polegadas QLED Mini LED Full HD G64 300Hz 1ms (GtG) Freesync HDR 600 nits 25G64",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103661,
+    "antes_s": 431.0,
+    "titulo": "Smartphone Samsung Galaxy A36 5g 128gb 6gb Ram Câmera Tripla De Até 50mp Selfie De 12mp Ip67 Super Amoled 6.7'' Nfc Recu",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103660,
+    "antes_s": 455.0,
+    "titulo": "Placa de Vídeo MSI GeForce RTX 5060 Shadow 2X OC 8GB GDDR7 128-bit",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103659,
+    "antes_s": 544.0,
+    "titulo": "Smart Tv Tcl 50 Polegadas Qled 4k P7k Wifi Bluetooth Google",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   103675
+  ],
+  "como": "loja"
+ },
+ {
+  "post": "promotom/103723",
+  "canal": "promotom",
+  "id": 103723,
+  "ts": 1783191596.0,
+  "texto": "Só precin na Amazon",
+  "anteriores": [
+   {
+    "id": 103722,
+    "antes_s": 22.0,
+    "titulo": "Processador AMD Ryzen 7 5700X, OEM",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103721,
+    "antes_s": 27.0,
+    "titulo": "Smart Tv LG UHD 50 polegadas | UA75, Processador α7 AI Ger 8, HDR10 Pro, webOS 25",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103720,
+    "antes_s": 121.0,
+    "titulo": "Samsung Ar-condicionado Split Inverter WindFree AI 18.000 BTUs Frio AR60F18D1AWNAZ Branco",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103719,
+    "antes_s": 136.0,
+    "titulo": "Geladeira Brastemp Frost Free 385 Litros Duplex Branca - BRM46MB",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103718,
+    "antes_s": 173.0,
+    "titulo": "Notebook Gamer Lenovo LOQ E Core i5-13450HX, 8GB, 512GB SSD, RTX 3050 6GB, 15.6\" 144Hz, Linux 83KHS00000",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103717,
+    "antes_s": 262.0,
+    "titulo": "GPU NV RTX5060TI 16GB GDDR7 128BITS VENTUS 2X OC BLACK PLUS MSI 912-V535-088",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103716,
+    "antes_s": 284.0,
+    "titulo": "Ar Condicionado Split Hi Wall Elgin Eco II Connect Inverter 18.000 Btus Frio 220v R-32",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103715,
+    "antes_s": 299.0,
+    "titulo": "ASUS TUF Gaming F16 Intel Core 5, 8 GB, 16.0'' FHD | RTX 4050, 512 GB SSD, KeepOS, Mecha Gray, FX607VU-RL054",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103714,
+    "antes_s": 319.0,
+    "titulo": "Palit GeForce RTX 5060 Ti Dual (8GB GDDR7/PCI Express 5.0/2572MHz/28000MHz)",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103713,
+    "antes_s": 400.0,
+    "titulo": "Placa de Video MSI RTX 5060 Shadow 2x OC, 8GB, GDDR7",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103712,
+    "antes_s": 541.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   103722
+  ],
+  "como": "loja"
+ },
+ {
+  "post": "promotom/103732",
+  "canal": "promotom",
+  "id": 103732,
+  "ts": 1783191788.0,
+  "texto": "Amazon amassando",
+  "anteriores": [
+   {
+    "id": 103731,
+    "antes_s": 2.0,
+    "titulo": "Monitor Gamer Alienware 25\" Full HD (1920 x 1080), 320 Hz",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103730,
+    "antes_s": 22.0,
+    "titulo": "Monitor Gamer AOC AGON 25\" 310Hz",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103729,
+    "antes_s": 32.0,
+    "titulo": "Monitor Gamer LG UltraGear™ Curvo 34G600A-B 34\" QuadHD 2K, UltraWide 1800R, 160Hz, 1ms (MBR), AMD FreeSync™ Premium, HDR",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103728,
+    "antes_s": 42.0,
+    "titulo": "Monitor Gamer Samsung Odyssey G5 32, Resolução QHD, Taxa de atualização de 165Hz & 1ms de tempo de resposta (MPRT), Curv",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103727,
+    "antes_s": 65.0,
+    "titulo": "Monitor Dell 27\" Full HD (1920 x 1080) - 240Hz - IPS, 99% sRGB, TÜV 3 Estrelas, Conforto Ocular - SE2726HG",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103726,
+    "antes_s": 161.0,
+    "titulo": "Placa de Video MSI RTX 5060 Shadow 2x OC, 8GB, GDDR7",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103725,
+    "antes_s": 175.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103724,
+    "antes_s": 188.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103723,
+    "antes_s": 192.0,
+    "titulo": "Só precin na Amazon",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 103722,
+    "antes_s": 214.0,
+    "titulo": "Processador AMD Ryzen 7 5700X, OEM",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103721,
+    "antes_s": 219.0,
+    "titulo": "Smart Tv LG UHD 50 polegadas | UA75, Processador α7 AI Ger 8, HDR10 Pro, webOS 25",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103720,
+    "antes_s": 313.0,
+    "titulo": "Samsung Ar-condicionado Split Inverter WindFree AI 18.000 BTUs Frio AR60F18D1AWNAZ Branco",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103719,
+    "antes_s": 328.0,
+    "titulo": "Geladeira Brastemp Frost Free 385 Litros Duplex Branca - BRM46MB",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103718,
+    "antes_s": 365.0,
+    "titulo": "Notebook Gamer Lenovo LOQ E Core i5-13450HX, 8GB, 512GB SSD, RTX 3050 6GB, 15.6\" 144Hz, Linux 83KHS00000",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103717,
+    "antes_s": 454.0,
+    "titulo": "GPU NV RTX5060TI 16GB GDDR7 128BITS VENTUS 2X OC BLACK PLUS MSI 912-V535-088",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103716,
+    "antes_s": 476.0,
+    "titulo": "Ar Condicionado Split Hi Wall Elgin Eco II Connect Inverter 18.000 Btus Frio 220v R-32",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103715,
+    "antes_s": 491.0,
+    "titulo": "ASUS TUF Gaming F16 Intel Core 5, 8 GB, 16.0'' FHD | RTX 4050, 512 GB SSD, KeepOS, Mecha Gray, FX607VU-RL054",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103714,
+    "antes_s": 511.0,
+    "titulo": "Palit GeForce RTX 5060 Ti Dual (8GB GDDR7/PCI Express 5.0/2572MHz/28000MHz)",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103713,
+    "antes_s": 592.0,
+    "titulo": "Placa de Video MSI RTX 5060 Shadow 2x OC, 8GB, GDDR7",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   103731
+  ],
+  "como": "loja"
+ },
+ {
+  "post": "promotom/103933",
+  "canal": "promotom",
+  "id": 103933,
+  "ts": 1783261750.0,
+  "texto": "Mt precinho na Amazon!",
+  "anteriores": [
+   {
+    "id": 103932,
+    "antes_s": 89.0,
+    "titulo": "Geladeira Lg Frost Free Inverter 395l Duplex Cor Branca",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103931,
+    "antes_s": 473.0,
+    "titulo": "Monitor Gamer Alienware 25\" Full HD (1920 x 1080), 320 Hz | IPS, Resposta de 0,5 ms, 99% sRGB, AW2525HM",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103930,
+    "antes_s": 539.0,
+    "titulo": "Smart TV 50\" Roku Multi 4K",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103929,
+    "antes_s": 596.0,
+    "titulo": "Volante e Pedais Logitech G29 Driving Force",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   103932
+  ],
+  "como": "loja"
+ },
+ {
+  "post": "promotom/103946",
+  "canal": "promotom",
+  "id": 103946,
+  "ts": 1783264214.0,
+  "texto": "Ativar as notificações deste grupo é a melhor coisa que você pode fazer hoje.",
+  "anteriores": [
+   {
+    "id": 103945,
+    "antes_s": 105.0,
+    "titulo": "PREÇÃOOOOOOOOOOOOOOO",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 103944,
+    "antes_s": 123.0,
+    "titulo": "PQP",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 103943,
+    "antes_s": 137.0,
+    "titulo": "Placa de Vídeo ASUS Dual RX 9060 XT AMD Radeon, 16GB, GDDR6 - DUAL-RX9060XT-16G",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 103942,
+    "antes_s": 246.0,
+    "titulo": "Mouse Gamer Sem Fio Logitech G PRO X SUPERLIGHT 2",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 103941,
+    "antes_s": 388.0,
+    "titulo": "Cupom Shopee",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 103940,
+    "antes_s": 558.0,
+    "titulo": "Furadeira Parafusadeira Sem Fio A Bateria Tb-12e 12v 3/8 10mm Com Maleta E Acessórios The Black Tools",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 103939,
+    "antes_s": 565.0,
+    "titulo": "Parafusadeira Furadeira De Impacto A Bateria 21V 3/8” Bivolt 1400 Rpm Com Acessórios E Maleta TB-21PZW The Black Tools",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:grupo_falando_de_si"
+ },
+ {
+  "post": "promotom/104034",
+  "canal": "promotom",
+  "id": 104034,
+  "ts": 1783280667.0,
+  "texto": "Mt precinho na Amazon!",
+  "anteriores": [
+   {
+    "id": 104033,
+    "antes_s": 6.0,
+    "titulo": "Geladeira Lg Frost Free Inverter 395l Duplex Cor Branca",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104032,
+    "antes_s": 26.0,
+    "titulo": "Smart TV 50\" Roku Multi 4K",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104031,
+    "antes_s": 65.0,
+    "titulo": "Volante e Pedais Logitech G29 Driving Force",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104030,
+    "antes_s": 101.0,
+    "titulo": "Placa de Video Gigabyte RX 7600, 8gb, GDDR6 | Gaming OC, Gv-R76GAMING-OC-8GD",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104029,
+    "antes_s": 139.0,
+    "titulo": "Monitor Gamer Alienware 25\" Full HD (1920 x 1080), 320 Hz | IPS, Resposta de 0,5 ms, 99% sRGB, AW2525HM",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104028,
+    "antes_s": 149.0,
+    "titulo": "Memória Corsair DDR5 16GB 1X16GB PC5200 Vengeance CMK16GX5M1B5200C40",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104027,
+    "antes_s": 176.0,
+    "titulo": "Panasonic NA-F190G1 Máquina de Lavar Top Load, Branco, Classe A, 115x64x72cm, 19Kg, Sistema Ciclone sem Agitador, Painel",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104026,
+    "antes_s": 202.0,
+    "titulo": "Geladeira Side By Side HQ Frost Free 460 Litros Inox Hq-460SBSFF",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104025,
+    "antes_s": 338.0,
+    "titulo": "Robô Aspirador e Passa Pano KABUM! smart 900",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104024,
+    "antes_s": 386.0,
+    "titulo": "Ar Condicionado Split 12000 Btus Lg Dual Inverter Voice +ia Frio S3nq12ja31l.eb2gam1-220v",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104023,
+    "antes_s": 419.0,
+    "titulo": "Placa Mãe Gigabyte B760M Aorus Elite Micro ATX",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104022,
+    "antes_s": 436.0,
+    "titulo": "Smart Tv 32\" Philco Roku TV Dolby Áudio HDR10 P32CRB",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104021,
+    "antes_s": 468.0,
+    "titulo": "Smartwatch Samsung Galaxy Watch Ultra 47mm, Titânio Azul",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104020,
+    "antes_s": 526.0,
+    "titulo": "Monitor Gamer Curvo Samsung Odyssey G5, VA (32 Polegadas)",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104019,
+    "antes_s": 529.0,
+    "titulo": "Monitor Dell Gaming 27\" Full HD 240Hz IPS 0.5ms",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104018,
+    "antes_s": 567.0,
+    "titulo": "Galaxy Tab S10 Lite, 128GB, Tela 10.9\"",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104017,
+    "antes_s": 585.0,
+    "titulo": "Apple iPhone 17 de 256 GB — Azul-névoa",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   104033
+  ],
+  "como": "loja"
+ },
+ {
+  "post": "promotom/104128",
+  "canal": "promotom",
+  "id": 104128,
+  "ts": 1783306886.0,
+  "texto": "SÓ PREÇÃO!",
+  "anteriores": [
+   {
+    "id": 104127,
+    "antes_s": 17.0,
+    "titulo": "Mouse Gamer HyperX Pulsefire Haste 2",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104126,
+    "antes_s": 22.0,
+    "titulo": "Parafusadeira Furadeira De Impacto A Bateria 21V 3/8” Bivolt 1400 Rpm Com Acessórios E Maleta TB-21PZW The Black Tools",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104125,
+    "antes_s": 26.0,
+    "titulo": "Fritadeira Elétrica Air Fryer Quad Fry 4,2 L,1400w Preto Elgin",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104124,
+    "antes_s": 30.0,
+    "titulo": "2x Parafusadeira Furadeira The Black Tools TB12A 3/8 a Bateria Cor Amarelo Frequência 60Hz",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104123,
+    "antes_s": 36.0,
+    "titulo": "Relógio Smartwatch Smart Band 9 Active Tela 1.47 Caixa Rosa Pulseira Rosa",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104122,
+    "antes_s": 40.0,
+    "titulo": "Fone De Ouvido Preto Havit Gamenote Fuxi-h6 - Black",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104121,
+    "antes_s": 44.0,
+    "titulo": "Headset Gamer Wireless Warrior - Ph704",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104120,
+    "antes_s": 48.0,
+    "titulo": "Power Bank Pro 20000mAH ELG PB200BK",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104119,
+    "antes_s": 52.0,
+    "titulo": "Filtro Energia 8 Tomadas Clamper 10a Bivolt Anti Surto Lcf",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104118,
+    "antes_s": 56.0,
+    "titulo": "Filtro de linha de 5 tomadas Clamper iClamper Energia 5 cor transparente comprimento do cabo de 1m",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104117,
+    "antes_s": 63.0,
+    "titulo": "Suporte Articulado Para Monitor 13 a 32 Pistão a Gás Ajustável Zinnia Nimbo 110 Branco",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104116,
+    "antes_s": 86.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104115,
+    "antes_s": 88.0,
+    "titulo": "Cupom Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   104127
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "promotom/104198",
+  "canal": "promotom",
+  "id": 104198,
+  "ts": 1783307712.0,
+  "texto": "Pipocando: https://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 104197,
+    "antes_s": 33.0,
+    "titulo": "Fone De Ouvido Gamer Headset Havit H2015d Pc Consoles Branco",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104196,
+    "antes_s": 59.0,
+    "titulo": "Caixa Amplificada Cm-150 Bivolt Preto Mondial",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104195,
+    "antes_s": 66.0,
+    "titulo": "Headset Com Fio Havit Gamer Gamenote Fuxi-h5d Fuxi H5",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104194,
+    "antes_s": 83.0,
+    "titulo": "Cooler Deepcool Ak400 (amd / Intel) - Preto Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104193,
+    "antes_s": 125.0,
+    "titulo": "Kit 10 Cuecas Boxer Masculina Em Algodão Adulto Usee",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104192,
+    "antes_s": 149.0,
+    "titulo": "Headset Gamer Havit H630bt Bluetooth 5.3 On-ear 3d (varias cores)",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104191,
+    "antes_s": 171.0,
+    "titulo": "Teclado mecânico para jogadores Aula S500 preto e vermelho",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104190,
+    "antes_s": 190.0,
+    "titulo": "Kit 5 Camisetas Básicas Masculina Dry Fit Lisa Tradicional",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104189,
+    "antes_s": 194.0,
+    "titulo": "Teclado Gamer Machenike K500b-b87, Switch Brown, Azul Branco Inglês Internacional",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104188,
+    "antes_s": 220.0,
+    "titulo": "Lava Autos Concentrado Vonixx Neutro V-Floc 1,5L pH Neutro Espumante",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104187,
+    "antes_s": 223.0,
+    "titulo": "Kit 10 Potes Vidro Hermético Aristus 640ml Marmita Anti Vazamento Forno Micro-ondas Freezer Tampa 4 Travas - Cinza",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104186,
+    "antes_s": 242.0,
+    "titulo": "Kit Ventoinhas Acegeek Silverline, Argb, 5x120mm, Branco",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104185,
+    "antes_s": 253.0,
+    "titulo": "Jogo De Facas Faqueiro 9 Peças Plenus Aço Inox Tramontina",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104184,
+    "antes_s": 261.0,
+    "titulo": "Kit Talheres 24 Peças Inox Premium Jantar Almoço Restaurante",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104183,
+    "antes_s": 269.0,
+    "titulo": "Lâmpada Inteligente Hi Geonav E27 Wifi Bluetooth Comp. Alexa",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104182,
+    "antes_s": 278.0,
+    "titulo": "Aquecedor Elétrico 2 Em 1 Kian Branco 1800w Aq100 2 Níveis De Aquecimento Ventilação",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104181,
+    "antes_s": 287.0,
+    "titulo": "Kit 10 Porta Mantimentos Hermetico, Pote Para Alimentos",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104180,
+    "antes_s": 299.0,
+    "titulo": "Kit Ventoinhas Acegeek Silverline, Argb, 3x120mm, Preto.",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104179,
+    "antes_s": 310.0,
+    "titulo": "Kit Ventoinhas Acegeek Neon Argb 3x120mm Preto Ag-neon3x1-bk",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104178,
+    "antes_s": 326.0,
+    "titulo": "Galaxy Buds Core Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/104205",
+  "canal": "promotom",
+  "id": 104205,
+  "ts": 1783308678.0,
+  "texto": "Ótimos preços na Shopee",
+  "anteriores": [
+   {
+    "id": 104204,
+    "antes_s": 108.0,
+    "titulo": "Óculos Realidade Virtual Sony PlayStation VR2 Sense, Tela 4K HDR4, Plataforma PS5, CFI-ZVR1WX Branco/Preto",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 104203,
+    "antes_s": 321.0,
+    "titulo": "AINDA ATIVO! Smart Tv Semp 43\" LED 4k UHD Google Tv Bluetooth Wifi HDR*",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [
+   104204
+  ],
+  "como": "loja"
+ },
+ {
+  "post": "promotom/104846",
+  "canal": "promotom",
+  "id": 104846,
+  "ts": 1783360483.0,
+  "texto": "Pessoal forrou no Motorola Signature de R$ 1699\n\nhttps://t.me/promotomofertaschat/1033375",
+  "anteriores": [
+   {
+    "id": 104845,
+    "antes_s": 281.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/104850",
+  "canal": "promotom",
+  "id": 104850,
+  "ts": 1783360920.0,
+  "texto": "Edge 70 de 1K tbm vindo! https://t.me/promotomofertaschat/1033433",
+  "anteriores": [
+   {
+    "id": 104849,
+    "antes_s": 65.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104848,
+    "antes_s": 120.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 104847,
+    "antes_s": 123.0,
+    "titulo": "Cupom Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 104846,
+    "antes_s": 437.0,
+    "titulo": "Pessoal forrou no Motorola Signature de R$ 1699",
+    "oferta": false,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/104981",
+  "canal": "promotom",
+  "id": 104981,
+  "ts": 1783392891.0,
+  "texto": "Entra aí que vai ferver\n\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 104980,
+    "antes_s": 494.0,
+    "titulo": "https://link.amazon/B0e9bKGvp",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/105177",
+  "canal": "promotom",
+  "id": 105177,
+  "ts": 1783432874.0,
+  "texto": "hj ta foda",
+  "anteriores": [
+   {
+    "id": 105175,
+    "antes_s": 55.0,
+    "titulo": "Fone de Ouvido Sem Fio, HUAWEI FreeBuds 6, Som Verdadeiro com Driver Duplo, Chamadas Estáveis ​​e Claras, Uso Adaptável ",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 105174,
+    "antes_s": 65.0,
+    "titulo": "Escova Secadora Alisadora Conair All-in-One Knot Dr 1000W Rosa 220V",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 105173,
+    "antes_s": 65.0,
+    "titulo": "Thrustmaster Ferrari 458 Spider - Volante de corrida para Xbox Series X|S e Xbox One",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 105172,
+    "antes_s": 74.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 105171,
+    "antes_s": 168.0,
+    "titulo": "Monitor Philips Mini-LED TBT4 DisplayHDR 1400 27B1U7903",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 105170,
+    "antes_s": 282.0,
+    "titulo": "Maono Estúdio de Podcast Maonocaster Au-AM100",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 105169,
+    "antes_s": 434.0,
+    "titulo": "KTL-TS42964G - Memória de 64GB RDIMM DDR4 2933Mhz 1,2V 4Rx4 para Servidores Lenovo",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 105168,
+    "antes_s": 458.0,
+    "titulo": "KF426S16IB/32 - Memória 32GB SODIMM DDR4 2666Mhz FURY Impact 1,2V 2Rx8 260 pinos para notebook, Preto",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 105167,
+    "antes_s": 599.0,
+    "titulo": "Cupom Mercado Livre Produtos Selecionados",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:palavrao"
+ },
+ {
+  "post": "promotom/105255",
+  "canal": "promotom",
+  "id": 105255,
+  "ts": 1783447134.0,
+  "texto": "so precin nas placas",
+  "anteriores": [
+   {
+    "id": 105254,
+    "antes_s": 3.0,
+    "titulo": "PLACA DE VIDEO GIGABYTE GEFORCE RTX 5050 WINDFORCE OC V2, 8GB, GDDR6, 128-BIT, GV-N5050WF2OCV2-8GD",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105253,
+    "antes_s": 32.0,
+    "titulo": "Cupom Shopee",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 105252,
+    "antes_s": 483.0,
+    "titulo": "PLACA DE VIDEO INNO3D GEFORCE RTX 5070 TWIN X2, 12GB, GDDR7, 192-BIT, N50702-12D7-195064N",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [
+   105254
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/105332",
+  "canal": "promotom",
+  "id": 105332,
+  "ts": 1783455283.0,
+  "texto": "precin nas placas",
+  "anteriores": [
+   {
+    "id": 105331,
+    "antes_s": 31.0,
+    "titulo": "PLACA DE VIDEO ASROCK RADEON RX 9070 XT CHALLENGER, 16GB, GDDR6, 256-BIT, 90-GA61ZZ-00UANF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105330,
+    "antes_s": 71.0,
+    "titulo": "Placa de Vídeo ASUS PRIME RX 9060 XT OC 8G AMD Radeon, 8GB, GDDR6, 128bits, Triple Fan, OpenGL 4.6 - 90YV0MI0-M0NA00",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105329,
+    "antes_s": 125.0,
+    "titulo": "Placa de Vídeo PowerColor RX 9060 XT Hellhound AMD Radeon, 8GB, GDDR6, 128bits, Tripe Fan, OpenGL 4.6 - RX9060XT 8G-L/OC",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105328,
+    "antes_s": 179.0,
+    "titulo": "Placa de Vídeo ASUS DUAL RX 9060 XT 8G AMD Radeon, 8GB GDDR6, 128bits, OpenGL 4.6 - 90YV0MI1-M0NA00",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105327,
+    "antes_s": 248.0,
+    "titulo": "Barbeador e Aparador Elétrico Philips OneBlade com Pente 5 em 1, Sem Fio e À Prova D'Água - QP1425/10",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 105326,
+    "antes_s": 372.0,
+    "titulo": "Apple iPhone 15 (128 GB)",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 105325,
+    "antes_s": 376.0,
+    "titulo": "Ar Condicionado Split Hi Wall Samsung Ultra AI Inverter 9.000 Btus 220v Frio R-32",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 105324,
+    "antes_s": 466.0,
+    "titulo": "Parafusadeira Furadeira De Impacto A Bateria 21V 3/8” Bivolt 1400 Rpm Com Acessórios E Maleta TB-21PZW The Black Tools",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   105331
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/105561",
+  "canal": "promotom",
+  "id": 105561,
+  "ts": 1783551072.0,
+  "texto": "Preço absurdo nas placas",
+  "anteriores": [
+   {
+    "id": 105560,
+    "antes_s": 18.0,
+    "titulo": "Placa Mãe Gigabyte B860 AORUS ELITE WF7 ICE, Intel, ATX, DDR5, LED RGB, Wi-Fi 7, Bluetooth, Branca - B86EL7E-00",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105559,
+    "antes_s": 29.0,
+    "titulo": "Placa-Mãe ASRock X870 Pro RS, Ryzen AM5 X870, ATX, DDR5 - 90-MXBPZ0-A0UAYZ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105558,
+    "antes_s": 49.0,
+    "titulo": "Placa-Mãe MSI PRO X870-P WiFi, AMD, AM5, DDR5, ATX, Chipset X870, Wi-Fi 7 e Bluetooth 5.4, Preto - PRO X870-P WIFI",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105557,
+    "antes_s": 55.0,
+    "titulo": "Placa-Mãe ASRock B860 LiveMixer WiFi, Intel LGA1851 B860, ATX, DDR5 - 90-MXBQV0- A0UAYZ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105556,
+    "antes_s": 72.0,
+    "titulo": "Placa-Mãe ASRock B850 Steel Legend WiFi, Ryzen B850, ATX, DDR5 - 90-MXBQS0-A0UAYZ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105555,
+    "antes_s": 81.0,
+    "titulo": "Placa Mãe Gigabyte B860M AORUS ELITE WIFI6E ICE, Intel, Micro ATX, DDR5, Wi-Fi 6E, Bluetooth, Branca - B86MLI6-00",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105554,
+    "antes_s": 87.0,
+    "titulo": "Placa-Mãe ASRock B650 Pro RS, Ryzen AM5 B650, ATX , DDR5 - 90-MXBL10-A0UAYZ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105553,
+    "antes_s": 137.0,
+    "titulo": "Placa-Mãe ASRock B850M Pro RS AMD, Ryzen B850, mATX , DDR5 - 90-MXBR60-A0UAYZ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105552,
+    "antes_s": 141.0,
+    "titulo": "Placa-Mãe ASUS TUF Gaming B650M-E, WIFI, AMD AM5, B650, DDR5, Preto - 90MB1FV0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105551,
+    "antes_s": 153.0,
+    "titulo": "Placa-Mãe Gigabyte B650M Gaming Rev.1.0, AMD AM5, mATX, DDR5, RGB, WiFi, Preto - B650M GAMING WIFI",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105550,
+    "antes_s": 156.0,
+    "titulo": "Placa Mãe Gigabyte B840M EAGLE WIFI6, AMD AM5, Micro ATX, DDR5, RGB, Wi-Fi 6, Bluetooth, Preto - B84MELW-00",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105549,
+    "antes_s": 159.0,
+    "titulo": "Placa Mãe ASUS B650M-AYW Wi-Fi, AM5, mATX, DDR5, Wi-fi, Bluetooth - 90MB1KI0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105548,
+    "antes_s": 163.0,
+    "titulo": "Placa-Mãe ASRock B650M-HDV/M.2, AMD B650, mATX, DDR5, Preto - 90-MXBLA*",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105547,
+    "antes_s": 175.0,
+    "titulo": "Placa-Mãe Gigabyte B650M D3HP, AMD AM5, Micro ATX, DDR5, Preto - B650M D3HP",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105546,
+    "antes_s": 184.0,
+    "titulo": "Placa Mãe Gigabyte B840M EAGLE WIFI6, AMD AM5, Micro ATX, DDR5, RGB, Wi-Fi 6, Bluetooth, Preto - B84MELW-00",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105545,
+    "antes_s": 194.0,
+    "titulo": "Placa Mãe Gigabyte B840M GAMING PLUS WIFI6E, AMD AM5, Micro ATX, DDR5, Wi-Fi 6E, Bluetooth, Preto - B840M GAMING PLUS WF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105544,
+    "antes_s": 200.0,
+    "titulo": "Placa Mãe Asus Prime B550M-A, Wi-Fi II - 90MB19X0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105543,
+    "antes_s": 204.0,
+    "titulo": "Placa-Mãe MSI PRO B760M-A WIFI, Intel, LGA 1700, Micro-ATX, DDR5, Wi-Fi - PROB760MAWIFI",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105542,
+    "antes_s": 211.0,
+    "titulo": "Placa-Mãe MSI Pro A620M-E, AMD AM5, M-ATX, DDR5, Preto - PRO A620M-E",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105541,
+    "antes_s": 233.0,
+    "titulo": "Cupom KaBuM em Placas Mãe - 25% OFF",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [
+   105560
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/105621",
+  "canal": "promotom",
+  "id": 105621,
+  "ts": 1783704271.0,
+  "texto": "Fumotom pocando\nhttps://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/105900",
+  "canal": "promotom",
+  "id": 105900,
+  "ts": 1784303383.0,
+  "texto": "Fumotom bombando! https://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/105967",
+  "canal": "promotom",
+  "id": 105967,
+  "ts": 1784473953.0,
+  "texto": "Apenas fumo:\nhttps://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/105997",
+  "canal": "promotom",
+  "id": 105997,
+  "ts": 1784552633.0,
+  "texto": "Pocando\nhttps://t.me/fumotom/18409",
+  "anteriores": [
+   {
+    "id": 105996,
+    "antes_s": 109.0,
+    "titulo": "Abridor Automático para Bebidas - Vinho, Cerveja e Refrigerantes - Eletric Wine Set",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 105995,
+    "antes_s": 429.0,
+    "titulo": "Roupas e Acessórios NBA e NFL Officially com até 90% OFF",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/106043",
+  "canal": "promotom",
+  "id": 106043,
+  "ts": 1784643347.0,
+  "texto": "Vem pro Fumo\nhttps://t.me/fumotom/18526",
+  "anteriores": [
+   {
+    "id": 106042,
+    "antes_s": 306.0,
+    "titulo": "Mouse Gamer Sem Fio Attack Shark X8 Plus 40000 Dpi, 3395Pro",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/106060",
+  "canal": "promotom",
+  "id": 106060,
+  "ts": 1784675203.0,
+  "texto": "Fumotom pocando td\n\nhttps://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/106234",
+  "canal": "promotom",
+  "id": 106234,
+  "ts": 1784851912.0,
+  "texto": "Bombando\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 106233,
+    "antes_s": 484.0,
+    "titulo": "Smart Tv 43' LG 43AU801C0SA 4K",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/106266",
+  "canal": "promotom",
+  "id": 106266,
+  "ts": 1784900636.0,
+  "texto": "Precinho nas placas!",
+  "anteriores": [
+   {
+    "id": 106265,
+    "antes_s": 141.0,
+    "titulo": "Placa Mãe ASRock B850M Pro RS, Chipset B850, AMD AM5, mATX, DDR5",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106264,
+    "antes_s": 368.0,
+    "titulo": "Placa Mãe Asus TUF Gaming X870-Plus WiFi, Chipset X870, AMD AM5, WiFi 7, ATX, DDR5",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106263,
+    "antes_s": 452.0,
+    "titulo": "Placa Mãe Gigabyte B650M D3HP AX, WiFi6E, Chipset B650, AMD AM5, mATX, DDR5",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106262,
+    "antes_s": 475.0,
+    "titulo": "Placa Mãe Asus B650M-AYW WIFI, Chipset B650, AMD AM5, mATX, DDR5, 90MB1KI0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106261,
+    "antes_s": 488.0,
+    "titulo": "Placa Mãe Gigabyte B650M Gaming WIFI, Chipset B650, AMD AM5, M-ATX, DDR5",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106260,
+    "antes_s": 546.0,
+    "titulo": "Placa Mãe Gigabyte B650M Aorus Elite, Chipset B650, AMD AM5, mATX, DDR5",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [
+   106265
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/106317",
+  "canal": "promotom",
+  "id": 106317,
+  "ts": 1784950316.0,
+  "texto": "Pocando! https://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/106514",
+  "canal": "promotom",
+  "id": 106514,
+  "ts": 1785211162.0,
+  "texto": "Torando https://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 106513,
+    "antes_s": 304.0,
+    "titulo": "1 Kg Café 100% Arábica em Grãos Bonuto Torra Média",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/106561",
+  "canal": "promotom",
+  "id": 106561,
+  "ts": 1785250545.0,
+  "texto": "Precinho nas praca",
+  "anteriores": [
+   {
+    "id": 106560,
+    "antes_s": 93.0,
+    "titulo": "Placa-Mãe ASRock B860 LiveMixer WiFi, Intel LGA1851 B860, ATX, DDR5 - 90-MXBQV0- A0UAYZ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106559,
+    "antes_s": 154.0,
+    "titulo": "Placa Mãe ASUS B760M-AYW WIFI II, Intel LGA 1700, mATX, DDR5, Wi-fi 6, Bluetooth, Preto - 90MB1MH0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106558,
+    "antes_s": 229.0,
+    "titulo": "Placa-Mãe MSI B850M GAMING PLUS WIFI6E, AMD, AM5, Micro-ATX, DDR5, Wi-Fi - B850MGPWIFI6E",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106557,
+    "antes_s": 245.0,
+    "titulo": "Placa-Mãe ASRock B650M Pro RS, Ryzen AM5 B650, Micro ATX , DDR5 - 90-MXBLP0-A0UAYZ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106556,
+    "antes_s": 252.0,
+    "titulo": "Placa-Mãe ASRock B650 Pro RS, Ryzen AM5 B650, ATX , DDR5 - 90-MXBL10-A0UAYZ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106555,
+    "antes_s": 266.0,
+    "titulo": "Placa Mãe Gigabyte B760M AORUS ELITE GEN5, Intel LGA 1700, mATX, DDR5, RGB, PCIe 5.0 - B760M A ELITE GEN5",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106554,
+    "antes_s": 276.0,
+    "titulo": "Placa-Mãe ASUS TUF GAMING B760M-PLUS WIFI II, Intel, DDR5, Preto - 90MB1HE0-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106553,
+    "antes_s": 295.0,
+    "titulo": "Placa-Mãe MSI B760M Gaming Plus, Intel LGA 1700, M-ATX, DDR5, Wi-Fi, Preto - B760M GAMING PLUS WIFI",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106552,
+    "antes_s": 310.0,
+    "titulo": "Placa-Mãe MSI PRO A620M-B EVO, AMD AM5, mATX, DDR5 - PROA620AMBEVO",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106551,
+    "antes_s": 318.0,
+    "titulo": "Placa Mãe ASUS TUF GAMING A620AM-PLUS, AMD AM5 , m-ATX, DDR5 - 90MB1N30-M0EAY0",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106550,
+    "antes_s": 361.0,
+    "titulo": "Cupom KaBuM em Placa-mãe selecionadas - 20% OFF",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "lote_sem_post"
+ },
+ {
+  "post": "promotom/106599",
+  "canal": "promotom",
+  "id": 106599,
+  "ts": 1785262262.0,
+  "texto": "Vem pra cá, mt coisa saindo primeiro lá:\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 106598,
+    "antes_s": 21.0,
+    "titulo": "Smart TV 39\" Philco Full HD Roku TV Dolby Audio P39CRA",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106597,
+    "antes_s": 177.0,
+    "titulo": "Monitor Gamer SuperFrame Precision, 27 Pol, Quad HD, Curvo, 180Hz, FreeSync/G-Sync, HDMI/DP, SFPCCB-27180-QHD",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106596,
+    "antes_s": 314.0,
+    "titulo": "Monitor Gamer Tcl 27\" QHD MiniLED 180Hz 27G64",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106595,
+    "antes_s": 437.0,
+    "titulo": "Cupom Magalu",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106594,
+    "antes_s": 564.0,
+    "titulo": "Placa Mãe Gigabyte B550M Aorus Elite AM4 | DDR4, M.2(Pcie,NVME,SATA3), USB3.2, HDMI, Vrm Solution",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/106624",
+  "canal": "promotom",
+  "id": 106624,
+  "ts": 1785266887.0,
+  "texto": "so precin na magalu",
+  "anteriores": [
+   {
+    "id": 106623,
+    "antes_s": 4.0,
+    "titulo": "Water Cooler MACH1 Logic, RGB, 240mm, AMD e Intel, Preto - GK240",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106622,
+    "antes_s": 27.0,
+    "titulo": "Water Cooler MACH1 Logic, RGB, 360mm, AMD e Intel, Preto - GK360",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106621,
+    "antes_s": 33.0,
+    "titulo": "Water Cooler Husky Freezy, Iluminação ARGB, 360mm, AMD e Intel, Preto - HWT300PT",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106620,
+    "antes_s": 40.0,
+    "titulo": "Water Cooler Husky Glacier, Iluminação ARGB, 240mm, AMD e Intel, Preto - HWT600PT",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106619,
+    "antes_s": 73.0,
+    "titulo": "Water Cooler Husky Glacier, Iluminação ARGB, 360mm, AMD e Intel, Preto - HWT700PT",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106618,
+    "antes_s": 126.0,
+    "titulo": "Suporte de Mesa Articulado para Monitor de 15\" a 34\" Iron Lift Rise Mode, Ajuste de altura, Pistão a Gás, Vesa, Preto - ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106617,
+    "antes_s": 151.0,
+    "titulo": "Fonte XPG Core Reactor II VE, 850W, 80 Plus Gold, Modular, PFC Ativo, Preto - 75261436",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106616,
+    "antes_s": 175.0,
+    "titulo": "Fonte Gigabyte P650G PG5, 650W, 80 PLUS Gold, PFC Ativo, Preto - 28200-P65G5-1CBRR",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106615,
+    "antes_s": 228.0,
+    "titulo": "Controle Sem Fio Xbox Series S X One Pc Original Preto - Microsoft",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "loja_sem_post"
+ },
+ {
+  "post": "promotom/106747",
+  "canal": "promotom",
+  "id": 106747,
+  "ts": 1785336841.0,
+  "texto": "https://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/106814",
+  "canal": "promotom",
+  "id": 106814,
+  "ts": 1785366938.0,
+  "texto": "Vem https://t.me/fumotom/20358",
+  "anteriores": [
+   {
+    "id": 106813,
+    "antes_s": 204.0,
+    "titulo": "Fone De Ouvido Bluetooth Dylan Dl-500 Preto",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 106812,
+    "antes_s": 312.0,
+    "titulo": "The Memory Company com até 90% OFF",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 106811,
+    "antes_s": 323.0,
+    "titulo": "The Memory Company Conjunto com logotipo da equipe AM/PM 12/12/482 g (xícara de café, garrafa de água e bola baixa)",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/106822",
+  "canal": "promotom",
+  "id": 106822,
+  "ts": 1785382113.0,
+  "texto": "Tá quente: https://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/106880",
+  "canal": "promotom",
+  "id": 106880,
+  "ts": 1785417894.0,
+  "texto": "Cupom esgotado. Vem pra cá que sai primeiro: https://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 106879,
+    "antes_s": 76.0,
+    "titulo": "Placa de Vídeo ASRock RX 9070 XT Taichi OC AMD Radeon, ARGB, 16GB, GDDR6, 3100MHz, FidelityFX, RDNA - 90-GA5HZZ-00UANF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106878,
+    "antes_s": 99.0,
+    "titulo": "Placa de Vídeo PowerColor Hellhound Spectral White AMD Radeon RX 9070 XT 16GB GDDR6 - RX9070XT 16G-L/OC/WHITE",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106877,
+    "antes_s": 105.0,
+    "titulo": "Placa de Vídeo ASRock Radeon RX 9070 XT Challenger, AMD, 16GB - 90-GA61ZZ-00UANF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106876,
+    "antes_s": 127.0,
+    "titulo": "Placa de Vídeo Gigabyte RX 9070 Gaming AMD Radeon, 16GB, GDDR6, RGB, Preto - GV-R9070GAMING-16GD",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106875,
+    "antes_s": 131.0,
+    "titulo": "Placa de Vídeo XFX Swift RX 9070 OC TRIPLE FAN GAMING EDITION WITH AMD Radeon , 16GB, GDDR6, HDMI 3xDP, RDNA 4 - RX-97SW",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106874,
+    "antes_s": 154.0,
+    "titulo": "Placa de Vídeo ASUS PRIME-RTX 5060 TI O16G NVIDIA GeForce, 16GB GDDR7, 128 bits, 2602MHz, OpenGL 4.6, Ray Tracing - 90YV",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106873,
+    "antes_s": 174.0,
+    "titulo": "Placa de Vídeo PNY RTX 5060 Ti OC NVIDIA Geforce, 8GB GDDR7, Dual-Fan, Ray Tracing, DLSS 4 - VCG5060T8DFXPB1-O-TF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106872,
+    "antes_s": 189.0,
+    "titulo": "Placa de Vídeo ASRock RX 9060 XT CL 16GO AMD Radeon, 16GB, GDDR6, 128bits, OpenGL 4.6, RDNA 4 - RX9060XT CL 16GO",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106871,
+    "antes_s": 202.0,
+    "titulo": "Placa de Vídeo MSI RTX 5060 Shadow 2X OC NVIDIA GeForce, 8GB, GDDR7, 128-bit - 912-V537-038",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106870,
+    "antes_s": 207.0,
+    "titulo": "Placa de Vídeo MSI RTX 5060 8G VENTUS 2X OC Geforce NVIDIA, 8GB, GDDR7, 128 bits, 2535 MHz, DLSS 4, Ray Tracing - G5060-",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106869,
+    "antes_s": 216.0,
+    "titulo": "Placa de Vídeo MSI RTX 5060 Cyclone OC NVIDIA GeForce, 8GB, GDDR7, 128-bit - 912-V812-205",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106868,
+    "antes_s": 235.0,
+    "titulo": "Placa de Vídeo MSI GeForce RTX5050 8GB GDDR6 128BITS VENTUS 2X OC 912-V538-010",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106867,
+    "antes_s": 248.0,
+    "titulo": "Placa de Vídeo ASRock RX 9070 XT Steel Legend AMD Radeon, ARGB, 16GB, GDDR6, 2970MHz, FidelityFX, RDNA - 90-GA5DZZ-00UAN",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106866,
+    "antes_s": 256.0,
+    "titulo": "Placa de Vídeo PowerColor Reaper AMD Radeon RX 9070 XT 16GB GDDR6 - RX9070XT 16G-A",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106865,
+    "antes_s": 262.0,
+    "titulo": "Placa de Vídeo PNY RTX 5070 Overclocked NVIDIA Geforce, 12GB GDDR7, Ray Tracing, DLSS 4, Triple Fan - VCG507012TFXPB1-O-",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106864,
+    "antes_s": 279.0,
+    "titulo": "Placa de Vídeo ASRock RX 9070 Challenger AMD Radeon, LED, 16GB, GDDR6, FidelityFX, RDNA - 90-GA5NZZ-00UANF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106862,
+    "antes_s": 287.0,
+    "titulo": "Placa de Vídeo XFX Swift RX 9070 XT WHITE TRIPLE FAN GAMING EDITION WITH AMD Radeon, 16GB, GDDR6, HDMI 3xDP, RDNA 4 - RX",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106861,
+    "antes_s": 319.0,
+    "titulo": "Cupom KaBuM em Placa de Vídeo selecionadas - 10% OFF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 106860,
+    "antes_s": 528.0,
+    "titulo": "Air Cooler MACH1 ARTIC, ARGB, AMD e Intel, 120mm, Preto - A40",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/106958",
+  "canal": "promotom",
+  "id": 106958,
+  "ts": 1785468241.0,
+  "texto": "Tá fervendo\n\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 106957,
+    "antes_s": 29.0,
+    "titulo": "Limpa Contato Spray 300ml Mundial Prime",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 106956,
+    "antes_s": 182.0,
+    "titulo": "Desodorante em Oferta",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 106955,
+    "antes_s": 262.0,
+    "titulo": "Kit 3 und Hidratante Labial Carmed Coca-Cola 10g",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 106954,
+    "antes_s": 267.0,
+    "titulo": "Kit Desodorante Antitranspirante Aerossol Herbíssimo 250ml Embalagem Econômica - Fragrâncias Variadas (5 unidades)",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 106953,
+    "antes_s": 362.0,
+    "titulo": "Lâmpada Fluorescente Tubular T8 10W 6400K Luz branca G-light",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 106952,
+    "antes_s": 489.0,
+    "titulo": "Azeite Extra Virgem Andorinha 500ml Clássicos Dia a Dia",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 106951,
+    "antes_s": 593.0,
+    "titulo": "Paçoca Rolha Dadinho Caixa 100 Unidades de 15g",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/107187",
+  "canal": "promotom",
+  "id": 107187,
+  "ts": 1785726096.0,
+  "texto": "Poco\nt.me/fumotom",
+  "anteriores": [
+   {
+    "id": 107186,
+    "antes_s": 21.0,
+    "titulo": "FIGURA STAR WARS GROGU QUE ABRACA",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 107185,
+    "antes_s": 96.0,
+    "titulo": "Cupom Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 107184,
+    "antes_s": 157.0,
+    "titulo": "Cupons Shopee",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 107183,
+    "antes_s": 260.0,
+    "titulo": "Amazon 8.8 - Começa Amanha, 8h",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 107182,
+    "antes_s": 337.0,
+    "titulo": "Cupom Mercado Livre 25% OFF",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/107439",
+  "canal": "promotom",
+  "id": 107439,
+  "ts": 1786022488.0,
+  "texto": "Tá bombando! https://t.me/fumotom/22135",
+  "anteriores": [
+   {
+    "id": 107438,
+    "antes_s": 354.0,
+    "titulo": "Mouse Mchose A5 V3 Ultra, Paw 3950Ti, 8000Hz, Switch mecânico",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 107437,
+    "antes_s": 423.0,
+    "titulo": "Teclado Magnético Aula Hero68",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/107887",
+  "canal": "promotom",
+  "id": 107887,
+  "ts": 1786196628.0,
+  "texto": "pqp",
+  "anteriores": [
+   {
+    "id": 107886,
+    "antes_s": 0.0,
+    "titulo": "3300 com cupom",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 107885,
+    "antes_s": 10.0,
+    "titulo": "preção",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 107884,
+    "antes_s": 55.0,
+    "titulo": "Placa de Video AsRock Radeon RX 9070 XT Challenger, 16GB, GDDR6, 256-bit, 90-GA61ZZ-00UANF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 107883,
+    "antes_s": 249.0,
+    "titulo": "Processador AMD Ryzen 5 5500, 6-Core, 12-Threads, 3.6GHz (4.2GHz Turbo), Cache 19MB, AM4, 100-100000457BOX",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 107882,
+    "antes_s": 518.0,
+    "titulo": "40% off em Sandisk",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:palavrao"
+ },
+ {
+  "post": "promotom/107917",
+  "canal": "promotom",
+  "id": 107917,
+  "ts": 1786202158.0,
+  "texto": "SSD 2TB Gen5 de 500 conto chegando! https://t.me/promotomofertaschat/1115865",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/108090",
+  "canal": "promotom",
+  "id": 108090,
+  "ts": 1786377066.0,
+  "texto": "Motorola Signature de R$ 2399 e SSD Gen5 2TB de R$ 500 continua chegando pros inscritos!\n\nhttps://t.me/promotomofertaschat/1121958\nhttps://t.me/promotomofertaschat/1122086",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/108101",
+  "canal": "promotom",
+  "id": 108101,
+  "ts": 1786378188.0,
+  "texto": "Aproveita as placas antes do aumento!",
+  "anteriores": [
+   {
+    "id": 108100,
+    "antes_s": 145.0,
+    "titulo": "Notebook Gamer Gigabyte Gaming A16, 16\" WUXGA 165Hz, Intel Core i7-13620H, 32GB, 1TB SSD, NVIDIA RTX 5070, W11 Home - CW",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 108099,
+    "antes_s": 222.0,
+    "titulo": "Processador AMD Ryzen 7 7800X3D, 5.0GHz Max Turbo, Cache 104MB, AM5, 8 Núcleos, Vídeo Integrado - 100-100000910WOF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 108098,
+    "antes_s": 248.0,
+    "titulo": "Placa de Vídeo ASUS ROG ASTRAL RTX5090 WHITE NVIDIA Geforce, 32GB, GDDR7 - 90YV0LWA-M0NA00",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 108097,
+    "antes_s": 276.0,
+    "titulo": "Placa de Vídeo Gigabyte RTX 5070 WINDFORCE OC SFF 12G NVIDIA GeForce, 12GB GDDR7, 192bits, DLSS, Ray Tracing - 9VN5070WO",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 108096,
+    "antes_s": 300.0,
+    "titulo": "Placa De Vídeo MSI GeForce RTX 5050 Gaming OC, Nvidia, 8GB, GDDR6, 128-Bit - G5050-8GC",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 108095,
+    "antes_s": 316.0,
+    "titulo": "Placa de Vídeo XFX Swift RX 9070 XT WHITE TRIPLE FAN GAMING EDITION WITH AMD Radeon, 16GB, GDDR6, HDMI 3xDP, RDNA 4 - RX",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 108094,
+    "antes_s": 327.0,
+    "titulo": "Placa de Video MSI GeForce RTX 5060 TI 16Gb Ventus OC Black Plus 2X 128 Bits HDMI/3X DP - 912-V535-088",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 108093,
+    "antes_s": 346.0,
+    "titulo": "Placa De Vídeo MSI RTX 5060 Ti Ventus 2X OC Plus NVIDIA GeForce, 8GB, GDDR7, 128-Bit - G506T-8V2CP",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 108092,
+    "antes_s": 493.0,
+    "titulo": "Cupom Magalu",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [
+   108098
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/108195",
+  "canal": "promotom",
+  "id": 108195,
+  "ts": 1786591989.0,
+  "texto": "Pocando!\n\nhttps://t.me/fumotom/23632",
+  "anteriores": [
+   {
+    "id": 108194,
+    "antes_s": 152.0,
+    "titulo": "Santino Frasqueira de Viagem Marselha Verde Musgo ABS Rígida - Organizadora c/Textura Geométrica, Múltiplas Alças, Espaç",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 108193,
+    "antes_s": 257.0,
+    "titulo": "SANTINO Mala de Bordo 10kg PVC Rígido 4 Rodas 360° com Cadeado de Segredo Alta Resistência a Impactos e Arranhões com Pr",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/108446",
+  "canal": "promotom",
+  "id": 108446,
+  "ts": 1787146503.0,
+  "texto": "Fumo pocando tudo\nhttps://t.me/fumotom/25019",
+  "anteriores": [
+   {
+    "id": 108445,
+    "antes_s": 418.0,
+    "titulo": "Kit 3 Potes de Vidro Hermético C/ Tampa de Bambu 450ml Oikos - Magazine Luiza",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/108589",
+  "canal": "promotom",
+  "id": 108589,
+  "ts": 1787576535.0,
+  "texto": "Mt coisa saindo aqui:\nhttps://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/108631",
+  "canal": "promotom",
+  "id": 108631,
+  "ts": 1787671852.0,
+  "texto": "Pocotom fumando\n\nhttps://t.me/fumotom/26282",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/108708",
+  "canal": "promotom",
+  "id": 108708,
+  "ts": 1787842868.0,
+  "texto": "t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 108707,
+    "antes_s": 15.0,
+    "titulo": "Panelux Jogo de Panelas 7 peças Magnific Cereja Antiaderente",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 108706,
+    "antes_s": 28.0,
+    "titulo": "Edredom Blend Sense Snow - Snow Branco - Casal",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 108705,
+    "antes_s": 35.0,
+    "titulo": "Edredom Blend Sense Raya - Raya Branco - Casal",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 108704,
+    "antes_s": 47.0,
+    "titulo": "Venti-Delta Turbi Max Ventilador Oscilante 2 em 1 Mesa ou Parede 3 Velocidades 40cm Inverse Grid 127v Preto",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 108703,
+    "antes_s": 61.0,
+    "titulo": "Cupom Shopee",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/108980",
+  "canal": "promotom",
+  "id": 108980,
+  "ts": 1788346658.0,
+  "texto": "Vem pra cá: https://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/108984",
+  "canal": "promotom",
+  "id": 108984,
+  "ts": 1788351808.0,
+  "texto": "Pessoal, eu não vou me estender muito ou dar muita explicação. Mas seguinte: muita coisa boa sai primeiro no meu outro grupo. E quando falo primeiro, é de ser o primeiro grupo a postar de fato tal oferta. Acho que os mais espertos já entenderam o objetivo desse grupo. E daqui pra frente, o real objetivo dele será intensificado. Então realmente não quer perder nada? Vai pra lá. Muitas coisas como essas ofertas Amazon que duram segundos não compensa eu encaminhar de lá pra cá, então muita coisa boa pode ser que saia só lá. E logo abaixo tem print de alguns bons fuminhos que saíram PRIMEIRO lá.\n\n-Link do grupo: https://t.me/fumotom\n\n1 https://t.me/fumotom/27958\n2 https://t.me/fumotom/27937\n3 https://t.me/fumotom/27941",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/109180",
+  "canal": "promotom",
+  "id": 109180,
+  "ts": 1788871141.0,
+  "texto": "Fumo pocando\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 109179,
+    "antes_s": 278.0,
+    "titulo": "Placa de Vídeo ASUS Dual RX 9060 XT White Edition AMD Radeon, 16GB, GDDR6 - DUAL-RX9060XT-16G-WHITE",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/109268",
+  "canal": "promotom",
+  "id": 109268,
+  "ts": 1788928322.0,
+  "texto": "Fervendo\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 109267,
+    "antes_s": 47.0,
+    "titulo": "Chocolate Milka 100g",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/109756",
+  "canal": "promotom",
+  "id": 109756,
+  "ts": 1789579405.0,
+  "texto": "Pocando https://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/109820",
+  "canal": "promotom",
+  "id": 109820,
+  "ts": 1789735631.0,
+  "texto": "Cupons Kabum e fuminhos Amazon saem primeiro aqui: https://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 109819,
+    "antes_s": 40.0,
+    "titulo": "Cupom KaBuM em produtos selecionados - 12% OFF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 109818,
+    "antes_s": 119.0,
+    "titulo": "Jogo de 4 Garfos Para Petisco + 4 Espátula Manteiga Perfeitas Para Servir Geléias Molhos Patês Requeijão Aço Inoxidável/",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/109848",
+  "canal": "promotom",
+  "id": 109848,
+  "ts": 1789758633.0,
+  "texto": "Caso agm queira pegar acima do tabelado, vem pro Fumo https://t.me/fumotom/32909",
+  "anteriores": [
+   {
+    "id": 109847,
+    "antes_s": 467.0,
+    "titulo": "Placa de Video PowerColor Radeon RX 9060 XT Reaper, 16GB, GDDR6, 128-bit, RX9060XT-16G-A",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/109940",
+  "canal": "promotom",
+  "id": 109940,
+  "ts": 1790018983.0,
+  "texto": "Pocando de Natura\nt.me/fumotom",
+  "anteriores": [
+   {
+    "id": 109939,
+    "antes_s": 64.0,
+    "titulo": "Deo Parfum Essencial Exclusivo Floral Feminino 100ml Natura",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 109938,
+    "antes_s": 200.0,
+    "titulo": "Óleo Corporal Bifásico Natura Tododia Cereja e Avelã 120ml hidrata intensamente",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 109937,
+    "antes_s": 217.0,
+    "titulo": "Sérum Noturno Antiqueda E Crescimento Lumina Natura 100 Ml",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 109936,
+    "antes_s": 262.0,
+    "titulo": "Refil Hidratante Corporal Natura Essencial Exclusivo 200g",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 109935,
+    "antes_s": 313.0,
+    "titulo": "Corporal Natura Kaiak O2 Masculino 100 Ml",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/110761",
+  "canal": "promotom",
+  "id": 110761,
+  "ts": 1791205686.0,
+  "texto": "Grupo só pra colecionáveis (vai sair mt Pokemon 30 anos e Zelda 40 anos lá):\nhttps://t.me/clubedotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/110777",
+  "canal": "promotom",
+  "id": 110777,
+  "ts": 1791219894.0,
+  "texto": "Listas e promoções iFood somente aqui:\nhttps://t.me/fumotom/36191",
+  "anteriores": [
+   {
+    "id": 110776,
+    "antes_s": 152.0,
+    "titulo": "Caixa Para Ferramentas, Plástica, 34,0 Cm X 34,0 Cm X 13,0 Cm, VD 6002, Vonder",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 110775,
+    "antes_s": 267.0,
+    "titulo": "Vonder, Rebitador Manual, Tipo Alicate, Rm 244.",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/110809",
+  "canal": "promotom",
+  "id": 110809,
+  "ts": 1791237731.0,
+  "texto": "Vem pra fonte! https://t.me/clubedotom",
+  "anteriores": [
+   {
+    "id": 110808,
+    "antes_s": 50.0,
+    "titulo": "Pokémon TCG: 30th Celebration - Binder Collection PT-BR",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 110807,
+    "antes_s": 64.0,
+    "titulo": "Pokémon TCG, Celebração de 30 anos – Blister Duplo Pokémon com moeda",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 110806,
+    "antes_s": 74.0,
+    "titulo": "Pokémon TCG, Celebração de 30 anos – Blister Triplo com Adesivo Pokémon Lucario",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 110805,
+    "antes_s": 129.0,
+    "titulo": "Próximo Cupom 25% OFF Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 110804,
+    "antes_s": 134.0,
+    "titulo": "Jogos Grátis",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/110913",
+  "canal": "promotom",
+  "id": 110913,
+  "ts": 1791408294.0,
+  "texto": "Vem pro Clube, Pokémon 30 anos saindo em Primeira Mão abaixo da tabela: https://t.me/clubedotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/111067",
+  "canal": "promotom",
+  "id": 111067,
+  "ts": 1791577295.0,
+  "texto": "Grupo fervendo desde cedo\n\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 111066,
+    "antes_s": 291.0,
+    "titulo": "Cupom Shopee Moda",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 111065,
+    "antes_s": 554.0,
+    "titulo": "Smart TV Samsung + Soundbar em Oferta, Sem Juros",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/111280",
+  "canal": "promotom",
+  "id": 111280,
+  "ts": 1791689095.0,
+  "texto": "Vem pro mió dos fumo\n\nhttps://t.me/fumotom/38723",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/111369",
+  "canal": "promotom",
+  "id": 111369,
+  "ts": 1791983256.0,
+  "texto": "Pessoal, quero alguns feedbacks sinceros de vocês... Pesquisa pra melhorias.\n\nVocês preferem um grupo com curadoria forte, que posta pouco e dificilmente faz repeteco do mesmo fumo várias vezes ao dia ou prefere o spam desenfreado atirando pra tudo quanto é lado?\n\nQuestão de gatilho: se uma oferta muito boa é postada, vale a pena receber uma ou mais notificações alertando que aquele produto postado anteriormente tá muito bom e dando motivos pra isso ou é inútil pra quem já tem uma curadoria forte?\n\nSobre cupons porcaria, aqueles com porcentagem/descontos muito baixos e/ou que aplicam numa lista muito pequena e geralmente de produtos superfaturados. Vale a pena postar isso pra vocês?",
+  "anteriores": [
+   {
+    "id": 111368,
+    "antes_s": 399.0,
+    "titulo": "Cupom Shopee",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:grupo_falando_de_si"
+ },
+ {
+  "post": "promotom/111440",
+  "canal": "promotom",
+  "id": 111440,
+  "ts": 1792094397.0,
+  "texto": "So precin na Amazon",
+  "anteriores": [
+   {
+    "id": 111439,
+    "antes_s": 46.0,
+    "titulo": "SSD Crucial P3 500GB NVMe M.2 2280 (Leitura até 3500MB/s e Gravação até 1900MB/s)",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 111438,
+    "antes_s": 66.0,
+    "titulo": "MONDIAL Fritadeira Air Fryer Forno Oven Digital 25L, Preto/Inox, 2000W, 110V - AFO-25L-BI",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 111437,
+    "antes_s": 385.0,
+    "titulo": "Caiu! Samsung Galaxy S26 Ultra 5g Dual Sim Preto 256gb",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   111439
+  ],
+  "como": "loja"
+ },
+ {
+  "post": "promotom/111573",
+  "canal": "promotom",
+  "id": 111573,
+  "ts": 1792422279.0,
+  "texto": "Primeiro grupo do mundo a postar cupons Kabum. Quem quer velocidade de verdade vai pra lá:\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 111572,
+    "antes_s": 261.0,
+    "titulo": "Cupom Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111571,
+    "antes_s": 262.0,
+    "titulo": "Cupom Shopee",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/111598",
+  "canal": "promotom",
+  "id": 111598,
+  "ts": 1792445674.0,
+  "texto": "so precin",
+  "anteriores": [
+   {
+    "id": 111597,
+    "antes_s": 2.0,
+    "titulo": "Lava/seca Hisense 3s14 Inverter 14/9kg Wi-fi Noir",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111596,
+    "antes_s": 9.0,
+    "titulo": "Refrigerador Panasonic 391l Branco Nr-bt41pd2w Branco",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111595,
+    "antes_s": 99.0,
+    "titulo": "Geladeira Consul Degelo Seco 263 Litros - CRA30MB",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111594,
+    "antes_s": 293.0,
+    "titulo": "Geladeira Consul Frost Free 412 Litros Duplex Branca - CRM50MB",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   111597
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "promotom/111612",
+  "canal": "promotom",
+  "id": 111612,
+  "ts": 1792446198.0,
+  "texto": "ML deu a louca",
+  "anteriores": [
+   {
+    "id": 111611,
+    "antes_s": 3.0,
+    "titulo": "Lava Louças 8 Serviços Cinza Touch Plus Midea Cinza",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111610,
+    "antes_s": 12.0,
+    "titulo": "Lava Louças 8 Serviços Branco Touch Plus Midea",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111609,
+    "antes_s": 106.0,
+    "titulo": "Lava e Seca Hisense 3S 12kg / 8kg Wi-Fi, 4 em 1, Inverter, 16 programas, Ciclo Rápido, Economia de Água-WD3S1243",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111608,
+    "antes_s": 154.0,
+    "titulo": "Lava E Seca 11kg Branca Slim Conectada Midea Branco",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111607,
+    "antes_s": 177.0,
+    "titulo": "Lava e Seca Hisense 3S 12kg / 8kg Wi-Fi, 4 em 1, Inverter, 16 programas, Ciclo Rápido, Economia de Água-WD3S1243",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111606,
+    "antes_s": 202.0,
+    "titulo": "Lava e Seca Hisense 1i 11kg/7kg - 4 em 1, Inverter, Ciclo Rápido, Economia de Água - WD1i1141",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111605,
+    "antes_s": 358.0,
+    "titulo": "Refrigerador Panasonic 407l Black Glass Nr-bb41gv2b Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111604,
+    "antes_s": 380.0,
+    "titulo": "Geladeira Smart LG Frost Free Inverter 451L Inverse Cor Inox Look - 127V",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111603,
+    "antes_s": 399.0,
+    "titulo": "Refrigerador Panasonic 407l Titanio Nr-bb41pv2t Titânio",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111602,
+    "antes_s": 421.0,
+    "titulo": "Geladeira Frost Free Duplex 425l Inverter Inox Midea Bivolt Inox",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111601,
+    "antes_s": 431.0,
+    "titulo": "Refrigerador Panasonic 446l Black Inox Look Nr-bt58pv3b Black Inox Look",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111600,
+    "antes_s": 475.0,
+    "titulo": "Geladeira Consul Frost Free 455 Litros Duplex Branca - CRM53MB",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111599,
+    "antes_s": 504.0,
+    "titulo": "Refrigerador Panasonic 391l Aco Escovado Nr-bt44pv3x Aço Escovado",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111598,
+    "antes_s": 524.0,
+    "titulo": "so precin",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 111597,
+    "antes_s": 526.0,
+    "titulo": "Lava/seca Hisense 3s14 Inverter 14/9kg Wi-fi Noir",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111596,
+    "antes_s": 533.0,
+    "titulo": "Refrigerador Panasonic 391l Branco Nr-bt41pd2w Branco",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   111611
+  ],
+  "como": "loja"
+ },
+ {
+  "post": "promotom/111615",
+  "canal": "promotom",
+  "id": 111615,
+  "ts": 1792446312.0,
+  "texto": "Eta caralho",
+  "anteriores": [
+   {
+    "id": 111614,
+    "antes_s": 1.0,
+    "titulo": "Lavadora De Roupas Midea Wave Agitator 13kg Branca 127v",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111613,
+    "antes_s": 60.0,
+    "titulo": "Lava Louça Midea 14 Serviços Dwa14s1 - 127 Volts 127V",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111612,
+    "antes_s": 114.0,
+    "titulo": "ML deu a louca",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 111611,
+    "antes_s": 117.0,
+    "titulo": "Lava Louças 8 Serviços Cinza Touch Plus Midea Cinza",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111610,
+    "antes_s": 126.0,
+    "titulo": "Lava Louças 8 Serviços Branco Touch Plus Midea",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111609,
+    "antes_s": 220.0,
+    "titulo": "Lava e Seca Hisense 3S 12kg / 8kg Wi-Fi, 4 em 1, Inverter, 16 programas, Ciclo Rápido, Economia de Água-WD3S1243",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111608,
+    "antes_s": 268.0,
+    "titulo": "Lava E Seca 11kg Branca Slim Conectada Midea Branco",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111607,
+    "antes_s": 291.0,
+    "titulo": "Lava e Seca Hisense 3S 12kg / 8kg Wi-Fi, 4 em 1, Inverter, 16 programas, Ciclo Rápido, Economia de Água-WD3S1243",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111606,
+    "antes_s": 316.0,
+    "titulo": "Lava e Seca Hisense 1i 11kg/7kg - 4 em 1, Inverter, Ciclo Rápido, Economia de Água - WD1i1141",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111605,
+    "antes_s": 472.0,
+    "titulo": "Refrigerador Panasonic 407l Black Glass Nr-bb41gv2b Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111604,
+    "antes_s": 494.0,
+    "titulo": "Geladeira Smart LG Frost Free Inverter 451L Inverse Cor Inox Look - 127V",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111603,
+    "antes_s": 513.0,
+    "titulo": "Refrigerador Panasonic 407l Titanio Nr-bb41pv2t Titânio",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111602,
+    "antes_s": 535.0,
+    "titulo": "Geladeira Frost Free Duplex 425l Inverter Inox Midea Bivolt Inox",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111601,
+    "antes_s": 545.0,
+    "titulo": "Refrigerador Panasonic 446l Black Inox Look Nr-bt58pv3b Black Inox Look",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 111600,
+    "antes_s": 589.0,
+    "titulo": "Geladeira Consul Frost Free 455 Litros Duplex Branca - CRM53MB",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:palavrao"
+ },
+ {
+  "post": "promotom/111833",
+  "canal": "promotom",
+  "id": 111833,
+  "ts": 1792757420.0,
+  "texto": "Grupo de colecionáveis com preços tabelados em Pokémon 30 anos:\nhttps://t.me/clubedotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/111858",
+  "canal": "promotom",
+  "id": 111858,
+  "ts": 1792777752.0,
+  "texto": "BUG",
+  "anteriores": [
+   {
+    "id": 111857,
+    "antes_s": 14.0,
+    "titulo": "Processador AMD Ryzen 9 9950X3D, 4.3GHz (5.7GHz Turbo), 16-Cores 32-Threads, AM5, Sem Cooler, 100-100000719WOF",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 111856,
+    "antes_s": 227.0,
+    "titulo": "12x Silicone Acético Vedação Construção Vidro Box Profissional",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   111857
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "promotom/111925",
+  "canal": "promotom",
+  "id": 111925,
+  "ts": 1793023547.0,
+  "texto": "Fumotom na ativa\nhttps://t.me/fumotom/42269",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "promotom/111966",
+  "canal": "promotom",
+  "id": 111966,
+  "ts": 1793071558.0,
+  "texto": "Precinho nos consoles!",
+  "anteriores": [
+   {
+    "id": 111965,
+    "antes_s": 76.0,
+    "titulo": "Console Nintendo Switch 2 256GB Preto",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 111964,
+    "antes_s": 318.0,
+    "titulo": "LG Smart TV 50\" 50AU801C0SA UHD 4K ThinQ AI Smart Pro AI Sound Compatível com Alexa",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 111963,
+    "antes_s": 331.0,
+    "titulo": "Console Nintendo Switch OLED 64GB com Super Mario Bros Wonder + 3 Meses de Assinatura Nintendo Switch Online Branco",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 111962,
+    "antes_s": 353.0,
+    "titulo": "PS5 Console PlayStation 5 Slim Disk 1TB com Leitor de Disco 1 DualSense 4K 120fps Branco",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [
+   111965
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/111969",
+  "canal": "promotom",
+  "id": 111969,
+  "ts": 1793076177.0,
+  "texto": "Alguém forrou aí... É isto: quem ativa as notificações da real fonte, faz a forra. Por mais promoção de verdade e menos spam de lixo.",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:grupo_falando_de_si"
+ },
+ {
+  "post": "promotom/112021",
+  "canal": "promotom",
+  "id": 112021,
+  "ts": 1793135238.0,
+  "texto": "Pocando\n\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 112020,
+    "antes_s": 434.0,
+    "titulo": "Cupom Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 112019,
+    "antes_s": 451.0,
+    "titulo": "Cupom Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 112018,
+    "antes_s": 521.0,
+    "titulo": "The Legend Of Zelda – Ocarina Of Time Capa Foil",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/112091",
+  "canal": "promotom",
+  "id": 112091,
+  "ts": 1793217810.0,
+  "texto": "Fervendo\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 112090,
+    "antes_s": 224.0,
+    "titulo": "Cupom Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 112089,
+    "antes_s": 239.0,
+    "titulo": "Cupom Kabum 10% OFF em Selecionados: KORUJAO",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/112097",
+  "canal": "promotom",
+  "id": 112097,
+  "ts": 1793218376.0,
+  "texto": "PRECIN NOS MONITORES",
+  "anteriores": [
+   {
+    "id": 112096,
+    "antes_s": 7.0,
+    "titulo": "Monitor LG UltraGear™ 24G411A-B 24\",FHD, 144Hz, 1ms (MBR), NVIDIA G-SYNC, AMD FreeSync, HDR10",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 112095,
+    "antes_s": 59.0,
+    "titulo": "Monitor Gigabyte Gs24f14 23.8 Pol Full Hd Ips 144hz 1ms",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 112094,
+    "antes_s": 64.0,
+    "titulo": "Monitor Gamer Phillips 24 Evnia Ips 144hz 0.5ms Wide Fullhd Preto 127/220v",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 112093,
+    "antes_s": 83.0,
+    "titulo": "Monitor Gamer Aoc 23,8 Full Hd 144hz Agon G50 0,5ms",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 112091,
+    "antes_s": 566.0,
+    "titulo": "Fervendo",
+    "oferta": false,
+    "loja": ""
+   }
+  ],
+  "alvo": [
+   112096
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/112104",
+  "canal": "promotom",
+  "id": 112104,
+  "ts": 1793222541.0,
+  "texto": "Fervendo, cosméticos sempre saem nesse outro grupo\nhttps://t.me/fumotom",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/112159",
+  "canal": "promotom",
+  "id": 112159,
+  "ts": 1793297294.0,
+  "texto": "Cupom forte aí",
+  "anteriores": [
+   {
+    "id": 112158,
+    "antes_s": 7.0,
+    "titulo": "Smart Tv 43” Philco Led Roku Tv Dolby Audio Ptv43va4regb",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "fala_de_cupom"
+ },
+ {
+  "post": "promotom/112215",
+  "canal": "promotom",
+  "id": 112215,
+  "ts": 1793299910.0,
+  "texto": "precin nas tv",
+  "anteriores": [
+   {
+    "id": 112214,
+    "antes_s": 21.0,
+    "titulo": "Smart TV LG 55\" 4K UHD NANO AI 55UN85CBPSA.BWZ",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 112213,
+    "antes_s": 34.0,
+    "titulo": "Smart TV LG 50\" 4K UHD NANO AI 50UN85CBPSA.BWZ",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   112214
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/112242",
+  "canal": "promotom",
+  "id": 112242,
+  "ts": 1793311704.0,
+  "texto": "BUG",
+  "anteriores": [
+   {
+    "id": 112241,
+    "antes_s": 1.0,
+    "titulo": "MSI Notebook Prestige 16 AI EVO, Intel Ultra 7-155H, Intel Arc Graphics, 40.6 cm QHD+ 400nits Dispaly, 64 GB LPDDR5 RAM,",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 112240,
+    "antes_s": 563.0,
+    "titulo": "Próximo Cupom 20% OFF Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   112241
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "promotom/112250",
+  "canal": "promotom",
+  "id": 112250,
+  "ts": 1793320044.0,
+  "texto": "Malas no precinho",
+  "anteriores": [
+   {
+    "id": 112249,
+    "antes_s": 20.0,
+    "titulo": "Mala Grande Polipropileno Sestini, Rodas 360º Duplas Silencionas, De Viagem",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 112248,
+    "antes_s": 121.0,
+    "titulo": "Mala Média 23kg Sestini, Polipropileno Super Resistente, Espaçosa De Viagem",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   112249
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/113199",
+  "canal": "promotom",
+  "id": 113199,
+  "ts": 1793829752.0,
+  "texto": "Pocando td https://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 113198,
+    "antes_s": 109.0,
+    "titulo": "Próximo Cupom 20% OFF Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 113197,
+    "antes_s": 152.0,
+    "titulo": "Cupom Amazon",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 113196,
+    "antes_s": 527.0,
+    "titulo": "Vestido Macaquinho Feminino Curto Nula Manga Costas Nuas Premium",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/113290",
+  "canal": "promotom",
+  "id": 113290,
+  "ts": 1793902904.0,
+  "texto": "Precin nos monitores",
+  "anteriores": [
+   {
+    "id": 113289,
+    "antes_s": 41.0,
+    "titulo": "Cupom Kabum 15% OFF em Monitores: OLHOATENTO15",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 113288,
+    "antes_s": 87.0,
+    "titulo": "Monitor Gamer LG UltraGear 24\", Full HD, 144Hz, 1ms, IPS, G-Sync, FreeSync, HDR10, Preto - 24G411A-B",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 113287,
+    "antes_s": 103.0,
+    "titulo": "Monitor Gamer Acer Nitro KG270 P0bi, 27\" FHD, 144Hz, 1ms, HDMI, Preto - UM.HX0AA.011",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 113286,
+    "antes_s": 152.0,
+    "titulo": "Monitor Gamer TCL 24G54 24\"\", Full HD, Mini LED, 100Hz, HDR 450, Preto - 24G54",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 113285,
+    "antes_s": 174.0,
+    "titulo": "Monitor Gamer Curvo AOC Agon 34\", Ultrawide, WQHD, 180Hz, 0.5ms, Fast VA, Adaptive-Sync, Altura Ajustável, Preto - U34G4",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 113284,
+    "antes_s": 208.0,
+    "titulo": "Monitor Gamer MSI MAG 272QP QD-OLED X24, 26,5\", WQHD, 240Hz, 0.03ms, HDR True Black 400, Preto - MAG 272QP QD-OLED X24",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [
+   113288
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "promotom/113535",
+  "canal": "promotom",
+  "id": 113535,
+  "ts": 1794053914.0,
+  "texto": "Bons preços no Mercado Livre!",
+  "anteriores": [
+   {
+    "id": 113534,
+    "antes_s": 60.0,
+    "titulo": "Monitor 21,5 Aoc Fhd 22b30hm2 Gaming Widescreen Va Vga Hdmi",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 113533,
+    "antes_s": 117.0,
+    "titulo": "Monitor Portátil de 15.6\" Full HD IPS com USB-C e Mini HDMI",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 113532,
+    "antes_s": 142.0,
+    "titulo": "Placa de Vídeo ASRock Rx 7600 Challenger Pro Oc Amd Radeon, 8Gb, Gddr6, Triple Fan - 90-Ga62zz-00Uanf",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 113531,
+    "antes_s": 478.0,
+    "titulo": "Cupom Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 113530,
+    "antes_s": 591.0,
+    "titulo": "Jogo Grand Theft Auto Vi Edição Standard - Playstation 5",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   113534
+  ],
+  "como": "loja"
+ },
+ {
+  "post": "promotom/113536",
+  "canal": "promotom",
+  "id": 113536,
+  "ts": 1794054199.0,
+  "texto": "Pocando desde cedo\nhttps://t.me/fumotom",
+  "anteriores": [
+   {
+    "id": 113535,
+    "antes_s": 285.0,
+    "titulo": "Bons preços no Mercado Livre!",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 113534,
+    "antes_s": 345.0,
+    "titulo": "Monitor 21,5 Aoc Fhd 22b30hm2 Gaming Widescreen Va Vga Hdmi",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 113533,
+    "antes_s": 402.0,
+    "titulo": "Monitor Portátil de 15.6\" Full HD IPS com USB-C e Mini HDMI",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 113532,
+    "antes_s": 427.0,
+    "titulo": "Placa de Vídeo ASRock Rx 7600 Challenger Pro Oc Amd Radeon, 8Gb, Gddr6, Triple Fan - 90-Ga62zz-00Uanf",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "promotom/113626",
+  "canal": "promotom",
+  "id": 113626,
+  "ts": 1794198367.0,
+  "texto": "Precin nas TV's!",
+  "anteriores": [
+   {
+    "id": 113625,
+    "antes_s": 158.0,
+    "titulo": "Smart TV Philco PTV50VA4RG 50\" 4K DLED Dolby Audio",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 113624,
+    "antes_s": 302.0,
+    "titulo": "Smart TV Hisense 50Q6QVV 50\" 4K QLED Preto",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [
+   113625
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "fumotom/30544",
+  "canal": "fumotom",
+  "id": 30544,
+  "ts": 1789047383.0,
+  "texto": "Controle Sem Fio DualSense PS5, Edição Limitada Marathon, Branco - 1000051297 - Sony\n\n-Somente no APP Magalu\n\nR$ 353\n-CUPOM: INFLURESSACA\n\n\n-Anúncio",
+  "anteriores": [
+   {
+    "id": 30543,
+    "antes_s": 8.0,
+    "titulo": "Controle Sem Fio Sony DualSense, Edição Limitada 007 First Light, PlayStation 5, Bluetooth, com Feedback Háptico, Preto ",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 30542,
+    "antes_s": 95.0,
+    "titulo": "Monitor Lg UltraGear G4 24'' 24G411a-B",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "parece_post"
+ },
+ {
+  "post": "fumotom/32656",
+  "canal": "fumotom",
+  "id": 32656,
+  "ts": 1789674927.0,
+  "texto": "Cupom App Keeta\n\n50% OFF em R$ 60, Limite de R$ 60 OFF: PORCOGANHOU",
+  "anteriores": [
+   {
+    "id": 32655,
+    "antes_s": 110.0,
+    "titulo": "Sabão Liquido Brilhante 5L",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 32654,
+    "antes_s": 162.0,
+    "titulo": "Microfone Fifine K688",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 32653,
+    "antes_s": 283.0,
+    "titulo": "PowerA Controle Advantage com Fio para Nintendo Switch 2 Preto, Licenciado, Efeitos Hall, Botões Mapeáveis, Pro Controll",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 32652,
+    "antes_s": 382.0,
+    "titulo": "Caixa De Som Fifine A20, Estéreo, Rgb, Usb/3,5, Preto",
+    "oferta": true,
+    "loja": ""
+   },
+   {
+    "id": 32651,
+    "antes_s": 481.0,
+    "titulo": "Mochila Mormaii Resistente Casual 21 Litros Básica Azul",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "fala_de_cupom"
+ },
+ {
+  "post": "fumotom/40283",
+  "canal": "fumotom",
+  "id": 40283,
+  "ts": 1792244485.0,
+  "texto": "Fonte Gamer Rise Mode Elektra, 650W, Bronze, Full Modular, Pfc Ativo, Branco\n\nR$ 269\n-CUPOM: KABUM10\n\n-Anúncio",
+  "anteriores": [],
+  "alvo": [],
+  "como": "parece_post"
+ },
+ {
+  "post": "SamuelF3lipePromo/108702",
+  "canal": "samuelf3lipepromo",
+  "id": 108702,
+  "ts": 1785268647.0,
+  "texto": "🔥 E foi... Cupom de 25% OFF limitado a R$ 150 esgotado\n\n-Ativem as notificações do grupo para não perder os próximos!\n\n👉 Bot de Alertas:\nhttps://t.me/Alertasdepromos_bot\n\n🤖 Bot de Moedas Aliexpress:\nhttps://t.me/maismoedasbot",
+  "anteriores": [
+   {
+    "id": 108701,
+    "antes_s": 20.0,
+    "titulo": "🔥 Water Cooler Kalkan Iota V2 360 Rgb 360mm Tdp 280w Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108700,
+    "antes_s": 28.0,
+    "titulo": "🔥 Headset Sem Fio Havit Fuxi H6",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108699,
+    "antes_s": 44.0,
+    "titulo": "🔥 Water Cooler Kalkan Aura Com Tela Lcd 360mm Argb Intel Amd",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108698,
+    "antes_s": 63.0,
+    "titulo": "🔥 Monitor Gamer Portátil 15.6 1080p Fhd Ips Com Hdmi Usb",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108697,
+    "antes_s": 78.0,
+    "titulo": "🔥 Valorant R$100 (Digital)",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108696,
+    "antes_s": 84.0,
+    "titulo": "🔥 Water Cooler 360mm Gamdias Chione E4-360 Preto Argb V2 Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108695,
+    "antes_s": 97.0,
+    "titulo": "🔥 Monitor PC Gamer LG 24” IPS, Full HD, 100Hz, HDMI 24MS500-B",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108694,
+    "antes_s": 103.0,
+    "titulo": "🔥 Placa Mãe Asus Tuf Gaming A520m-plus Ii A520 Am4 Matx Ddr4 H",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108693,
+    "antes_s": 115.0,
+    "titulo": "🔥 Controle Dualsense Cfi-zct1 Sem Fio Ps5 Galactic Purple",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108692,
+    "antes_s": 128.0,
+    "titulo": "🔥 Monitor Gamer LG UltraGear 24” 24GS60F-B IPS Full HD 180Hz 1ms (GtG) NVIDIA® G-SYNC® AMD FreeSync™ HDR10 sRGB 99% HDMI",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108691,
+    "antes_s": 137.0,
+    "titulo": "🔥 Placa Mae Msi B550m Pro-vdh Wifi Ddr4 Socket Am4 Cor Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108690,
+    "antes_s": 143.0,
+    "titulo": "🔥 Water Cooler Deepcool Gamer Mystique Argb 360mm Intel/amd",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108689,
+    "antes_s": 157.0,
+    "titulo": "🔥 Monitor Gamer AOC AGON G50 27\" 144Hz 0,5ms 27G50F",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108688,
+    "antes_s": 174.0,
+    "titulo": "🔥 Placa Mãe Asus Prime A520m-r Am4 Ddr4 M.2 Chipset A520 Hdmi",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108687,
+    "antes_s": 176.0,
+    "titulo": "🔥 Monitor Gamer Philips 24 Evnia Ips 144hz 0.5ms Wide Fullhd",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108686,
+    "antes_s": 178.0,
+    "titulo": "🔥 Monitor Acer 23.8 Ips Full Hd 120hz 1ms Hdmi Vga Ek241y",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108685,
+    "antes_s": 191.0,
+    "titulo": "🔥 Watercooler Deepcool Le360 V2 Argb Preto 360mm Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108684,
+    "antes_s": 205.0,
+    "titulo": "🔥 Bicicleta Ergométrica Spinning X11 Cor Preto/vermelho",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108683,
+    "antes_s": 208.0,
+    "titulo": "🔥 Monitor Gamer AOC AGON G42 24\" 200Hz 0,3ms IPS 24G42HE",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 108682,
+    "antes_s": 220.0,
+    "titulo": "🔥 Controle Sem Fio Xbox Series X|S Robot White",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "SamuelF3lipePromo/110906",
+  "canal": "samuelf3lipepromo",
+  "id": 110906,
+  "ts": 1786194726.0,
+  "texto": "🔥 E foi... Cupom Shopee R$ 300 OFF esgotado\n\n-Ativem as notificações do grupo para não perder os próximos!\n\n👉 Bot de Alertas:\nhttps://t.me/Alertasdepromos_bot\n\n🤖 Bot de Moedas Aliexpress:\nhttps://t.me/maismoedasbot",
+  "anteriores": [
+   {
+    "id": 110905,
+    "antes_s": 118.0,
+    "titulo": "🔥 Xiaomi Poco X7 Pro 512GB / 256GB +12 Ram 5g Versão Global Nfc Original Lacrado e Envio Imediato Ads",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110903,
+    "antes_s": 176.0,
+    "titulo": "🔥 Monitor Gamer AOC Agon G4s 24,5 310Hz 0.3ms HDR10 IPS Base Ajustável 25G4S/P",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110902,
+    "antes_s": 197.0,
+    "titulo": "🔥 Cupom FORTE na Shopee Esgotando",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110901,
+    "antes_s": 252.0,
+    "titulo": "🔥 Processador AMD Ryzen 7 5700G 3.8HGZ 100-100000263BOX - 8 Núcleos, 16 Threads",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110900,
+    "antes_s": 263.0,
+    "titulo": "🔥 Processador AMD Ryzen 7 5700, 3.7 GHz (4.6GHz Max Turbo), Cache 4MB, 8 Núcleos, 16 Threads, AM4",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110899,
+    "antes_s": 266.0,
+    "titulo": "🔥 Monitor Gamer SuperFrame Enterprise, 34 Pol, Curvo, UltraWide Quad Hd, VA, 1ms, 180Hz",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110898,
+    "antes_s": 276.0,
+    "titulo": "🔥 Bicicleta Ergométrica Spinning Mecanica 13kg Sprint Odin Fit",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110897,
+    "antes_s": 280.0,
+    "titulo": "🔥 Smart Tv LG 43 Ld Wifi Bluetooth Full Hd 43lr6700psa Hdr10 Pro",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110896,
+    "antes_s": 286.0,
+    "titulo": "🔥 Notebook Positivo Vision R15m Ryzen 7-5825U",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110895,
+    "antes_s": 291.0,
+    "titulo": "🔥 Caixa de Som Jbl Boombox 4 Bluetooth 34h Ip68 210rms Preta",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110894,
+    "antes_s": 298.0,
+    "titulo": "🔥 Parafusadeira Furadeira De Impacto A Bateria 21V 3/8” Bivolt 1400 Rpm Com Acessórios E Maleta TB-21PZW The Black Tools",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 110893,
+    "antes_s": 299.0,
+    "titulo": "🔥 SSD NVMe Crucial P510 1 TB PCIe 5.0 x4 M.2 2280 Leitura até 11.000 MB/s Gravação até 9.500 MB/s Compatível com PCs, No",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 110892,
+    "antes_s": 361.0,
+    "titulo": "🔥 Smart TV 39\" Philco Full HD Roku TV Dolby Audio P39CRA",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110891,
+    "antes_s": 369.0,
+    "titulo": "🔥 Caixa de Som Bluetooth JBL Boombox 4, com Auracast, IP68 Azul - 28913918",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110890,
+    "antes_s": 374.0,
+    "titulo": "-Precinho",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110889,
+    "antes_s": 376.0,
+    "titulo": "🔥 Ar Condicionado Split Inverter Hisense R-32 Hi-wall 12.000 Btus Quente e Frio Wi-fi 220v",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110888,
+    "antes_s": 379.0,
+    "titulo": "🔥 Placa de Video GeForce NVIDIA PNY RTX5060TI 8GB OC GDDR7 VCG5060T8DFXPB1-O",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110887,
+    "antes_s": 387.0,
+    "titulo": "🔥 Placa de Vídeo NVIDIA GeForce MSI RTX5060 8GB GDDR7 128bits Shadow 2x Oc",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110886,
+    "antes_s": 391.0,
+    "titulo": "🔥 Smart Tv Hq Qled 50 Polegadas HQ-QLED50SM 4k Wi-Fi Bluetooth, Dolby Audio, Apps, Netflix, YouTube e Prime Video, 3 HDM",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 110885,
+    "antes_s": 393.0,
+    "titulo": "🔥 Monitor Gamer TCL 25 Polegadas Qled Mini Led Full Hd G64 300Hz 1ms (GtG) Freesync HDR 600 Nits 25g64",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "SamuelF3lipePromo/122154",
+  "canal": "samuelf3lipepromo",
+  "id": 122154,
+  "ts": 1792446434.0,
+  "texto": "Só PREÇÃO no ML, CORRE que jaja esgota tudo!",
+  "anteriores": [
+   {
+    "id": 122153,
+    "antes_s": 33.0,
+    "titulo": "🔥 Máquina De Lavar 15kg Branca Na-f150b1w Branco",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122152,
+    "antes_s": 43.0,
+    "titulo": "🔥 Máquina de Lavar Consul 10 kg Dosagem Econômica Cwb10bb Branca",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122151,
+    "antes_s": 115.0,
+    "titulo": "🔥 Lavadora De Roupas Midea Wave Agitator 13kg Branca 127v",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122150,
+    "antes_s": 117.0,
+    "titulo": "🔥 Relógio Garmin Com Monitor Cardíaco E Gps Lily 2 Active 38mm Verde Jasper 38 Mm",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122149,
+    "antes_s": 178.0,
+    "titulo": "🔥 Lava Louça Midea 14 Serviços Dwa14s1 127 Volts 127V",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122148,
+    "antes_s": 232.0,
+    "titulo": "🔥 Lava Louças 8 Serviços Cinza Touch Plus Midea Cinza",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122147,
+    "antes_s": 243.0,
+    "titulo": "🔥 Lava Louças 8 Serviços Branco Touch Plus Midea",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122146,
+    "antes_s": 335.0,
+    "titulo": "🔥 Lava e Seca Hisense 3S 12kg / 8kg Wi-Fi, 4 em 1, Inverter, 16 programas, Ciclo Rápido, Economia de Água-WD3S1243",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122145,
+    "antes_s": 386.0,
+    "titulo": "🔥 Lava E Seca 11kg Branca Slim Conectada Midea Branco",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122144,
+    "antes_s": 405.0,
+    "titulo": "🔥 Lava e Seca Hisense 3S 12kg / 8kg Wi-Fi, 4 em 1, Inverter, 16 programas, Ciclo Rápido, Economia de Água-WD3S1243",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122143,
+    "antes_s": 407.0,
+    "titulo": "🔥 Máquina de Lavar Brastemp 18Kg Bwf18ab",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122142,
+    "antes_s": 462.0,
+    "titulo": "🔥 Lava e Seca Hisense 1i 11kg/7kg 4 em 1, Inverter, Ciclo Rápido, Economia de Água WD1i1141",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122141,
+    "antes_s": 587.0,
+    "titulo": "🔥 Refrigerador Panasonic 407l Black Glass Nr-bb41gv2b Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   122153
+  ],
+  "como": "loja"
+ },
+ {
+  "post": "SamuelF3lipePromo/122179",
+  "canal": "samuelf3lipepromo",
+  "id": 122179,
+  "ts": 1792494817.0,
+  "texto": "VOLTOU!!",
+  "anteriores": [],
+  "alvo": [],
+  "como": "imediato_sem_post"
+ },
+ {
+  "post": "SamuelF3lipePromo/122312",
+  "canal": "samuelf3lipepromo",
+  "id": 122312,
+  "ts": 1792530485.0,
+  "texto": "🔥 Ativem as notificações para não perder os próximos\n\n👉 Bot de Alertas:\nhttps://t.me/Alertasdepromos_bot\n\nanúncio",
+  "anteriores": [
+   {
+    "id": 122311,
+    "antes_s": 177.0,
+    "titulo": "🔥 Aparador Pelos Mondial Super Groom 06 6w Bg-04 Barbeador Maquininha",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122310,
+    "antes_s": 204.0,
+    "titulo": "🔥 Kit 4 Bermuda Shorts Tactel Sandrini Elastano Academia Praia",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122309,
+    "antes_s": 253.0,
+    "titulo": "🔥 Kit Com 10 Cuecas Boxer Masculina Microfibra Original",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122308,
+    "antes_s": 270.0,
+    "titulo": "🔥 Perfume Natura Kaiak Aero EDT 100 ml Masculino",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122307,
+    "antes_s": 307.0,
+    "titulo": "🔥 YoPRO Bebida Láctea UHT Chocolate 15g de proteínas 250ml 12 unidades",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122306,
+    "antes_s": 332.0,
+    "titulo": "🔥 Filtro De Linha Dps Clamper 5 Tomadas 2p+t 10a Preto 127/220v",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122305,
+    "antes_s": 341.0,
+    "titulo": "🔥 Camiseta Daily T-shirt Insider",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122304,
+    "antes_s": 361.0,
+    "titulo": "🔥 Suporte De Mesa Para Tv/monitor De 17 Até 30 Preto Nb F80",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122303,
+    "antes_s": 371.0,
+    "titulo": "🔥 League of Legends R$100 (Digital)",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122301,
+    "antes_s": 386.0,
+    "titulo": "🔥 Kit 4 Camiseta Dry-fit Sandrini Masculina Academia Caminhada",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122300,
+    "antes_s": 394.0,
+    "titulo": "🔥 Suporte Articulado Para Monitor 13 a 32 Pistão a Gás Ajustável Zinnia Nimbo 110 Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122299,
+    "antes_s": 405.0,
+    "titulo": "🔥 3x Creatina Monohidratada Pura 500g Dark Lab Unidade",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122298,
+    "antes_s": 408.0,
+    "titulo": "🔥 Creatina Soldiers Nutrition Em Pó Sem Sabor X 1kg",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122297,
+    "antes_s": 461.0,
+    "titulo": "SAIU 40% OFF, CORRE QUE VAI ESGOTAR!",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 122296,
+    "antes_s": 475.0,
+    "titulo": "🔥 Cupom Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "SamuelF3lipePromo/122317",
+  "canal": "samuelf3lipepromo",
+  "id": 122317,
+  "ts": 1792530958.0,
+  "texto": "🔥 Esgotou novamente! Ativem as notificações\n\n👉 Bot de Alertas:\nhttps://t.me/Alertasdepromos_bot\n\nanúncio",
+  "anteriores": [
+   {
+    "id": 122316,
+    "antes_s": 52.0,
+    "titulo": "🔥 Tênis Kappa Park 2.0 Original Unissex",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122315,
+    "antes_s": 132.0,
+    "titulo": "🔥 Mini Compressor Digital Portátil Bomba De Encher Pneus Bola Inflável Para Carro Moto Bicicleta Com Calibrador De Ar Pr",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122314,
+    "antes_s": 245.0,
+    "titulo": "TESTEM!",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 122313,
+    "antes_s": 254.0,
+    "titulo": "🔥 Voltando! Cupom Mercado Livre",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 122312,
+    "antes_s": 473.0,
+    "titulo": "🔥 Ativem as notificações para não perder os próximos",
+    "oferta": false,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "SamuelF3lipePromo/123457",
+  "canal": "samuelf3lipepromo",
+  "id": 123457,
+  "ts": 1793135514.0,
+  "texto": "🔥 Ativem as notificações para não perder os próximos\n\n👉 Bot de Alertas:\nhttps://t.me/Alertasdepromos_bot\n\nanúncio",
+  "anteriores": [
+   {
+    "id": 123456,
+    "antes_s": 78.0,
+    "titulo": "🔥 Fone Qcy T17 Bluetooth 5.1 Modo Game E Cancelamento De Ruído Cor Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123455,
+    "antes_s": 106.0,
+    "titulo": "🔥 Headset Sem Fio Havit Fuxi H6 Gamenote",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123454,
+    "antes_s": 145.0,
+    "titulo": "🔥 Caixa De Som Portátil Bluetooth Sabala Dr-901 Cor Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123453,
+    "antes_s": 197.0,
+    "titulo": "🔥 Tinta Qualyvinil Acrílico Mais Rendimento Econômica Parede Acabamento Fosco Cor Branco Lata 18 Litros",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123452,
+    "antes_s": 273.0,
+    "titulo": "🔥 Headset Havit H2230d Preto P2/p3/usb-c",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123451,
+    "antes_s": 299.0,
+    "titulo": "🔥 Kit 3 Calças Jogger Masculinas De Tactel Com Elastano Ziper",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123450,
+    "antes_s": 321.0,
+    "titulo": "🔥 Camiseta Masculina Logotipo Essentials Grande adidas",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123449,
+    "antes_s": 342.0,
+    "titulo": "🔥 Carolina Herrera 212 Vip Men Black Body Spray 250ml Blz",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123448,
+    "antes_s": 370.0,
+    "titulo": "🔥 Fone De Ouvido Basike Sem Fio Bluetooth Com Gancho Gamer Esportivo Baixa Latência 100h, Design Aberto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123447,
+    "antes_s": 396.0,
+    "titulo": "🔥 Lavadora De Alta Pressão Vap Portátil Sem Fio Bateria Lava Jato Elétrica Recarregável P/ Lavar Carro Moto Quintal C/ 2",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123446,
+    "antes_s": 400.0,
+    "titulo": "🔥 Parafusadeira Furadeira De Impacto A Bateria 21V 3/8” Bivolt 1400 Rpm Com Acessórios E Maleta Tb-21Pzw The Black Tools",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123445,
+    "antes_s": 430.0,
+    "titulo": "🔥 Fone Bluetooth Samsung Galaxy Buds Core Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123444,
+    "antes_s": 432.0,
+    "titulo": "🔥 Principia Kit Essencial Gl-03 + Ch + Vc + Ps Sensível Dia/noite",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123443,
+    "antes_s": 472.0,
+    "titulo": "🔥 Câmera Segurança Ip Externa Wifi A28 App Icsee À Prova Dágua",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123442,
+    "antes_s": 490.0,
+    "titulo": "🔥 Kit 10 Cuecas Masculinas Boxer Microfibra Polo Wear Sortido",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123441,
+    "antes_s": 530.0,
+    "titulo": "🔥 Suporte Articulado Para Monitor 13 a 32 Pistão a Gás Ajustável Zinnia Nimbo 110 Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123440,
+    "antes_s": 532.0,
+    "titulo": "🔥 Bomba Elétrica Portátil Digital Para Encher Pneu De Carro Moto Bicicleta Inflador Automotivo Cor Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123439,
+    "antes_s": 577.0,
+    "titulo": "🔥 Philips OneBlade Aparador e Barbeador Elétrico com Pente Ajustável 5 em 1",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 123438,
+    "antes_s": 588.0,
+    "titulo": "🔥 Aparador De Pelos Supergroom-10 Mondial Bivolt Bg-10",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "SamuelF3lipePromo/124295",
+  "canal": "samuelf3lipepromo",
+  "id": 124295,
+  "ts": 1793387494.0,
+  "texto": "PRECINHO!!!!",
+  "anteriores": [
+   {
+    "id": 124294,
+    "antes_s": 63.0,
+    "titulo": "🔥 Monitor Gamer Philips Evnia 23.8\" 144Hz 0, 5Ms 24M2n3200nf",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 124293,
+    "antes_s": 321.0,
+    "titulo": "🔥 Monitor Gamer Philips Evnia 23.8\" 200Hz 0, 3Ms 24M2n3200fq",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   124294
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "SamuelF3lipePromo/124781",
+  "canal": "samuelf3lipepromo",
+  "id": 124781,
+  "ts": 1793594610.0,
+  "texto": "🔥 Produtos por até 1 centavo\n\n⭐️ Faça parte do Grupo Exclusivo para Compra em Grupo no Aliexpress:\nhttps://t.me/compraremgrupo\n\nanúncio",
+  "anteriores": [
+   {
+    "id": 124780,
+    "antes_s": 389.0,
+    "titulo": "🔥 Playstation 5 Digital Pacote Astrobot e Gran Turismo 7",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "SamuelF3lipePromo/124950",
+  "canal": "samuelf3lipepromo",
+  "id": 124950,
+  "ts": 1793654004.0,
+  "texto": "🔥 Produtos por até 1 centavo\n\n⭐️ Faça parte do Grupo Exclusivo para Compra em Grupo no Aliexpress:\nhttps://t.me/compraremgrupo\n\nℹ️ Como funciona a Compra em Grupo:\nhttps://t.me/SamuelF3lipePromo/124907\n\nanúncio",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ },
+ {
+  "post": "SamuelF3lipePromo/125010",
+  "canal": "samuelf3lipepromo",
+  "id": 125010,
+  "ts": 1793681338.0,
+  "texto": "🔥 Produtos por até 1 centavo\n\n⭐️ Faça parte do Grupo Exclusivo para Compra em Grupo no Aliexpress:\nhttps://t.me/compraremgrupo\n\n🤖 Bot de Moedas:\nhttps://t.me/maismoedasbot\n\nanúncio",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "SamuelF3lipePromo/125266",
+  "canal": "samuelf3lipepromo",
+  "id": 125266,
+  "ts": 1793738946.0,
+  "texto": "E foi, Cupom de R$ 300 OFF esgotado - Ativem as notificações!!\n\n👉 Bot de Alertas:\nhttps://t.me/Alertasdepromos_bot\n\nanúncio",
+  "anteriores": [
+   {
+    "id": 125265,
+    "antes_s": 29.0,
+    "titulo": "🔥 Ssd Kingston Nv3 1Tb M.2 2280 Pcie 4.0 Nvme 6000 Mb/S",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125264,
+    "antes_s": 131.0,
+    "titulo": "🔥 Processador Amd Ryzen 5 8500g Am5 Radeon",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125263,
+    "antes_s": 168.0,
+    "titulo": "🔥 Smart Tv 40s5k Qled 40 Full Hd Wi-fi Android Semp Tcl",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125262,
+    "antes_s": 248.0,
+    "titulo": "🔥 Console Nintendo Switch Lite 32gb Azul Turquesa Standard Tela 5,5'' Cor Azul-turquesa",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125261,
+    "antes_s": 343.0,
+    "titulo": "🔥 Smartphone Samsung Galaxy A36 5G 128Gb 6Gb Ram Câmera Tripla de até 50Mp Selfie de 12Mp Ip67 Super Amoled 6.7'' Nfc Re",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "SamuelF3lipePromo/125714",
+  "canal": "samuelf3lipepromo",
+  "id": 125714,
+  "ts": 1793911930.0,
+  "texto": "Preção nos Monitores!",
+  "anteriores": [
+   {
+    "id": 125713,
+    "antes_s": 19.0,
+    "titulo": "🔥 Monitor Gamer Acer Nitro Kg270 P0bi 27 Fhd 144hz 1ms Preto",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125712,
+    "antes_s": 80.0,
+    "titulo": "🔥 Monitor Gamer Husky Boreal 25 Fhd 144hz Ips Adaptive Sync",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125711,
+    "antes_s": 96.0,
+    "titulo": "🔥 Monitor LG FHD Gamer & Office com telaIPS 24”, 1ms (MBR), 144Hz nativo, FreeSync, HDR10, sRGB, Modo leitura, Flicker S",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125710,
+    "antes_s": 240.0,
+    "titulo": "🔥 Monitor Gamer Phillips 24 Evnia Ips 144hz 0.5ms Wide Fullhd Preto 127/220v",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125709,
+    "antes_s": 302.0,
+    "titulo": "🔥 Placa-mãe Asus Tuf Gaming B550m-plus Amd Am4 4xddr4 Matx 9",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125708,
+    "antes_s": 359.0,
+    "titulo": "🔥 Ssd Sata Disco sólido interno Lexar Lnq100x1920-Rnnnu 1.92Tb Preto 2Tb",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125707,
+    "antes_s": 449.0,
+    "titulo": "🔥 Monitor Gamer Asus Tuf Gaming Series 5vg279qm5f, 27 Pol, Full Hd, IPS, 260Hz",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125706,
+    "antes_s": 455.0,
+    "titulo": "🔥 Placa-Mãe Msi A520m-a Pro, Amd Am4, Matx, Ddr4, Preto A520m-a Pro",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125705,
+    "antes_s": 486.0,
+    "titulo": "🔥 Monitor Gamer Asus Tuf 27 255hz 0.3ms Fast Ips Hdr10",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   125713
+  ],
+  "como": "lote"
+ },
+ {
+  "post": "SamuelF3lipePromo/125974",
+  "canal": "samuelf3lipepromo",
+  "id": 125974,
+  "ts": 1793991306.0,
+  "texto": "🔥 Produtos por até 1 centavo\n\n⭐️ Grupo Exclusivo Compra em Grupo Aliexpress:\nhttps://t.me/compraremgrupo\n\n🤖 Bot de Moedas:\nhttps://t.me/maismoedasbot\n\nanúncio",
+  "anteriores": [
+   {
+    "id": 125973,
+    "antes_s": 26.0,
+    "titulo": "🔥 Notebook Asus Vivobook Go 15 E1504 Amd Ryzen 5 7520U 8Gb Ram 256Gb Ssd Linux KeepOS 15,6” Fhd Black E1504fa-Nj731",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 125971,
+    "antes_s": 361.0,
+    "titulo": "🔥 Kit Perfume Masculino 1 Million de Rabanne EDT 200ml + Travel Size 10ml",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "recusado:link"
+ },
+ {
+  "post": "fadapromos/11681",
+  "canal": "fadapromos",
+  "id": 11681,
+  "ts": 1783472417.0,
+  "texto": "Vai esgotar",
+  "anteriores": [
+   {
+    "id": 11680,
+    "antes_s": 12.0,
+    "titulo": "🔥 Widi Care Creme de Pentear Encaracolando a Juba, Branco, 500ml",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 11679,
+    "antes_s": 29.0,
+    "titulo": "🔥 Cadeira Office Preta/cinza - Lc2",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [
+   11680
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "fadapromos/12103",
+  "canal": "fadapromos",
+  "id": 12103,
+  "ts": 1785262316.0,
+  "texto": "Bug",
+  "anteriores": [
+   {
+    "id": 12102,
+    "antes_s": 5.0,
+    "titulo": "🔥 Fritadeira Sem Óleo Air Fryer 5L Mondial, 1900W - AFN-50-BI",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   12102
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "fadapromos/12430",
+  "canal": "fadapromos",
+  "id": 12430,
+  "ts": 1786194502.0,
+  "texto": "Esgotado!",
+  "anteriores": [
+   {
+    "id": 12429,
+    "antes_s": 280.0,
+    "titulo": "🔥 Bicicleta Ergométrica Spinning Mecanica 13kg Sprint Odin Fit",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12428,
+    "antes_s": 303.0,
+    "titulo": "🔥 Caixa de Som Jbl Boombox 4 Bluetooth 34h Ip68 210rms Preta",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12427,
+    "antes_s": 366.0,
+    "titulo": "🔥 Ar Condicionado Split Inverter Hisense R-32 Hi-wall 12.000  Btus Quente e Frio Wi-fi 220v",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12426,
+    "antes_s": 389.0,
+    "titulo": "🔥 Caixa de Som Bluetooth JBL Boombox 4, com Auracast, IP68 Azul - 28913918",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12425,
+    "antes_s": 406.0,
+    "titulo": "🔥 Smart TV 39\" Philco Full HD Roku TV Dolby Audio P39CRA",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [],
+  "como": "imediato_sem_post"
+ },
+ {
+  "post": "fadapromos/12481",
+  "canal": "fadapromos",
+  "id": 12481,
+  "ts": 1786379218.0,
+  "texto": "Cupom TOMA15 esgotado",
+  "anteriores": [
+   {
+    "id": 12480,
+    "antes_s": 190.0,
+    "titulo": "🔥 Smart Tv 65\" Tcl 4K UHD Miniled 65C6K 120HZ Google Tv",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [],
+  "como": "fala_de_cupom"
+ },
+ {
+  "post": "fadapromos/12581",
+  "canal": "fadapromos",
+  "id": 12581,
+  "ts": 1786936996.0,
+  "texto": "Cupom 30% esgotado!",
+  "anteriores": [
+   {
+    "id": 12580,
+    "antes_s": 104.0,
+    "titulo": "🔥 Capacete De Moto Pro Tork New Liberty 4 + Viseira Fumê",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12579,
+    "antes_s": 166.0,
+    "titulo": "🔥 Liquidificador Mondial Power L-550 2 Velocidades e Pulsar 550W",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12578,
+    "antes_s": 253.0,
+    "titulo": "🔥 Kit Creatina Monohidratada Pura 1KG + Camiseta Caveira Dry-Fit 2.0 + Coqueteleira Fuse 700 ML- Dark lab",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12577,
+    "antes_s": 292.0,
+    "titulo": "🔥 Gin Tanqueray Clássico 750ml",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12576,
+    "antes_s": 395.0,
+    "titulo": "🔥 Cafeteira Elétrica 650W Filtro Permanente 15 Xicaras Elgin",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12575,
+    "antes_s": 470.0,
+    "titulo": "🔥 Principia Kit Duo c/ 2 Protetores Solares Faciais - PS-01 FPS 60",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12574,
+    "antes_s": 488.0,
+    "titulo": "🔥 Aparador de Pelos Super Groom 6 em 1 Bg-04 Sem Fio Mondial",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12573,
+    "antes_s": 540.0,
+    "titulo": "🔥 Body Splash Petals 200ml - AURA Beauty by. Jade Picon",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [],
+  "como": "fala_de_cupom"
+ },
+ {
+  "post": "fadapromos/12928",
+  "canal": "fadapromos",
+  "id": 12928,
+  "ts": 1788924730.0,
+  "texto": "Cupom R$200 OFF esgotado!",
+  "anteriores": [
+   {
+    "id": 12927,
+    "antes_s": 140.0,
+    "titulo": "🔥 Smartphone Samsung Galaxy A17, 4G, 128GB, 4GB RAM Preto SM-A175F/DS",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12926,
+    "antes_s": 289.0,
+    "titulo": "🔥 iPhone 17 5G 256GB Tela 6,3\" 120Hz 48MP iOS Original Novo Lacrado com Nota FIscal",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12925,
+    "antes_s": 362.0,
+    "titulo": "🔥 Ar Condicionado Philco 12.000 Btus Quente-frio Pac12qi 220v",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12924,
+    "antes_s": 398.0,
+    "titulo": "🔥 Máquina de Lavar 14kg Automática 12 Programas Cwn14ab Consul",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 12923,
+    "antes_s": 420.0,
+    "titulo": "🔥 Smart Tv 43\" Philco Qled HDR10 Tv P43KRB",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [],
+  "como": "fala_de_cupom"
+ },
+ {
+  "post": "fadapromos/13041",
+  "canal": "fadapromos",
+  "id": 13041,
+  "ts": 1789247600.0,
+  "texto": "Brahma de Graça Zé Delivery\n\n- Ganhe 12 latas de Brahma Chopp ou 24 latas Brahma Zero se o Flamengo vencer o Corinthians no Domingo \n\nPra participar siga os passos :\n- No APP Zé Delivery, abra seu Perfil e acesse \"Área do Torcedor S.A.B.\" \n- Marque seu time da série A como Flamengo\n\nSe o Flamengo ganhar no domingo o cupom pra resgatar as cervejas aparece na sua conta automaticamente ao 12:00 14/09 (Segunda Feira), o cupom não da desconto no frete",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:grupo_falando_de_si"
+ },
+ {
+  "post": "fadapromos/13239",
+  "canal": "fadapromos",
+  "id": 13239,
+  "ts": 1790021286.0,
+  "texto": "Cupom DEMORA26 esgotado!",
+  "anteriores": [
+   {
+    "id": 13236,
+    "antes_s": 352.0,
+    "titulo": "🔥 Cadiveu Professional Kit Quartzo Shine (3 Produtos)",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 13235,
+    "antes_s": 405.0,
+    "titulo": "🔥 Basic Whey 1kg Growth Supplements",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 13234,
+    "antes_s": 417.0,
+    "titulo": "🔥 Parafusadeira Furadeira The Black Tools TB12A 3/8 a Bateria Cor Amarelo Frequência 60Hz",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 13233,
+    "antes_s": 466.0,
+    "titulo": "🔥 Creatina 1kg Suplemento Monohidratada em pó 100% Pura - Soldiers Nutrition",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 13232,
+    "antes_s": 556.0,
+    "titulo": "🔥 Principia Kit Limpeza E Hidratação Ch-01 + Ol-01 + Gl-02 Todo Tipo De Pele Dia/noite",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "fala_de_cupom"
+ },
+ {
+  "post": "fadapromos/13394",
+  "canal": "fadapromos",
+  "id": 13394,
+  "ts": 1790655677.0,
+  "texto": "Precinho dnv",
+  "anteriores": [
+   {
+    "id": 13393,
+    "antes_s": 46.0,
+    "titulo": "🔥 NIVEA Sabonete em Barra Creme Care Promo 6 un. 90g",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   13393
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "fadapromos/13445",
+  "canal": "fadapromos",
+  "id": 13445,
+  "ts": 1790876146.0,
+  "texto": "BUG",
+  "anteriores": [
+   {
+    "id": 13444,
+    "antes_s": 7.0,
+    "titulo": "🔥 VENTILADOR DE TETO LATINA VT673 CONTROLE REMOTO PRETO 127V",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [
+   13444
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "fadapromos/13450",
+  "canal": "fadapromos",
+  "id": 13450,
+  "ts": 1790910806.0,
+  "texto": "Saindo R$26 o KG, precinho\n\nEsgotado",
+  "anteriores": [
+   {
+    "id": 13449,
+    "antes_s": 182.0,
+    "titulo": "🔥 10x Creatina Pura Dark Lab 600g",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "lote_sem_post"
+ },
+ {
+  "post": "fadapromos/13620",
+  "canal": "fadapromos",
+  "id": 13620,
+  "ts": 1791429438.0,
+  "texto": "Ótimo preço!",
+  "anteriores": [
+   {
+    "id": 13619,
+    "antes_s": 6.0,
+    "titulo": "🔥 Smart TV Semp 43” 43S42R Full HD Roku TV Dolby Audio Wi-Fi",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 13618,
+    "antes_s": 358.0,
+    "titulo": "🔥 Smartphone Samsung Galaxy A17 128GB 4GB RAM 4G Preto + Fone Sem Fio",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 13617,
+    "antes_s": 572.0,
+    "titulo": "🔥 Barbeador e Aparador Elétrico Philips OneBlade com Pente 5 em 1, Sem Fio e À Prova D'Água",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   13619
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "fadapromos/13828",
+  "canal": "fadapromos",
+  "id": 13828,
+  "ts": 1791990812.0,
+  "texto": "Precinho!",
+  "anteriores": [
+   {
+    "id": 13827,
+    "antes_s": 5.0,
+    "titulo": "🔥 6x Creatina Monohidratada Pura 500g Dark Lab Unidade",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 13826,
+    "antes_s": 193.0,
+    "titulo": "🔥 Kit 3 Camisetas Masculinas Polo Wear",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 13825,
+    "antes_s": 538.0,
+    "titulo": "🚨 Cupom R$ 20 OFF Sem Mínimo em Selecionados Época",
+    "oferta": true,
+    "loja": ""
+   }
+  ],
+  "alvo": [
+   13827
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "fadapromos/13862",
+  "canal": "fadapromos",
+  "id": 13862,
+  "ts": 1792188342.0,
+  "texto": "Barato!",
+  "anteriores": [
+   {
+    "id": 13861,
+    "antes_s": 2.0,
+    "titulo": "🔥 Lava-Roupas em Pó Omo Todo Ciclo, Tamanho Família, 4kg",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   13861
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "fadapromos/13900",
+  "canal": "fadapromos",
+  "id": 13900,
+  "ts": 1792440290.0,
+  "texto": "Só precinho!",
+  "anteriores": [
+   {
+    "id": 13899,
+    "antes_s": 9.0,
+    "titulo": "🔥 Creatina Soldiers Nutrition em pó Sem sabor x 1kg",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 13898,
+    "antes_s": 34.0,
+    "titulo": "🔥 3x Creatina Monohidratada Pura 500g Dark Lab Unidade",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 13897,
+    "antes_s": 94.0,
+    "titulo": "🔥 YoPRO Bebida Láctea UHT Chocolate 15g de proteínas 250ml - 12 unidades",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 13896,
+    "antes_s": 159.0,
+    "titulo": "🔥 Camiseta Daily T-shirt Insider",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   13899
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "fadapromos/14273",
+  "canal": "fadapromos",
+  "id": 14273,
+  "ts": 1793416712.0,
+  "texto": "Precinho",
+  "anteriores": [
+   {
+    "id": 14272,
+    "antes_s": 8.0,
+    "titulo": "🔥 Barra de Proteína Snacks Protein Bar Flash 35g 10 Unids Bodyaction",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14271,
+    "antes_s": 64.0,
+    "titulo": "🔥 12x Refrigerante Retrô Itubaína 350ml - Pack com 12 unidades – Sabor Original",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14270,
+    "antes_s": 184.0,
+    "titulo": "🔥 Shampoo Anticaspa ClearTom Men Limpeza Profunda 200Ml",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14269,
+    "antes_s": 264.0,
+    "titulo": "🔥 Kit 15 unid Sachê Friskies Alimento Úmido Gatos Carne Frango Atum Peixe Branco Cordeiro Salmão Peru",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14268,
+    "antes_s": 351.0,
+    "titulo": "🔥 Café Gratis Café Torrado E Moído Extraforte Café Italle Cafe em Pó 500g",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14267,
+    "antes_s": 358.0,
+    "titulo": "🔥 Leave-in Sérum Capilar Para Cabelos Finos Injeção de Massa, Aumenta o Volume em 61%, Elseve Collagen Lifter 100ml",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14266,
+    "antes_s": 386.0,
+    "titulo": "🔥 Creme Pasta De Amendoim NerdDeliciosos Sabores Manicrem 500g",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14265,
+    "antes_s": 408.0,
+    "titulo": "🔥 Creatina Ultra Pote 300g - FTW",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14264,
+    "antes_s": 424.0,
+    "titulo": "🔥 NIVEA Protetor Labial Med Repair FPS15 4,8g",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14263,
+    "antes_s": 430.0,
+    "titulo": "🔥 Bis Tripack Ao Leite Uno Stacko Lacta 302,4G",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14262,
+    "antes_s": 441.0,
+    "titulo": "🔥 Body Splash Cabelo e Corpo Xêrosa Glamour Chic 200ml",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14261,
+    "antes_s": 464.0,
+    "titulo": "🔥 Jogo 6 Copos Baixos Diamond 300ml Vidro Grosso Diamante Luxo",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14260,
+    "antes_s": 487.0,
+    "titulo": "🔥 Bala de Goma Gomets Sino 900g - Dori",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14259,
+    "antes_s": 507.0,
+    "titulo": "🔥 NIVEA Loção Hidratante Milk Pele Seca a Extrasseca 200ml",
+    "oferta": true,
+    "loja": "shopee"
+   },
+   {
+    "id": 14258,
+    "antes_s": 529.0,
+    "titulo": "🔥 Chinelo Infantil Slide Menino Menina Nuvem Escolar Confortável 21/22 ao 33/34 Promoção",
+    "oferta": true,
+    "loja": "shopee"
+   }
+  ],
+  "alvo": [
+   14272
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "fadapromos/14339",
+  "canal": "fadapromos",
+  "id": 14339,
+  "ts": 1793565119.0,
+  "texto": "Precinho!",
+  "anteriores": [
+   {
+    "id": 14338,
+    "antes_s": 13.0,
+    "titulo": "🔥 6 UNIDADES: Camesa Jogo de Banho Decor Especial 4 peças - Rosa",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 14337,
+    "antes_s": 413.0,
+    "titulo": "🔥 Cozedor De Ovos Portátil Elétrico a Vapor Cozinha até 7 Ovos Desliga automático (PRETO)",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 14336,
+    "antes_s": 496.0,
+    "titulo": "🔥 Smart TV Semp 43 Polegadas LED Full HD S42R Roku TV Wi-Fi Dolby Audio Brilho até 240 Nits 43S42R",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [
+   14338
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "fadapromos/14340",
+  "canal": "fadapromos",
+  "id": 14340,
+  "ts": 1793565211.0,
+  "texto": "Saindo R$11,50 cada kit",
+  "anteriores": [
+   {
+    "id": 14339,
+    "antes_s": 92.0,
+    "titulo": "Precinho!",
+    "oferta": false,
+    "loja": ""
+   },
+   {
+    "id": 14338,
+    "antes_s": 105.0,
+    "titulo": "🔥 6 UNIDADES: Camesa Jogo de Banho Decor Especial 4 peças - Rosa",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 14337,
+    "antes_s": 505.0,
+    "titulo": "🔥 Cozedor De Ovos Portátil Elétrico a Vapor Cozinha até 7 Ovos Desliga automático (PRETO)",
+    "oferta": true,
+    "loja": "amazon"
+   },
+   {
+    "id": 14336,
+    "antes_s": 588.0,
+    "titulo": "🔥 Smart TV Semp 43 Polegadas LED Full HD S42R Roku TV Wi-Fi Dolby Audio Brilho até 240 Nits 43S42R",
+    "oferta": true,
+    "loja": "amazon"
+   }
+  ],
+  "alvo": [],
+  "como": "lote_sem_post"
+ },
+ {
+  "post": "fadapromos/14463",
+  "canal": "fadapromos",
+  "id": 14463,
+  "ts": 1793738875.0,
+  "texto": "Cupom R$300 OFF esgotado",
+  "anteriores": [
+   {
+    "id": 14462,
+    "antes_s": 102.0,
+    "titulo": "🔥 Smart Tv 40s5k Qled 40 Full Hd Wi-fi Android Semp Tcl",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [],
+  "como": "fala_de_cupom"
+ },
+ {
+  "post": "fadapromos/14598",
+  "canal": "fadapromos",
+  "id": 14598,
+  "ts": 1793995812.0,
+  "texto": "Ótimo preço!",
+  "anteriores": [
+   {
+    "id": 14597,
+    "antes_s": 38.0,
+    "titulo": "🔥 Smart Tv LG Qned Mini Led Ai 4k Qned70 75 Polegadas 2026",
+    "oferta": true,
+    "loja": "mercadolivre"
+   },
+   {
+    "id": 14596,
+    "antes_s": 254.0,
+    "titulo": "🔥 Jogo Grand Theft Auto VI (GTA 6) PS5",
+    "oferta": true,
+    "loja": "mercadolivre"
+   }
+  ],
+  "alvo": [
+   14597
+  ],
+  "como": "imediato"
+ },
+ {
+  "post": "fadapromos/14626",
+  "canal": "fadapromos",
+  "id": 14626,
+  "ts": 1794157946.0,
+  "texto": "Bugs de produtos Huggies chegando em pesoo! Ativem as notificações do canal 😎\n\nAlguns bugs que rolaram no dia 3:\nhttps://t.me/fadapromos/14423\nhttps://t.me/fadapromos/14420\nhttps://t.me/fadapromos/14409\nhttps://t.me/fadapromos/14414\nhttps://t.me/fadapromos/14408",
+  "anteriores": [],
+  "alvo": [],
+  "como": "recusado:link_outro_post"
+ }
+]
