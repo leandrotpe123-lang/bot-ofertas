@@ -50,6 +50,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+import medicao_desempenho
 from logger import log_nrm
 from pipeline.ingestao import MensagemBruta
 from pipeline.normalizacao_identidade import (
@@ -137,6 +138,21 @@ class MensagemNormalizada:
 # ─────────────────────────────────────────────────────────────────
 # ENTRYPOINT — NORMALIZAÇÃO
 # ─────────────────────────────────────────────────────────────────
+# [#43] Legenda para LOG, sem nenhuma URL: link markdown [rótulo](url)
+# vira só o rótulo; URL com esquema (http, https, tg) ou www., e domínio
+# sem esquema (meli.la/abc, t.me/canal, a.co/d/x), saem inteiros — em linha
+# própria ou no meio da linha.
+_RE_LINK_MD = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+_RE_URL_LOG = re.compile(
+    r"(?:https?://|tg://|www\.)\S+|\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/\S*)?", re.I)
+
+
+def legenda_sem_links(texto: str) -> str:
+    """A legenda sem nenhuma URL, espaços colapsados. Pura."""
+    t = _RE_LINK_MD.sub(r"\1", texto or "")
+    return " ".join(_RE_URL_LOG.sub(" ", t).split())
+
+
 def _cupons_no_texto(cupons: List[str], texto: str) -> List[str]:
     """Os cupons que continuam no texto publicado, na ordem original."""
     alvo = (texto or "").upper()
@@ -162,14 +178,26 @@ async def normalizar(
     if not bruta.texto.strip():
         return None
 
-    from pipeline.institucional import deve_descartar, tem_contexto
+    from pipeline.institucional import cupom_do_grupo, deve_descartar, tem_contexto
     veto = deve_descartar(bruta.texto)
     if veto:
         log_nrm.info(f"🚫 Post vetado | motivo='{veto}' | @{bruta.chat}")
         return None
+    do_grupo = cupom_do_grupo(bruta.texto, getattr(bruta, "code_entities", None))
+    if do_grupo:
+        log_nrm.info(f"🚫 [CUPOM_DO_GRUPO] id={bruta.msg_id} @{bruta.chat} "
+                     f"codigo={do_grupo} — oferta com cupom de grupo monitorado não passa")
+        return None
 
     if not tem_contexto(bruta.texto):
-        return None
+        visual = getattr(bruta, "midia_visual", "") or ""
+        if not tem_contexto(bruta.texto, midia_visual=bool(visual)):
+            return None
+        # Passou SÓ pela mídia visual (legenda curta, sem indicador):
+        # monitorado — foto com legenda irrelevante e link de loja não pode
+        # passar calada. A legenda sai SEM nenhuma URL.
+        log_nrm.info(f"🖼️ [CONTEXTO_MIDIA] id={bruta.msg_id} @{bruta.chat} midia={visual} "
+                     f"legenda={legenda_sem_links(bruta.texto)[:40]!r} — passa pela mídia")
 
     from pipeline.filtros import filtrar
     texto_limpo = filtrar(limpar_texto(bruta.texto))
@@ -181,9 +209,11 @@ async def normalizar(
       
     mapa, canonicas, plats = await resolver_e_afiliar(
         converter, bruta.msg_id)
+    motivos_zero = medicao_desempenho.tirar_motivos()
 
     if converter and not mapa and not preservar_lst:
         log_nrm.warning(f"🚫 Zero links convertidos | @{bruta.chat}")
+        medicao_desempenho.links_zero(bruta.chat, bruta.msg_id, len(converter), motivos_zero)
         return None
 
     plat_dom = max(set(plats), key=plats.count) if plats else ""

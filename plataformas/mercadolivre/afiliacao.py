@@ -15,7 +15,9 @@ FLUXO
                          entrada de contrato anterior → reparo:
                          expande + descobre, sem createLink,
                          `publicada` preservada
-      → expande          (só encurtador próprio, com o core)
+      → expande          (só encurtador próprio, com o core;
+                         meli.la → vitrine: expande e descobre numa
+                         requisição só — `_busca_unica`, P2-A)
       → descobre         (vitrine → produto ou lista, query intacta)
       → /sec/ próprio    (substituição, sem rede)
       → classifica
@@ -53,8 +55,10 @@ from typing import Optional
 import aiohttp
 
 import config
+import medicao_desempenho
 from logger import log_nrm
-from plataformas.contrato import AUSENTE, Afiliacao
+from plataformas.contrato import AUSENTE, Afiliacao, IdentidadeProduto, TipoLink
+from utils import url_resolver
 from utils.cache_links import consultar_link, registrar_link
 from utils.url_resolver import desencurtar
 from utils.urls import _sanitizar_url
@@ -91,6 +95,80 @@ async def _expandir(
     return expandida
 
 
+# ══════════════════════════════════════════════════════════════════
+# BUSCA ÚNICA (P2-A)
+# ══════════════════════════════════════════════════════════════════
+# Caso real (produção c74f62e, 06–07/11, [CONV_MS]): link novo do ML =
+# expandir p50 647 ms + descoberta p50 595 ms — DUAS requisições à MESMA
+# vitrine. O expansor segue meli.la → /social/… e sai sem ler o corpo (o
+# aiohttp fecha a conexão com corpo pendente); `descobrir` pede a mesma
+# página de novo, com conexão nova. A busca única lê o documento da
+# resposta que já chegou.
+_SEGUIR = object()        # não concluiu: o caminho anterior decide
+
+
+async def _busca_unica(
+    url: str,
+    sessao_http: aiohttp.ClientSession,
+) -> object:
+    """
+    meli.la → vitrine → destino numa requisição só (`descoberta.buscar`).
+
+    Só ENCURTA o caminho feliz. Em todo outro desfecho o caminho anterior
+    decide, sem nenhuma requisição a mais do que ele fazia:
+
+      expansão já no cache de resolução → caminho anterior, intocado;
+      vitrine lida e destino reconhecido → o alvo (1 requisição, eram 2);
+      redirecionamento aceito sem destino (não é vitrine; vitrine com
+        HTTP ≠ 200, acima do teto ou de estrutura não reconhecida) → grava
+        a expansão no cache de resolução — o MESMO registro do expansor —
+        e o caminho anterior segue: expande pelo cache, sem rede, e, se
+        for vitrine, `descobrir` pede a página como sempre pediu;
+      sem redirecionamento, ou destino que o expansor seguiria adiante
+        (outro encurtador) → caminho anterior inteiro, cache intocado;
+      erro de rede ANTES da resposta da vitrine → o desfecho do expansor
+        com a mesma falha (a própria URL), SEM nova tentativa;
+      erro de rede LENDO o documento → o caminho anterior, que lia o
+        documento num GET independente: grava a expansão e `descobrir`
+        pede a página, como sempre pediu (mesmo número de pedidos);
+      defeito (exceção que não é de rede) → caminho anterior, intocado: a
+        otimização nunca tira uma conversão por defeito dela mesma.
+
+    Cache e critério de parada são os do expansor, pelo módulo dele.
+    Devolve o alvo (str), None ou _SEGUIR. Nunca levanta.
+    """
+    chave = _sanitizar_url(url)
+    if url_resolver._get_raw(chave):
+        return _SEGUIR
+    t_busca = medicao_desempenho.agora()
+    busca = await descoberta.buscar(chave, sessao_http)
+    final = busca.final
+    if busca.erro is None and not final:
+        return _SEGUIR
+    medicao_desempenho.etapa(afiliado.IDENTIFICADOR, "busca_unica", t_busca, busca.erro is None)
+
+    if busca.erro is not None:
+        log_nrm.warning(f"🛒 ML busca única falhou: {type(busca.erro).__name__}")
+        if not final:
+            estourou = isinstance(busca.erro, TimeoutError)
+            medicao_desempenho.motivo("timeout_expansao" if estourou else "falha_expansao")
+            return chave
+        # Falhou LENDO o documento: a vitrine já respondeu e a expansão está
+        # feita. O caminho anterior lia o documento num GET INDEPENDENTE, que
+        # não herda a falha desta leitura; segue para ele, como qualquer
+        # vitrine sem destino (abaixo: grava a expansão e devolve _SEGUIR).
+
+    if final == chave or url_resolver._eh_intermediario(final):
+        return _SEGUIR
+    url_resolver._set_raw(chave, final)
+    if busca.destino is None:
+        if busca.razao:
+            log_nrm.info(f"🛒 ML busca única sem destino ({busca.razao}) → descoberta de antes")
+        return _SEGUIR
+    log_nrm.info(f"🛒 ML descoberta | tipo={busca.destino.tipo} | origem=social")
+    return busca.destino.url
+
+
 async def _resolver_alvo(
     url: str,
     sessao_http: aiohttp.ClientSession,
@@ -107,8 +185,14 @@ async def _resolver_alvo(
     # ── Expansão, só quando é encurtador próprio ──────────────────
     alvo = url
     if links.precisa_expandir(url):
+        rapido = await _busca_unica(url, sessao_http)
+        if rapido is not _SEGUIR:
+            return rapido
+        t_exp = medicao_desempenho.agora()
         expandida = await _expandir(url, sessao_http)
+        medicao_desempenho.etapa(afiliado.IDENTIFICADOR, "expandir", t_exp, expandida is not None)
         if expandida is None:
+            medicao_desempenho.motivo("falha_expansao")
             return None
         alvo = expandida
 
@@ -132,8 +216,11 @@ async def _resolver_alvo(
     #   prova de que sejam ignorados na escolha. Quem é sanitizado é
     #   o DESTINO descoberto, logo abaixo — e é só ele que viaja.
     if links.precisa_descobrir(alvo):
+        t_desc = medicao_desempenho.agora()
         destino = await descoberta.descobrir(alvo, sessao_http)
+        medicao_desempenho.etapa(afiliado.IDENTIFICADOR, "descoberta", t_desc, destino is not None)
         if destino is None:
+            medicao_desempenho.motivo("falha_descoberta")
             log_nrm.info("🛒 ML vitrine sem destino reconhecível → ausente")
             return None
         log_nrm.info(
@@ -251,6 +338,28 @@ async def _reparar(
     return em_cache
 
 
+async def identifica(url: str, sessao_http: aiohttp.ClientSession) -> IdentidadeProduto:
+    """Identidade do produto SEM afiliar (contrato: `identifica`).
+
+    O MESMO `_resolver_alvo` da afiliação — expansão do `meli.la` e
+    descoberta da vitrine `/social/` de terceiro, anônima — e a identidade
+    do destino. A afiliação grava como canônica esse mesmo destino, então
+    as duas chegam ao mesmo MLB. NÃO chama o createLink, NÃO usa tag nem
+    credencial, NÃO lê nem grava o cache de links. Destino não
+    determinado: identidade INVALIDO (sem produto). Nunca levanta."""
+    try:
+        url = _sanitizar_url(url)
+        if not url or not links.reconhece(url):
+            return IdentidadeProduto(tipo_link=TipoLink.INVALIDO, id_produto=AUSENTE)
+        alvo = await _resolver_alvo(url, sessao_http)
+        if alvo is None:
+            return IdentidadeProduto(tipo_link=TipoLink.INVALIDO, id_produto=AUSENTE)
+        return links.extrai_identidade(alvo)
+    except Exception as exc:                            # noqa: BLE001
+        log_nrm.warning(f"🛒 ML identifica falhou: {type(exc).__name__}")
+        return IdentidadeProduto(tipo_link=TipoLink.INVALIDO, id_produto=AUSENTE)
+
+
 async def afilia(url: str, sessao_http: aiohttp.ClientSession) -> object:
     """
     Converte uma URL do Mercado Livre em afiliação própria.
@@ -260,6 +369,7 @@ async def afilia(url: str, sessao_http: aiohttp.ClientSession) -> object:
     """
     url = _sanitizar_url(url)
     if not url or not links.reconhece(url):
+        medicao_desempenho.motivo("link_invalido")
         return AUSENTE
 
     # ── Cache antes de qualquer I/O ───────────────────────────────
@@ -278,6 +388,7 @@ async def afilia(url: str, sessao_http: aiohttp.ClientSession) -> object:
 
     if not afiliado.configurado():
         log_nrm.error("🛒 ML sem ML_TAG configurada → ausente")
+        medicao_desempenho.motivo("sem_configuracao")
         return AUSENTE
 
     # ── Expansão e descoberta ─────────────────────────────────────
@@ -319,19 +430,23 @@ async def afilia(url: str, sessao_http: aiohttp.ClientSession) -> object:
         log_nrm.info(
             f"🛒 ML não elegível nesta frente | cenario={cenario or '?'}"
         )
+        medicao_desempenho.motivo("nao_elegivel")
         return AUSENTE
 
     # ── Sanitização e última barreira de identidade ───────────────
     alvo = links.sanitizar(alvo)
     if links.tem_identidade_externa(alvo):
         log_nrm.error("🛒 ML identidade externa sobreviveu → descarta")
+        medicao_desempenho.motivo("identidade_externa")
         return AUSENTE
 
     # ── Credencial ────────────────────────────────────────────────
     if not sessao.disponivel():
         if sessao.expirada():
             log_nrm.info("🛒 ML sessão expirada — aguardando renovação")
+            medicao_desempenho.motivo("sessao_expirada")
         else:
+            medicao_desempenho.motivo("sem_credencial")
             log_nrm.error(
                 "🛒 ML sem credencial provisionada "
                 "(ML_SESSION_COOKIE / ML_CSRF_TOKEN) → ausente"
@@ -341,9 +456,11 @@ async def afilia(url: str, sessao_http: aiohttp.ClientSession) -> object:
     try:
         credencial = sessao.carregar()
     except sessao.SessaoExpirada:
+        medicao_desempenho.motivo("sessao_expirada")
         return AUSENTE
     except sessao.SessaoAusente as exc:
         log_nrm.error(f"🛒 ML credencial ausente: {exc}")
+        medicao_desempenho.motivo("sem_credencial")
         return AUSENTE
 
     # ── Chamada ───────────────────────────────────────────────────
@@ -356,36 +473,44 @@ async def afilia(url: str, sessao_http: aiohttp.ClientSession) -> object:
     resultado = None
     for tentativa in range(1, _TENTATIVAS + 1):
         try:
-            resultado = await cliente.criar_link(alvo, credencial, geracao)
+            with medicao_desempenho.cronometro(afiliado.IDENTIFICADOR, "createlink"):
+                resultado = await cliente.criar_link(alvo, credencial, geracao)
             break
 
         except cliente.CredencialRecusada as exc:
             # Sem retry: outra tentativa com a mesma credencial
             # morta só produz o mesmo erro.
+            medicao_desempenho.motivo("credencial_recusada")
             await sessao.marcar_expirada(str(exc))
             return AUSENTE
 
         except cliente.UrlRecusada as exc:
             # Sessão continua válida; esta URL é que não serve.
             log_nrm.info(f"🛒 ML URL recusada pelo programa: {exc}")
+            medicao_desempenho.motivo("url_recusada")
             return AUSENTE
 
         except cliente.DisjuntorAberto as exc:
             # Proteção da conta, não falha desta oferta. Repetir
             # derrotaria o propósito do disjuntor.
             log_nrm.info(f"🛒 ML chamadas suspensas: {exc}")
+            medicao_desempenho.motivo("disjuntor")
             return AUSENTE
 
         except cliente.ErroCliente as exc:
             log_nrm.warning(f"🛒 ML tentativa {tentativa} falhou: {exc}")
             if tentativa >= _TENTATIVAS:
+                medicao_desempenho.motivo(
+                    "timeout_afiliado" if "Timeout" in str(exc) else "falha_afiliado")
                 return AUSENTE
 
         except Exception as exc:
             log_nrm.error(f"🛒 ML erro inesperado: {type(exc).__name__}")
+            medicao_desempenho.motivo("erro")
             return AUSENTE
 
     if resultado is None:
+        medicao_desempenho.motivo("falha_afiliado")
         return AUSENTE
 
     # ── CANÔNICA = O ALVO ENVIADO ────────────────────────────────
