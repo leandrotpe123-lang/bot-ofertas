@@ -23,10 +23,12 @@ FLUXO
       → classifica
       → elegibilidade    (portão anterior à rede)
       → sanitiza
+      → reuso pelo destino (a conversão já feita para o MESMO alvo,
+                         por outro link: sem credencial e sem API)
       → sessão
       → cliente
       → valida
-      → cache
+      → cache            (sob a URL recebida e sob o destino)
 
 ═══════════════════════════════════════════════════════════════════
 DEGRADAÇÃO
@@ -62,7 +64,7 @@ from plataformas.contrato import AUSENTE, Afiliacao, IdentidadeProduto, TipoLink
 from utils import url_resolver
 from utils.cache_links import consultar_link, registrar_link
 from utils.url_resolver import desencurtar
-from utils.urls import _sanitizar_url
+from utils.urls import _cache_key, _netloc, _sanitizar_url
 
 from . import afiliado, cliente, descoberta, links, lista_propria, sessao
 
@@ -361,6 +363,54 @@ async def _reparar(
     return em_cache
 
 
+# ══════════════════════════════════════════════════════════════════
+# REUSO PELO DESTINO
+# ══════════════════════════════════════════════════════════════════
+# Caso real (produção, 12–13/12/2026): o createLink foi chamado TRÊS
+# vezes para o mesmo destino, vindo por links diferentes, e devolveu as
+# três vezes o MESMO link (`🛒 ML afiliado | https://meli.la/1xRJ3jb` às
+# 23:40, 03:00 e 22:28). O cache só guardava pela URL RECEBIDA; o mesmo
+# destino por outro link (outra vitrine, outro meli.la) ia de novo à API.
+#
+# A conversão do createLink passa a ser guardada também sob o DESTINO —
+# o `alvo` sanitizado, exatamente o que vai à API e o que fica como
+# canônica — e procurada por ele antes da credencial e da API, como a
+# Shopee (destino) e a Amazon (identidade).
+#
+# A chave é o alvo INTEIRO, não o número do produto: variação
+# (`searchVariation`), item e listagem fazem parte da oferta. Destino
+# diferente → chave diferente → createLink, como antes. O pior caso é o
+# de antes; nunca o link de outro destino.
+def _por_destino(url: str, alvo: str) -> Optional[Afiliacao]:
+    """
+    A conversão já feita pelo createLink para este MESMO alvo, ou None.
+
+    Só serve a entrada que (a) tem a canônica igual ao alvo, (b) é
+    vigente e (c) tem como publicada um link curto do createLink
+    (`meli.la`). Qualquer outra — gravada para outro destino, o nosso
+    `/sec/`, a própria URL do produto, formato antigo — não serve, e a
+    afiliação segue para a API, como antes.
+
+    Servida, fica gravada também sob a URL recebida: a próxima vez desse
+    link é atendida no topo de `afilia`, sem resolver o destino.
+    Sem rede, sem credencial. Nunca levanta exceção.
+    """
+    try:
+        anterior = consultar_link(alvo)
+        if (not isinstance(anterior, Afiliacao)
+                or _cache_key(anterior.canonica or "") != _cache_key(alvo)
+                or _netloc(anterior.publicada or "") not in links.ENCURTADORES
+                or not afiliacao_vigente(anterior)):
+            return None
+        reusada = Afiliacao(publicada=anterior.publicada, canonica=alvo)
+        registrar_link(url, reusada, afiliado.IDENTIFICADOR)
+        log_nrm.info(f"🛒 ML reaproveitado pelo destino | {reusada.publicada}")
+        return reusada
+    except Exception as exc:                            # noqa: BLE001
+        log_nrm.warning(f"🛒 ML reuso pelo destino falhou: {type(exc).__name__}")
+        return None
+
+
 async def identifica(url: str, sessao_http: aiohttp.ClientSession) -> IdentidadeProduto:
     """Identidade do produto SEM afiliar (contrato: `identifica`).
 
@@ -490,6 +540,11 @@ async def afilia(url: str, sessao_http: aiohttp.ClientSession,
         medicao_desempenho.motivo("identidade_externa")
         return AUSENTE
 
+    # ── Reuso pelo destino: antes da credencial e da API ──────────
+    reusada = _por_destino(url, alvo)
+    if reusada is not None:
+        return reusada
+
     # ── Credencial ────────────────────────────────────────────────
     if not sessao.disponivel():
         if sessao.expirada():
@@ -583,5 +638,7 @@ async def afilia(url: str, sessao_http: aiohttp.ClientSession,
         canonica=alvo,
     )
     registrar_link(url, afiliacao, afiliado.IDENTIFICADOR)
+    # E sob o DESTINO: o mesmo alvo por outro link reaproveita (_por_destino).
+    registrar_link(alvo, afiliacao, afiliado.IDENTIFICADOR)
     log_nrm.info(f"🛒 ML afiliado | {resultado.publicada}")
     return afiliacao

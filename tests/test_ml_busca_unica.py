@@ -100,6 +100,7 @@ from plataformas.mercadolivre import afiliacao as ml, afiliado as ml_afiliado  #
 from plataformas.mercadolivre import cliente as ml_cliente, descoberta as ml_desc  # noqa: E402
 from plataformas.mercadolivre import sessao as ml_sessao        # noqa: E402
 from utils import url_resolver                                  # noqa: E402
+from utils.cache_links import descartar_link                    # noqa: E402
 
 plataformas.inicializar()
 _init_db()
@@ -792,6 +793,16 @@ def test_14_equivalencia_matriz(r):
                 f"14.{nome}.leituras", (novo["leituras"], antigo["leituras"]))
 
 
+def _destino_nunca_convertido():
+    """A passagem mede a PRIMEIRA conversão do destino. Desde o reuso pelo
+    destino (tests/test_ml_reuso_por_destino.py), o destino já convertido por
+    outro link não vai mais ao createLink; os mundos daqui repetem os mesmos
+    destinos com links novos, então cada passagem começa sem a conversão
+    anterior deles (banco e memória, pelo mediador)."""
+    for destino in (_PRODUTO, _LISTAGEM):
+        descartar_link(destino)
+
+
 def _trocas_createlink(enviados):
     async def criar_link(alvo, credencial, geracao=0, sessao_http=None):
         enviados.append(alvo)
@@ -809,6 +820,7 @@ def test_15_afilia_ponta_a_ponta(r):
     for nome in ("produto", "lista", "estrutura", "lista_afiliado", "timeout_antes"):
         saidas = []
         for anterior in (True, False):
+            _destino_nunca_convertido()
             enviados = []
             curta, _s, mundo = _mundo(nome)
             with _trocas_createlink(enviados), _teto_pequeno():
@@ -854,6 +866,7 @@ def test_16_identifica_da_curadoria(r):
 
 
 def test_17_medicao_p0(r):
+    _destino_nunca_convertido()
     enviados = []
     curta, _s, mundo = _mundo("produto")
     with _trocas_createlink(enviados), _Captura() as cap:
