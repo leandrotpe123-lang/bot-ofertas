@@ -12,10 +12,6 @@
 # CONTRATO PÚBLICO (o resto é interno — regex NUNCA saem daqui):
 #   eh_post_cupom(texto)                      -> bool
 #   eh_post_cashback(texto, tem_sinal)        -> bool
-#   eh_post_evento(texto, tem_host)           -> bool
-#   eh_lista_cupons(texto)                    -> bool
-#   extrair_pct_cashback(texto)               -> str
-#   buscar_calendario_comercial(texto)        -> re.Match | None
 #
 # C1 (refactor puro): nova casa dos detectores, extraídos byte-a-byte de
 # identidade_oferta.py. O classificador AINDA NÃO tem autoridade sobre a
@@ -32,12 +28,8 @@ from __future__ import annotations
 # internos (_RE_*, _eh_*) permanecem privados deste módulo.
 # ─────────────────────────────────────────────────────────────────
 from pipeline.assunto_especie import (
-    buscar_calendario_comercial,
-    eh_lista_cupons,
     eh_post_cashback,
     eh_post_cupom,
-    eh_post_evento,
-    extrair_pct_cashback,
 )
 from pipeline.assunto_oferta import (
     beneficio_do_cupom,

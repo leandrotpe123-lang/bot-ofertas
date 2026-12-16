@@ -30,11 +30,11 @@ no núcleo não entra calada (teste 01).
       vazio e espécie desconhecida → não; fato exibido (página, código
       escrito) não decide; a composição de cupom de sempre não regride; as
       listas fechadas são as do núcleo
-  02  PSP real 19170, sem mídia → principal e canal de cupons, mesmo texto
-  03  cashback real 19172 COM foto → principal sozinho, cópia depois
+  02  PSP real 19170, sem mídia → só no canal de cupons
+  03  cashback real 19172 COM foto → só no canal de cupons, um envio de foto
   04  produto (e produto com cupom) → zero operação no canal de cupons
-  05  campanha que passa a exibir produto → sai do canal; volta → entra
-  06  reconciliação de campanha sem cópia → cria (não é "não cupom")
+  [05 e 06 saíram com o espelho, 16/12/2026: eram a reconciliação da cópia;
+   a mudança de natureza → mudança de canal é tests/test_canais_separados.py]
   07  A LINHA DA FADA (dono, 30/11/2026: "se a Fada não solta, não é legal pra
       grupo de cupom"). Fada dos Cupons, 500 posts de 16 a 30/11 (t.me/s) e as
       266 mensagens processadas de 23 a 30/11: cupom 243, Shopee /m/ 6, PSP 5,
@@ -58,17 +58,14 @@ no núcleo não entra calada (teste 01).
 """
 import os
 import sys
-import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_espelho_cupons import (CANAL, AOC32, LIVE_URL, PRODUTO_COM_CUPOM,  # noqa: E402
-                                 PRODUTO_URL, cenario, drenar, foto, msg, principal_de, pub)
+                                 PRODUTO_URL, cenario, foto, msg, pub)
 from _harness_e5 import rodar                                   # noqa: E402
 import config                                                   # noqa: E402
 from config import GRUPO_DESTINO                                # noqa: E402
-from database import db_espelho_get                             # noqa: E402
-from database_conexao import _db                                # noqa: E402
-from pipeline import espelho_cupons, familia, resolucao_identidade  # noqa: E402
+from pipeline import canais, espelho_cupons, familia, resolucao_identidade  # noqa: E402
 from pipeline.enriquecimento import enriquecer                  # noqa: E402
 
 FADA_CUPONS = config.GRUPO_ID["fadadoscupons"]
@@ -87,12 +84,12 @@ def cash_19172():
 
 
 def _vai(chaves):
-    """A regra, com o canal LIGADO (fora de um cenário ele é no-op)."""
+    """A regra, com o canal LIGADO: vai ao canal de cupons?"""
     antes = os.environ.get("CANAL_CUPONS")
     os.environ["CANAL_CUPONS"] = CANAL
     espelho_cupons.iniciar()
     try:
-        return espelho_cupons.vai_para_cupons(chaves)
+        return espelho_cupons.canal_da_natureza(chaves) == canais.CUPONS
     finally:
         if antes is None:
             os.environ.pop("CANAL_CUPONS", None)
@@ -192,53 +189,6 @@ def test_04_produto_nao_vai(r):
     c = cenario(corpo)
     r.check(len(c.no_canal(GRUPO_DESTINO)) == 2 and not c.ops_em(CANAL),
             "04.zero_operacao_no_canal_de_cupons", str(c.ops_em(CANAL)))
-
-
-def test_05_post_do_canal_de_cupons_nao_ganha_copia(r):
-    """[Canais] O post da campanha VIVE no canal de cupons (chave negativa): o
-    espelho não cria cópia dele — nem quando a natureza muda e a
-    reconciliação é chamada (a mudança de canal é da publicação:
-    tests/test_canais_separados.py)."""
-    out = {}
-
-    async def corpo(c):
-        n = psp_19170()
-        await pub(n, score=8)
-        await drenar()
-        mid = principal_de(c, n)
-        out["mid"] = mid
-        with _db() as db:                                  # passa a exibir produto
-            db.execute("INSERT INTO post_exibida(msg_id_dest,identity,ts) VALUES(?,?,?)",
-                       (mid, "amazon|B0FLRC6T9L", time.time()))
-        espelho_cupons.conteudo(mid)
-        await drenar()
-        with _db() as db:                                  # volta a ser só campanha
-            db.execute("DELETE FROM post_exibida WHERE identity='amazon|B0FLRC6T9L'")
-        espelho_cupons.conteudo(mid)
-        await drenar()
-        out["copia"] = db_espelho_get(mid)
-    c = cenario(corpo)
-    r.check(out["mid"] is not None and out["mid"] < 0, "05.vive_no_canal_de_cupons", str(out))
-    r.check(out["copia"] is None and len(c.no_canal(CANAL)) == 1
-            and not c.no_canal(GRUPO_DESTINO), "05.sem_copia_nem_no_principal",
-            f"{out} {c.ops_em(CANAL)}")
-
-
-def test_06_reconciliacao_nao_cria_copia(r):
-    out = {}
-
-    async def corpo(c):
-        n = cash_19172()
-        await pub(n, score=4)
-        await drenar()
-        mid = principal_de(c, n)
-        espelho_cupons.conteudo(mid)
-        await drenar()
-        out["copia"] = db_espelho_get(mid)
-    c = cenario(corpo)
-    r.check(out["copia"] is None and len(c.no_canal(CANAL)) == 1
-            and [op for op, _ in c.ops_em(CANAL)] == ["novo"], "06.nada_alem_do_post",
-            f"{out} {c.ops_em(CANAL)}")
 
 
 # ── A linha da Fada dos Cupons (dono, 30/11/2026) ─────────────────────

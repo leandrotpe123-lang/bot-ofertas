@@ -64,8 +64,8 @@ dois canais (tests/test_espelho_cupons.Cliente).
 REVISÃO 2 e COMANDO MESTRE (16/12):
   T21  queda logo depois do delete do antigo → reinício (só o boot, SEM
        retomar nem a conferência) → a PRIMEIRA operação — edição,
-       comentário, exclusão, substituição, conferência, editar_por_id e a
-       substituição chamada direto — encontra a mudança sem prova de quem
+       comentário, exclusão, substituição, conferência e a substituição
+       chamada direto — encontra a mudança sem prova de quem
        apagou o antigo: CONGELA; nada sai no Telegram para o post
   T21b resolução manual 'adotar' (TRANSFERENCIA_RESOLVER no boot): a
        operação seguinte acha a cópia e a mudança conclui
@@ -1075,8 +1075,6 @@ async def _fazer(c, operacao, n1, n2, antiga, out, rotulo):
         elif operacao == "conferencia":
             apagados_pelo_worker._ANOTADOS.clear()
             res = await post_apagado.confirmar([antiga], "CONFERENCIA")
-        elif operacao == "editar_por_id":
-            res = await saida.editar_por_id(antiga, "texto direto")
         elif operacao == "substituicao_direta":
             from pipeline.mensagem_montada import MensagemMontada
             res = await saida._substituir_post_com_midia(antiga, MensagemMontada(
@@ -1130,8 +1128,10 @@ def _primeira_operacao_depois_do_reinicio(operacao, delete_saiu=True, resolucao=
     return out
 
 
+# ([Limpeza, 16/12/2026] saida.editar_por_id saiu como código morto: não
+# tinha chamador)
 _OPERACOES = ("edicao", "comentario", "exclusao", "substituicao", "conferencia",
-              "editar_por_id", "substituicao_direta")
+              "substituicao_direta")
 
 
 def test_T21_reinicio_com_o_antigo_sumido_sem_prova_congela_e_nada_sai(r):
@@ -1161,9 +1161,6 @@ def test_T21_reinicio_com_o_antigo_sumido_sem_prova_congela_e_nada_sai(r):
         if op == "conferencia":
             r.check(p["res"] == [] and p["est"]["delete_status"] is None,
                     f"{t}.nao_julgou", f"{p['res']} {p['est']}")
-        if op == "editar_por_id":
-            r.check(p["res"] is not None and not p["res"].ok, f"{t}.edicao_recusada",
-                    str(p["res"]))
         if op == "substituicao_direta":
             r.check(p["res"] is None, f"{t}.substituicao_recusada", str(p["res"]))
 

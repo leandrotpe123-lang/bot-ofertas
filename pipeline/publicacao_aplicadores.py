@@ -35,16 +35,6 @@ o NOVO quando houve substituição. O upgrade de mídia não muda conteúdo:
 não grava composição e não chama `pos_escrita`. Este módulo continua
 sem decidir nada: quem decide a fusão é pipeline.convergencia.
 
-[Cupons] Post de cupom sai nos DOIS canais: a edição SEM troca de mídia e
-a publicação SEM mídia do canal de cupons (pipeline.espelho_cupons) são
-disparadas no mesmo instante das do principal; a publicação e a edição COM
-mídia do canal de cupons começam DEPOIS que a do principal terminou, com a
-foto que ficou no ar por referência (nunca dois pedidos de mídia do mesmo
-post ao mesmo tempo). O principal nunca as aguarda. Quando o principal
-termina — ok ou não —, o aplicador só AGENDA a conferência ou a
-reconciliação (sem await): o que não saiu igual é refeito copiando o que
-está no ar. Desligado sem CANAL_CUPONS.
-
 [Canais, 15/12/2026] O post VIVE num canal só (pipeline.canais): nasce
 no canal da natureza do que exibe — a linha da Fada no canal de cupons, o
 resto no principal (espelho_cupons.canal_da_natureza) — e, quando uma
@@ -54,13 +44,11 @@ RECUPERÁVEL de pipeline.transferencia: diário no banco, cópia por
 referência, exclusão provada do antigo, database.db_mover_post). A
 substituição com mídia nunca muda o post de canal: reenvia onde ele vive e,
 se a natureza pede outro canal, a transferência o leva depois. A chave do
-post do canal de cupons é negativa. O post que nasceu nos DOIS canais antes da
-separação (espelho_cupons.tem_copia) segue como antes até o fim da vida:
-não muda de canal e é o único com o qual o espelho ainda fala.
+post do canal de cupons é negativa.
 
 [Medição] Cada edição do principal vira uma linha ⏱ [EDICAO_MS] (cid,
-operação, troca de mídia, fila, ms, resultado) e leva o cid à do canal de
-cupons; nada de texto, link ou código (medicao_edicao).
+operação, troca de mídia, fila, ms, resultado); nada de texto, link ou
+código (medicao_edicao).
 """
 from __future__ import annotations
 
@@ -72,7 +60,6 @@ from telethon.errors import FloodWaitError
 import globals as g
 import medicao_edicao
 
-from config import GRUPO_DESTINO
 from database import db_ofertas_de_post, db_registrar_post, db_remover_post
 from logger import log_out, log_sys
 # [E4.0] chave_midia é PURA (só lê atributos de um Message já
@@ -105,29 +92,10 @@ async def _editar_medido(rastro, msg_id_dest, texto, imagem, *,
         return res
 
 
-def _espelho_depois(msg_id_dest, junto, res, midia, rastro) -> None:
-    """[Cupons] A edição do principal TERMINOU (ok ou não). Com edição em
-    paralelo no canal de cupons: a conferência. Sem: a reconciliação pelo
-    que está no ar — também na falha, porque a edição pode ter entrado e
-    só a resposta se perdido. Nunca aguardado. [Canais] Só para o post com
-    cópia (nasceu nos dois canais): o post novo não tem cópia."""
-    if junto is not None:
-        espelho_cupons.conferir(msg_id_dest, junto, res, rastro=rastro)
-    elif _com_espelho(msg_id_dest):
-        espelho_cupons.conteudo(msg_id_dest, midia=midia, rastro=rastro)
-
-
-def _com_espelho(msg_id_dest) -> bool:
-    """[Canais] O espelho ainda fala deste post? No modo anterior
-    (CANAIS_SEPARADOS=0), sempre — como antes; com a regra dos canais, só o
-    post que nasceu nos dois canais (tem a cópia)."""
-    return not canais.separados() or espelho_cupons.tem_copia(msg_id_dest)
-
-
 def _canal_alvo(msg_id_dest, exibidas) -> str:
     """[Canais] O canal onde o post deve viver depois de passar a exibir
-    `exibidas` (None = o conteúdo não mudou). O post com cópia não muda."""
-    if exibidas is None or not canais.separados() or espelho_cupons.tem_copia(msg_id_dest):
+    `exibidas` (None = o conteúdo não mudou)."""
+    if exibidas is None or not canais.separados():
         return canais.canal(msg_id_dest)
     return espelho_cupons.canal_da_natureza(exibidas)
 
@@ -156,14 +124,9 @@ async def _aplicar_evolucao(montada, norm, d, estado, msg_id_dest,
     intacta — e o fallback de substituição está desarmado (decidir() já
     rebaixou d.permite_substituir), porque repostar apagaria a imagem
     boa de forma irrecuperável."""
-    # [Cupons] Post de cupom: a MESMA edição sai no canal de cupons em
-    # paralelo; com troca de mídia, a de lá vem depois (_espelho_depois).
     rastro = (medicao_edicao.novo_cid(msg_id_dest), "evolucao")
-    imagem, junto = await espelho_cupons.edicao_junto(
-        msg_id_dest, exibidas, montada.texto, montada.imagem, d.trocar_midia,
-        rastro=rastro)
     res = await _editar_medido(
-        rastro, msg_id_dest, montada.texto, imagem,
+        rastro, msg_id_dest, montada.texto, montada.imagem,
         exigir_imagem=d.exigir_imagem, trocar_midia=d.trocar_midia)
     if res.ok:
         # Edição preserva o msg_id: NÃO removemos o post.
@@ -188,7 +151,6 @@ async def _aplicar_evolucao(montada, norm, d, estado, msg_id_dest,
         chave = await _no_canal_certo(msg_id_dest, exibidas, identity)
         if pos_escrita is not None:
             pos_escrita(chave)
-        _espelho_depois(msg_id_dest, junto, res, res.midia_aplicada, rastro)
         # [E4.0] Só APÓS a I/O e só com prova: midia_aplicada. Um
         # `res.ok` que caiu em texto-only NÃO registra nada, então a
         # mesma mídia continua elegível na próxima chegada.
@@ -208,7 +170,6 @@ async def _aplicar_evolucao(montada, norm, d, estado, msg_id_dest,
         log_out.warning(
             f"⚠️ [EDIT_FALHOU] {identity} motivo={d.motivo} "
             f"midia={d.motivo_midia}")
-        _espelho_depois(msg_id_dest, junto, res, d.trocar_midia, rastro)
         return True
 
     log_out.info(
@@ -243,14 +204,11 @@ async def _aplicar_evolucao(montada, norm, d, estado, msg_id_dest,
         chave = await _no_canal_certo(nova, exibidas, identity)
         if pos_escrita is not None:
             pos_escrita(chave)              # a chave NOVA, nunca a antiga
-        if _com_espelho(msg_id_dest):
-            espelho_cupons.substituido(msg_id_dest, sent)
         log_out.info(
             f"✅ [SUBSTITUIDO_OK] {identity} "
             f"novo_id={chave} score={d.novo_score}")
     else:
         log_out.warning(f"⚠️ [SUBSTITUI_FALHOU] {identity}")
-        _espelho_depois(msg_id_dest, junto, res, d.trocar_midia, rastro)
     return True
 
 
@@ -273,23 +231,16 @@ async def _aplicar_sincronizacao(montada, norm, score, estado, msg_id_dest,
     # líder, janela, edit_count — segue idêntico. A economia é
     # exclusivamente a chamada ao Telegram.
     no_op = d.texto_igual and not d.trocar_midia
-    junto = res = None
     rastro = (medicao_edicao.novo_cid(msg_id_dest), "sincronizacao")
     if no_op:
         ok, midia_aplicada = True, False
     else:
-        # [Cupons] A mesma sincronização sai no canal de cupons em paralelo
-        # (com troca de mídia, depois: _espelho_depois abaixo).
-        imagem, junto = await espelho_cupons.edicao_junto(
-            msg_id_dest, exibidas, montada.texto, montada.imagem,
-            d.trocar_midia, rastro=rastro)
         res = await _editar_medido(
-            rastro, msg_id_dest, montada.texto, imagem, exigir_imagem=False,
+            rastro, msg_id_dest, montada.texto, montada.imagem, exigir_imagem=False,
             trocar_midia=d.trocar_midia)
         ok, midia_aplicada = res.ok, res.midia_aplicada
     if not ok:
         log_out.warning(f"⚠️ [SYNC_FALHOU] {identity} chat={norm.chat}")
-        _espelho_depois(msg_id_dest, junto, res, d.trocar_midia, rastro)
         return True
     if midia_aplicada:
         g.midia_aceita_set(msg_id_dest, getattr(norm, "midia_key", ""))
@@ -304,8 +255,6 @@ async def _aplicar_sincronizacao(montada, norm, score, estado, msg_id_dest,
     chave = await _no_canal_certo(msg_id_dest, exibidas, identity)
     if pos_escrita is not None:
         pos_escrita(chave)
-    if not no_op:
-        _espelho_depois(msg_id_dest, junto, res, midia_aplicada, rastro)
     log_out.info(
         f"🔁 [SINCRONIZADO] {identity} chat={norm.chat} score={score} "
         f"edit_count={estado.get('edit_count', 0)} (preservado)"
@@ -333,19 +282,13 @@ async def _aplicar_upgrade_midia(montada, norm, d, estado, msg_id_dest,
     familia.unir(msg_id, []): é operação de domínio, e unir com lista
     vazia seria um leitor disfarçado com semântica de escrita."""
     texto_atual = estado.get("texto", "") or montada.texto
-    # [Cupons] A troca de mídia do canal de cupons sai DEPOIS da do
-    # principal, por referência (_espelho_depois abaixo) — nunca as duas
-    # juntas.
     rastro = (medicao_edicao.novo_cid(msg_id_dest), "upgrade_midia")
-    imagem, junto = await espelho_cupons.edicao_junto(
-        msg_id_dest, None, texto_atual, montada.imagem, True, rastro=rastro)
     res = await _editar_medido(
-        rastro, msg_id_dest, texto_atual, imagem,
+        rastro, msg_id_dest, texto_atual, montada.imagem,
         exigir_imagem=False, trocar_midia=True)
     if not res.ok:
         log_out.warning(
             f"⚠️ [UPGRADE_MIDIA_FALHOU] {identity} chat={norm.chat}")
-        _espelho_depois(msg_id_dest, junto, res, True, rastro)
         return True
     # [E4.0] Prova antes do registro — ver _aplicar_evolucao.
     if res.midia_aplicada:
@@ -363,10 +306,6 @@ async def _aplicar_upgrade_midia(montada, norm, d, estado, msg_id_dest,
         estado.get("lider", ""),
         estado.get("janela_fim", 0), estado.get("edit_count", 0),
         midia_chat=norm.chat)
-    # O texto não muda aqui: sem mídia aplicada, nada a levar ao canal de
-    # cupons (junto é sempre None — troca de mídia nunca sai em paralelo).
-    if res.midia_aplicada:
-        _espelho_depois(msg_id_dest, junto, res, True, rastro)
     # score_versao NAO e passado: o score nao foi tocado, entao rotular
     # como v2 criaria um score v1 com etiqueta v2 — estado corrompido,
     # pior que continuar legado. O post moderniza quando o TEXTO evoluir.
@@ -385,22 +324,10 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
     burst). Sem decisão — chamado quando não há post parente vivo."""
     img = montada.imagem
     chaves = ofertas if exibidas is None else exibidas
-    if canais.separados():
-        # [Canais] O post nasce SÓ no canal da natureza do que exibe: a
-        # linha da Fada no canal de cupons, o resto no principal. Sem cópia.
-        canal, para_cupons = espelho_cupons.canal_da_natureza(chaves), False
-    else:
-        # [Cupons] Modo anterior (CANAIS_SEPARADOS=0): post de cupom sai
-        # também no canal de cupons. SEM mídia: os dois envios começam no
-        # mesmo instante. COM mídia: o principal sai sozinho, pelo mesmo
-        # caminho de um post de produto, e a cópia só começa depois
-        # (espelho_cupons.publicar_depois) — dois SendMedia do mesmo post ao
-        # mesmo tempo faziam um deles esperar ~10 s em silêncio e seguravam
-        # todo envio de mídia do processo nesse intervalo.
-        canal, para_cupons = canais.PRINCIPAL, espelho_cupons.vai_para_cupons(chaves)
-    tarefa_cupons = None
-    if para_cupons and img is None:
-        tarefa_cupons = espelho_cupons.publicar_junto(montada.texto, None)
+    # [Canais] O post nasce SÓ no canal da natureza do que exibe: a linha da
+    # Fada no canal de cupons, o resto no principal (sem canal de cupons
+    # ligado, tudo no principal). Sem cópia.
+    canal = espelho_cupons.canal_da_natureza(chaves)
     t_envio = time.monotonic()
     sent = None
     for t in range(1, 4):
@@ -422,12 +349,7 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
 
     if not sent:
         log_out.error(f"❌ Envio falhou | @{montada.chat}")
-        espelho_cupons.abortar(tarefa_cupons)
         return False
-    if para_cupons and tarefa_cupons is None:
-        espelho_cupons.publicar_depois(sent.id, sent, montada.texto, img)
-    else:
-        espelho_cupons.vincular(sent.id, tarefa_cupons, sent)
     chave = canais.chave(canal, sent.id)
 
     # Gravar estado IMEDIATAMENTE após envio. Falhas secundárias

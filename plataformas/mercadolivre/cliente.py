@@ -37,7 +37,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import re
 import time
 from dataclasses import dataclass
@@ -371,16 +370,6 @@ def _registrar_sucesso() -> None:
     """Zera o contador. Sucesso fecha o circuito."""
     global _falhas_seguidas
     _falhas_seguidas = 0
-
-
-def estado_disjuntor() -> dict:
-    """Retrato seguro para log e diagnóstico."""
-    restante = max(0.0, _disjuntor_ate - time.monotonic())
-    return {
-        "falhas_seguidas": _falhas_seguidas,
-        "aberto": restante > 0,
-        "reabre_em_s": round(restante),
-    }
 
 
 def _resetar_para_teste() -> None:

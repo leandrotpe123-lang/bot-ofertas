@@ -12,8 +12,7 @@ POR QUE EXISTE (produção):
     escutava exclusão nas FONTES (pipeline.origem_apagada).
 
 DECISÃO DO DONO (16/10): quando ele apaga a duplicata, a mensagem seguinte
-da mesma campanha vai para o POST QUE FICOU — não abre post novo — e o
-espelho do post apagado no canal de cupons sai junto.
+da mesma campanha vai para o POST QUE FICOU — não abre post novo.
 
 COMO (nenhum caminho de escrita novo):
   1. DETECÇÃO, duas vias que caem no mesmo tratamento:
@@ -23,16 +22,10 @@ COMO (nenhum caminho de escrita novo):
          os posts vivos (até 100 ids, uma chamada): o que falta DUAS vezes
          seguidas (a 2ª só pelos sumidos) foi apagado. Cobre o aviso
          perdido (deploy, restart, rede).
-       · CUPONS — handler MessageDeleted só sobre o canal de cupons
-         (decisão do dono, 14/12/2026: apagar lá apaga aqui também, como
-         apagar aqui já apagava lá). O aviso diz o id da CÓPIA:
-         espelho_cupons.copia_apagada acha o post (o que o worker apagou
-         lá não conta) e o vínculo vira AUSENTE. O post passa pela MESMA
-         decisão (item 2 e 3) e, como ele ainda está no ar no principal,
-         sai pela remoção de sempre (convergencia.agendar_remocao: nova
-         tentativa, FloodWait e retomada no boot). Sem limite por aviso,
-         como a exclusão explícita no principal: apagou lá, sai daqui —
-         uma, dez ou cem de uma vez (decisão do dono, 14/12/2026).
+       · CUPONS — handler MessageDeleted só sobre o canal de cupons: o post
+         que VIVE lá (chave negativa, [Canais] abaixo) passa pela MESMA
+         decisão (itens 2 a 4). Sem limite por aviso, como a exclusão
+         explícita no principal (decisão do dono, 14/12/2026).
        · SUSPEITA — o I/O do principal viu a mensagem sumida
          (MessageIdInvalid na edição; delete da substituição sem prova):
          pipeline.apagados_pelo_worker.suspeitar agenda a MESMA conferência
@@ -75,37 +68,26 @@ COMO (nenhum caminho de escrita novo):
          Esquecer a identidade, como na exclusão pela FONTE, faria a
          edição da própria fonte trazer o post apagado de volta.
   4. Fora dos locks: a mensagem já não existe no canal — nenhuma chamada ao
-     Telegram para o principal; status 'ok' e o espelho sai pelo caminho de
-     sempre (espelho_cupons.removido); a mídia aceita é solta.
+     Telegram; status 'ok'; a mídia aceita é solta.
 
 [Canais, 15/12/2026] O post da linha da Fada VIVE no canal de cupons (chave
-negativa, pipeline.canais). O aviso do canal de cupons traz, então, dois
-tipos de id: a CÓPIA de um post antigo (o de sempre, acima) ou o PRÓPRIO
-post — que é tratado como a exclusão no principal: a mensagem já saiu, o
-post passa pelos itens 2 a 4 com a chave dele. A conferência (e a
-quarentena, e a suspeita) pergunta cada chave no canal onde o post vive.
+negativa, pipeline.canais). O aviso do canal de cupons é tratado como a
+exclusão no principal: a mensagem já saiu, o post passa pelos itens 2 a 4
+com a chave dele. A conferência (e a quarentena, e a suspeita) pergunta
+cada chave no canal onde o post vive.
+[Limpeza, 16/12/2026] Saiu o espelho (as cópias dos posts de antes da
+separação), por decisão do dono: apagar um lado não apaga mais o outro
+nesses posts antigos; o aviso da cópia antiga não acha post e é ignorado.
 
-LIMITES: o aviso de exclusão não é garantido (por isso a conferência); o
-aviso do canal de cupons perdido (deploy, restart) não tem conferência: o
-post fica no principal, como antes — e a autoexclusão do Telegram, se um
-dia for ligada no canal de cupons, tiraria os posts do principal junto; o
-dono que apaga a cópia DURANTE um delete do worker daquela mesma cópia (em
-curso, ou numa queda entre a intenção e o delete) não é distinguível do
-worker — o Telegram não diz quem apagou, é a mesma conta, e o Telethon
-reenvia o delete depois de uma reconexão: nada sai do principal (o lado
-seguro; espelho_cupons._apagar_copia registra [CUPONS_AUTORIA_INCERTA]); a
-exclusão de um post fora da vida só tira o espelho; a fonte que apaga e
-reposta a mesma oferta enquanto o post silenciado vive é absorvida (o dono
-já tinha apagado o post). Quarentena da conferência em massa sem controle
+LIMITES: o aviso de exclusão não é garantido (por isso a conferência); a
+fonte que apaga e reposta a mesma oferta enquanto o post silenciado vive é
+absorvida (o dono já tinha apagado o post). Quarentena da conferência em massa sem controle
 positivo espera até o fim da vida do post (o aviso do Telegram e a
 suspeita unitária seguem valendo).
 NÃO RESOLVIDO AQUI (frentes próprias, ver o PR #25):
   · janelas de queda da SUBSTITUIÇÃO (pipeline.saida): depois do delete e
     antes do envio, e depois do envio e antes do banco. A anotação de
-    apagados_pelo_worker é em memória e não recupera esses casos sozinha;
-  · espelho: espelho_cupons._apagar engole a falha do delete e remove o
-    vínculo — a mensagem do canal de cupons pode ficar órfã. A exclusão
-    do espelho NÃO é garantida.
+    apagados_pelo_worker é em memória e não recupera esses casos sozinha.
 """
 from __future__ import annotations
 
@@ -124,8 +106,8 @@ from database import (db_exibida, db_fundir_posts, db_get_post,
                       db_posts_vivos_com_prefixo, db_posts_vivos_recentes,
                       db_set_delete_status, db_silenciar_post_apagado)
 from logger import log_out
-from pipeline import (apagados_pelo_worker, canais, convergencia, cupom_lancamento,
-                      espelho_cupons, exclusao, transferencia)
+from pipeline import (apagados_pelo_worker, canais, cupom_lancamento, exclusao,
+                      transferencia)
 from pipeline.familia import eh_chave_codigo_no_texto, eh_chave_link
 from pipeline.resolucao_identidade import prefixo_cupom_sem_codigo
 from pipeline.vida_oferta import VIDA_OFERTA_S, viva
@@ -198,8 +180,8 @@ def instalar_cupons(cliente, canal) -> None:
 
 
 def agendar_copias(ids) -> None:
-    """Agenda o tratamento das cópias apagadas numa task própria (contexto
-    vazio) e volta."""
+    """Agenda o tratamento das mensagens apagadas no canal de cupons numa
+    task própria (contexto vazio) e volta."""
     if g._encerrando or not _aberto or not ids:
         return
     t = asyncio.get_running_loop().create_task(
@@ -275,34 +257,23 @@ def sobrevivente(apagado: int, est: dict, agora: float) -> tuple:
 # Tratamento
 # ─────────────────────────────────────────────────────────────────
 async def copias_apagadas(ids, via: str = "CUPONS") -> list:
-    """O DONO apagou mensagens no canal de cupons (ids de lá). A CÓPIA de um
-    post antigo: o post sai do principal também (ver CUPONS no cabeçalho).
-    O PRÓPRIO post do canal de cupons ([Canais]): a exclusão dele, como no
-    principal (a mensagem já saiu)."""
-    posts, proprios = [], []
+    """O DONO apagou mensagens no canal de cupons (ids de lá): cada uma é a
+    exclusão do post que vive lá ([Canais]), como no principal (a mensagem
+    já saiu)."""
+    proprios = []
     for c in ids:
-        mid = espelho_cupons.copia_apagada(c)
-        if mid:
-            if mid not in posts:
-                posts.append(mid)
-            continue
         try:
             chave = canais.chave(canais.CUPONS, int(c))
         except (TypeError, ValueError):
             continue
         if chave not in proprios:
             proprios.append(chave)
-    feitos = await apagados(posts, via, no_ar=True) if posts else []
-    if proprios:
-        feitos += await apagados(proprios, via)
-    return feitos
+    return await apagados(proprios, via) if proprios else []
 
 
-async def apagados(ids, via: str = "TELEGRAM", no_ar: bool = False) -> list:
+async def apagados(ids, via: str = "TELEGRAM") -> list:
     """Trata cada id apagado no destino. Devolve [(post, situação,
-    sobrevivente)] dos que mudaram o banco. `no_ar`: a mensagem segue no ar
-    no principal (o dono apagou a CÓPIA no canal de cupons) — decidido, o
-    post sai pela remoção de sempre em vez de só fechar o status."""
+    sobrevivente)] dos que mudaram o banco."""
     feitos = []
     for mid in ids:
         try:
@@ -312,26 +283,19 @@ async def apagados(ids, via: str = "TELEGRAM", no_ar: bool = False) -> list:
                 log_out.debug(f"🗑 [APAGADO_IGNORADO] post:{mid} situacao={situacao} via={via}")
                 continue
             g.midia_aceita_drop(mid)
-            if no_ar:
-                # ── fora de todos os locks: remoção 'pendente' → a de sempre ──
-                convergencia.agendar_remocao(mid, "APAGADO_CUPONS")
-            else:
-                # ── fora de todos os locks: a mensagem já não existe no canal ──
-                db_set_delete_status(mid, "ok")
-                if not canais.separados() or espelho_cupons.tem_copia(mid):
-                    espelho_cupons.removido(mid)
+            # ── fora de todos os locks: a mensagem já não existe no canal ──
+            db_set_delete_status(mid, "ok")
         except asyncio.CancelledError:
             raise
         except Exception as e:                          # noqa: BLE001
             log_out.error(f"❌ post apagado {mid}: {e}", exc_info=True)
             continue
-        sai = " — apagado no canal de cupons: sai do principal" if no_ar else ""
         if situacao == "fundido":
             log_out.info(f"🗑 [APAGADO_DONO] post:{mid} → post:{sob} "
-                         f"motivo={motivo} via={via} — a campanha segue no que ficou{sai}")
+                         f"motivo={motivo} via={via} — a campanha segue no que ficou")
         else:
             log_out.info(f"🗑 [APAGADO_DONO] post:{mid} {situacao} "
-                         f"motivo={motivo} via={via} — fica apagado até o fim da vida{sai}")
+                         f"motivo={motivo} via={via} — fica apagado até o fim da vida")
         feitos.append((mid, situacao, sob))
     return feitos
 
@@ -540,7 +504,7 @@ async def conferir() -> list:
     """Um ciclo: confere por id, num lote, os posts vivos mais recentes
     (fora da quarentena). Lote que CONFIRMA mais de _LIMITE_EM_MASSA
     sumidos não muda nada — nem parcial: todos vão para a quarentena antes
-    de qualquer ação de banco ou espelho. Depois, a reavaliação."""
+    de qualquer ação de banco. Depois, a reavaliação."""
     _CICLO["n"] += 1
     # [Canais] A mudança de canal que ficou em aberto (queda, falha do banco
     # ou do Telegram no meio) fecha ANTES da conferência — que então lê cada
@@ -567,16 +531,6 @@ async def conferir() -> list:
                 feitos = await apagados(confirmados, "CONFERENCIA")
     if _QUARENTENA:
         feitos += await _reavaliar(controle_ok)
-    # [Cupons] as intenções de exclusão do worker que ficaram PENDENTES
-    # (queda, delete sem resposta): a cada ciclo — o 1º logo depois do boot
-    # —, até se resolverem. Falha aqui não derruba a conferência.
-    if espelho_cupons.canal() is not None:
-        try:
-            await espelho_cupons.reconciliar_intencoes()
-        except asyncio.CancelledError:
-            raise
-        except Exception as e:                          # noqa: BLE001
-            log_out.warning(f"⚠️ [CUPONS_INTENCAO] {type(e).__name__}: {e} — próximo ciclo")
     return feitos
 
 

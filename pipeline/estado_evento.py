@@ -28,8 +28,8 @@ import re
 # Vocabulário de CALENDÁRIO COMERCIAL (black friday, esquenta) NÃO
 # pertence a esta família e não deve entrar aqui: no canônico, ele
 # alteraria a saturação (publicacao) e os títulos (montagem) no pico
-# comercial. Esse vocabulário vive como resíduo nomeado na
-# identidade de oferta (_RE_CALENDARIO_COMERCIAL).
+# comercial. (O resíduo que existia fora daqui, sem uso, saiu como
+# código morto em 16/12/2026.)
 _KW_EVENTO = re.compile(
     r'\b(?:quiz|roleta|miss[aã]o|arena|girar|gire|roda|jogar|'
     r'jogue|desafio|sorteio)\b',

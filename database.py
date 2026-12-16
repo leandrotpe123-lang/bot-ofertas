@@ -1,8 +1,7 @@
 """Camada 7 — Banco de dados SQLite. Toda persistência passa por aqui."""
 #
 # Implementação: database_conexao (conexão única, mutex, schema),
-# database_links (links_cache + short_links), database_espelho
-# (espelho_post — projeção no canal de cupons), database_posts
+# database_links (links_cache + short_links), database_posts
 # (post_estado + oferta_index + origem_post + post_transferencia — o
 # diário da mudança de canal), database_cupons
 # (cupom_idx), database_completude (completude_canal — continuidade da
@@ -12,7 +11,7 @@
 #
 # Este arquivo é FACHADA: sem lógica, sem SQL, sem estado.
 #
-# Reexporta as 69 FUNÇÕES PÚBLICAS db_*. _db_conn e _db_lock NÃO são
+# Reexporta as 57 FUNÇÕES PÚBLICAS db_*. _db_conn e _db_lock NÃO são
 # reexportados: nenhum consumidor os acessa, e reexportá-los seria bug —
 # o import liga por VALOR e capturaria o None anterior a _init_db().
 from __future__ import annotations
@@ -25,14 +24,6 @@ from database_curadoria import (db_curadoria_avaliar, db_curadoria_chaves_atuais
                                 db_curadoria_expirar, db_curadoria_liberar_por_sinal,
                                 db_curadoria_reavaliar, db_curadoria_registrar_aval,
                                 db_curadoria_retomar, db_curadoria_seguiu)
-from database_espelho import (db_espelho_apagando,
-                              db_espelho_apagando_geracoes,
-                              db_espelho_apagando_pendentes,
-                              db_espelho_apagou, db_espelho_ausentar,
-                              db_espelho_del, db_espelho_geracao,
-                              db_espelho_get, db_espelho_mover,
-                              db_espelho_nao_apagou, db_espelho_set,
-                              db_espelho_sumiu)
 from database_cupons import (db_cupom_idx_buscar,
                              db_cupom_idx_registrar,
                              db_cupom_idx_registrar_inedito)

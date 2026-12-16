@@ -10,8 +10,10 @@ moveu o _io, sem alterar uma linha, para saida.operar; o espelho só o usa.
   O01  dono único: no código de produção, só pipeline/saida.py lê o
        _SEM_ENVIO (AST: atributo, nome, import, getattr por texto) —
        globals.py o cria (escrita) e main.py só loga id(...)
-  O02  o espelho usa a porta de saida: espelho_cupons._io É saida.operar,
-       e o espelho não guarda política própria de envio
+  O02  o canal de cupons não tem I/O nem política de envio próprios: desde
+       a limpeza do espelho (16/12/2026) pipeline.espelho_cupons só
+       classifica e liga o canal — não importa saida nem client, não define
+       tentativa nem teto de FloodWait (todo envio passa por pipeline.saida)
   O03  sucesso: a op roda com a vaga tomada, recebe client.client, marca
        medicao_edicao.comecou() dentro da vaga e devolve o valor da op
   O04  FloodWait curto (até _FLOOD_MAX_S): espera e.seconds FORA da vaga
@@ -102,10 +104,16 @@ def test_O01_dono_unico(r):
             f"{len(arquivos)} arquivos; {len(no_dono)} leituras em {DONO}")
 
 
-def test_O02_espelho_usa_a_porta(r):
-    r.check(espelho_cupons._io is saida.operar, "O02.io_e_saida_operar",
-            repr(espelho_cupons._io))
+def test_O02_canal_de_cupons_sem_io_proprio(r):
+    r.check(not hasattr(espelho_cupons, "_io"), "O02.sem_porta_propria",
+            repr(getattr(espelho_cupons, "_io", None)))
     arv = ast.parse(open(os.path.join(RAIZ, "pipeline/espelho_cupons.py"), encoding="utf-8").read())
+    importa = sorted({a.name for n in ast.walk(arv) if isinstance(n, ast.ImportFrom)
+                      for a in n.names} | {a.name for n in ast.walk(arv)
+                                           if isinstance(n, ast.Import) for a in n.names})
+    r.check(not {"saida", "client", "telethon"} & set(importa)
+            and not any(i.startswith("telethon") for i in importa),
+            "O02.nao_fala_com_o_telegram", str(importa))
     proprios = sorted({t.id for n in arv.body if isinstance(n, (ast.Assign, ast.AnnAssign))
                        for t in (n.targets if isinstance(n, ast.Assign) else [n.target])
                        if isinstance(t, ast.Name) and t.id in ("_TENTATIVAS", "_FLOOD_MAX_S")})

@@ -5,8 +5,8 @@ relatório reproduzível da MR-C (F20).
 Cada sabotagem quebra UMA regra da porta de envio do canal de cupons — a
 vaga por tentativa, a espera FORA da vaga, o limite do FloodWait, o recuo
 da falha de conexão, o pedido de não repetir, a medição da fila — ou a
-fronteira da extração (o espelho volta a adquirir, contorna a porta ou
-guarda política própria; outro módulo lê o semáforo) e roda
+fronteira (o canal de cupons volta a adquirir, ganha porta ou I/O
+próprio, ou política própria; outro módulo lê o semáforo) e roda
 tests/test_orcamento_envio.py, que tem de falhar NA CHECAGEM DECLARADA.
 
 Critério (tests/_desfecho.py, julgar): GARANTIA = falha explícita com
@@ -41,7 +41,6 @@ M = "main.py"
 T = "tests/test_orcamento_envio.py"
 _EXC = "        except (ConnectionError, OSError, asyncio.TimeoutError):\n"
 _FLOOD = "            if e.seconds > _FLOOD_MAX_S or tentativa == _TENTATIVAS:\n"
-_PORTA = "_io = saida.operar\n"
 
 # (arquivo, trecho original, sabotagem, teste, marca da checagem, garantia)
 MUTACOES = [
@@ -89,20 +88,21 @@ MUTACOES = [
      "_TENTATIVAS = 4           # por operação, só para falha transitória\n",
      T, ":: O11.constantes ::", "a política é a da main"),
     # ── fronteira da extração
-    (E, _PORTA,
-     "async def _io(op, conexao: bool = True):\n"
+    # [Limpeza, 16/12/2026] o espelho saiu: o canal de cupons só classifica
+    (E, '_VARIAVEL = "CANAL_CUPONS"\n',
+     '_VARIAVEL = "CANAL_CUPONS"\n\n\ndef _vaga():\n'
      "    import config\n"
-     "    async with config._SEM_ENVIO:\n"
-     "        return await saida.operar(op, conexao)\n",
-     T, ":: O01.so_saida_le_o_semaforo ::", "o espelho não adquire o semáforo"),
-    (E, _PORTA,
-     "async def _io(op, conexao: bool = True):\n"
-     "    from client import client\n"
-     "    return await op(client)\n",
-     T, ":: O02.io_e_saida_operar ::", "o espelho não contorna a porta"),
+     "    return config._SEM_ENVIO\n",
+     T, ":: O01.so_saida_le_o_semaforo ::", "o canal de cupons não lê o semáforo"),
+    (E, '_VARIAVEL = "CANAL_CUPONS"\n',
+     '_VARIAVEL = "CANAL_CUPONS"\n_io = None\n',
+     T, ":: O02.sem_porta_propria ::", "o canal de cupons não ganha porta própria"),
+    (E, "from pipeline import canais, familia\n",
+     "from pipeline import canais, familia, saida  # noqa: F401\n",
+     T, ":: O02.nao_fala_com_o_telegram ::", "o canal de cupons não fala com o Telegram"),
     (E, '_VARIAVEL = "CANAL_CUPONS"\n',
      '_VARIAVEL = "CANAL_CUPONS"\n_TENTATIVAS = 3\n',
-     T, ":: O02.sem_politica_propria ::", "o espelho não guarda política própria"),
+     T, ":: O02.sem_politica_propria ::", "o canal de cupons não guarda política própria"),
     (M, "        f\"sem_envio={id(config._SEM_ENVIO)} db={id_db} \"\n",
      "        f\"sem_envio={config._SEM_ENVIO} db={id_db} \"\n",
      T, ":: O01.so_saida_le_o_semaforo ::", "fora de saida, só id(...) no log"),

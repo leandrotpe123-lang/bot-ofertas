@@ -284,10 +284,6 @@ async def _encerrar() -> None:
     except Exception as e:
         log_sys.error(f"❌ encerrar curadoria: {e}")
 
-    # [Cupons] canal de cupons — dá alguns segundos para o que está em
-    # curso terminar e cancela limpo (antes de fechar HTTP/Telegram).
-    await espelho_cupons.encerrar()
-
     # 4. HTTP
     try:
         if cliente_http._http_session is not None and not cliente_http._http_session.closed:
@@ -394,9 +390,9 @@ async def _preparar_processo() -> bool:
     # destino dos registros dele não mudam. Ver espera_telethon.py.
     espera_telethon.instalar()
 
-    # [Cupons] Post de CUPOM sai também no canal de cupons (com mídia, a
-    # cópia logo depois do principal) — desligado sem CANAL_CUPONS. Não
-    # cria task; o canal principal nunca espera.
+    # [Canais] O canal de cupons (CANAL_CUPONS): o post da linha da Fada
+    # vive lá; sem ele, todo post vive no principal. Não cria task nem
+    # chama o Telegram.
     espelho_cupons.iniciar()
 
     # [Frente 8] Remoções de posts FUNDIDOS que ficaram pendentes antes
@@ -424,22 +420,16 @@ async def _preparar_processo() -> bool:
     # ganha UMA nova passagem pelo MESMO ponto de entrada (via TRANSITORIA).
     reinjecao.instalar(client, fontes, processar)
     # [Frente M] O DONO apagou um post do canal → a campanha segue no post
-    # que ficou (fusão) e o espelho sai junto; sem post que ficou, o
-    # apagado fica apagado até o fim da vida. Handler só sobre o destino;
+    # que ficou (fusão); sem post que ficou, o apagado fica apagado até o
+    # fim da vida. Handler só sobre o destino;
     # a conferência periódica (passo 6) cobre o aviso perdido.
     try:
         post_apagado.instalar(client, await client.get_entity(GRUPO_DESTINO))
     except Exception as e:
         log_sys.error(f"❌ handler do destino (frente M): {e}")
-    # [Frente M — cupons] O DONO apagou a CÓPIA no canal de cupons → o post
-    # sai do principal também (a mesma decisão de quando ele apaga lá e a
-    # remoção de sempre). Só com o canal de cupons ligado. As intenções de
-    # exclusão que uma queda deixou PENDENTES NÃO são conferidas aqui — o
-    # boot nunca espera o Telegram por elas (FloodWait seguraria tudo o que
-    # vem depois, o encurtador inclusive): a conferência periódica do destino
-    # as confere já no 1º ciclo (post_apagado._PRIMEIRA_S). Até lá, o aviso
-    # de uma cópia com intenção pendente não conta como do dono (o lado
-    # seguro).
+    # [Frente M — cupons] O DONO apagou um post que vive no canal de cupons
+    # → a mesma decisão de quando ele apaga no principal. Só com o canal de
+    # cupons ligado.
     if espelho_cupons.canal() is not None:
         try:
             post_apagado.instalar_cupons(

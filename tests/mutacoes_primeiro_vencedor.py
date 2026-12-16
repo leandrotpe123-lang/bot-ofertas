@@ -52,10 +52,9 @@ MUTACOES = [
      f"    return score + (1 if str(norm.chat) == {FADA} else 0)\n",
      "Fada prioritária no score (+1)"),
     # 2. fonte não autorizada é bloqueada
-    (AP, "    para_cupons = espelho_cupons.vai_para_cupons(\n"
-         "        ofertas if exibidas is None else exibidas)\n",
-     "    para_cupons = espelho_cupons.vai_para_cupons(\n"
-     f"        ofertas if exibidas is None else exibidas) and str(norm.chat) == {FADA}\n",
+    (AP, "    canal = espelho_cupons.canal_da_natureza(chaves)\n",
+     "    canal = (espelho_cupons.canal_da_natureza(chaves)\n"
+     f"             if str(norm.chat) == {FADA} else canais.PRINCIPAL)\n",
      "canal de cupons só para a Fada"),
     (OP, "    pedido = transitorio.abrir()\n",
      f"    if str(bruta.chat) != {FADA}:\n        return\n    pedido = transitorio.abrir()\n",
