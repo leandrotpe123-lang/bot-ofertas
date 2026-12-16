@@ -47,10 +47,10 @@ from plataformas.contrato import (
     Plataforma,
     TipoLink,
 )
-from utils.cache_links import consultar_link, registrar_link
+from utils.cache_links import consultar_link, descartar_link, registrar_link
 from utils.uma_por_vez import uma_por_vez
 from utils.url_resolver import desencurtar
-from utils.urls import _cache_key, _netloc, _sanitizar_url
+from utils.urls import _netloc, _sanitizar_url
 
 
 # ── Identidade da plataforma ──────────────────────────────────────
@@ -116,16 +116,49 @@ _ENDPOINT_SHORT = (
 )
 _MARKETPLACE_ID = "526970"
 _TIMEOUT_SHORT = 15
+_LIMITE_PISTA = 65536
 
 # Disjuntor: sessão vencida ou desafio de WAF falha em série. Sem
 # isto, cookie morto vira centenas de tentativas por hora contra a
 # Amazon com sessão inválida — que é como uma conta de associado
 # entra na mira. Aberto o circuito, publica-se a longa direto.
+#
+# Duas classes de falha, porque só uma delas passa sozinha:
+#
+#   TRANSITÓRIA — 5xx, 429, desafio de WAF, timeout, resposta fora
+#     do contrato. Política de antes, inalterada: no limite, pausa
+#     fixa de 5 min; o sucesso zera. Mudar a pausa do 503 muda quantas
+#     ofertas saem curtas (29/10: das 271 longas desde 14:19, só 38
+#     foram recusa; as demais caíram na pausa) e por isso só com os
+#     dados da sonda — não por hipótese.
+#
+#   SESSÃO RECUSADA — 401, ou redirecionamento PARA O LOGIN. O
+#     endpoint é XHR: com sessão válida responde JSON, nunca
+#     redireciona. Redirecionamento para destino desconhecido ou sem
+#     destino não prova que a sessão morreu: é transitória — pausar
+#     6 h e mandar renovar o cookie sem prova custaria shorts à toa.
+#     Recusada, nenhuma nova tentativa ressuscita o cookie; só o
+#     dono renovando AMAZON_COOKIE, e a troca da variável reinicia o
+#     processo, que nasce com o estado limpo. Por isso: UM alerta e
+#     uma sondagem a cada 6 h (salvaguarda contra falso positivo).
+#
+# Caso real (23/10 13:30 → 29/10): sessão recusada desde a primeira
+# chamada de cada processo, e a pausa fixa de 5 min igual ao
+# intervalo entre ofertas fazia TODA oferta Amazon bater no endpoint
+# com o cookie morto — 84 recusas seguidas em 4,5 dias, sem alerta;
+# em 29/10 vieram também 503 em HTML. Com o cookie renovado (29/10
+# 14:19) os 302 sumiram e os shorts voltaram, entremeados de 503.
 _LIMITE_FALHAS = 3
 _PAUSA_DISJUNTOR = 300.0
+_PAUSA_SESSAO_RECUSADA = 21600.0
+
+_TRANSITORIA = "transitoria"
+_SESSAO_RECUSADA = "sessao_recusada"
 
 _falhas_seguidas = 0
 _disjuntor_ate = 0.0
+_sessao_recusada = False
+_ja_respondeu = False
 
 _sessao_amz: Optional[aiohttp.ClientSession] = None
 _lock_sessao = asyncio.Lock()
@@ -363,37 +396,57 @@ def _chave_identidade(identidade: IdentidadeProduto, url: str) -> str:
     return ""
 
 
-def _cache_aproveitavel(guardado, url: str) -> bool:
-    """Decide se um registro do cache ainda serve ao fluxo atual.
+# ── Cache: só resultado de conversão bem-sucedida ─────────────────
+# Regra de negócio (02/11): o cache Amazon guarda e reutiliza SOMENTE
+# o short oficial validado pelo SiteStripe. Quando a Amazon não gera o
+# short, a URL longa afiliada é publicada na hora — mas não é gravada:
+# não é resultado de conversão, é o fallback de uma falha.
+#
+# Caso real (01/11 → 02/11, 98 publicações Amazon): 11 saíram longas
+# SEM chamar o SiteStripe porque a falha de dias antes tinha gravado a
+# longa sob a URL de origem, e a normalização a servia por 30 dias,
+# renovados a cada leitura (db_get_link renova o ts). B0FG1PV5C3: o
+# link do @fumotom e o do @promotom saíram do cache sem chamada; o do
+# @samuelf3lipepromo, nunca visto, chamou — prova de que não havia
+# short guardado, só a longa da falha de 29/10.
 
-    Registro legado — gravado antes do SiteStripe, com a URL longa
-    como forma publicada — não pode bloquear um alvo que hoje tem
-    identidade estável. Se bloqueasse, produto e promoção nunca
-    chegariam ao encurtamento oficial; e como a leitura renova o ts,
-    o registro nunca expiraria sozinho. Ignorá-lo faz o fluxo seguir
-    e, no sucesso, a gravação sobrescreve a entrada velha pelo short.
+def afiliacao_vigente(afiliacao: object) -> bool:
+    """Capacidade opcional do contrato. Pura, sem I/O.
 
-    Continua valendo como acerto de cache:
-      - short em domínio oficial CUJA canônica carrega a nossa tag;
-      - alvo sem identidade estável (busca, evento, campanha sem id,
-        caminho sem afiliação), onde o comportamento é o de sempre.
+    Vigente SÓ o short oficial validado:
+      - `publicada` num domínio de short oficial da Amazon;
+      - `canonica` uma URL Amazon com exatamente uma `tag`, a nossa.
 
-    O short oficial sozinho não basta: ele é opaco e não revela a
-    quem credita. Quem credita é a canônica. Um short gravado sob
-    outra tag — o caso natural depois de uma troca de AMAZON_TAG —
-    seria reaproveitado para sempre, publicando atribuição que não
-    é nossa. Exigir a nossa tag na canônica invalida esses registros
-    sozinho, sem migração de banco: na troca de tag, o cache inteiro
-    se regenera no primeiro acerto de cada alvo.
+    O short sozinho não basta: ele é opaco e não revela a quem credita.
+    Quem credita é a canônica — um short gravado sob outra tag (troca
+    de AMAZON_TAG) seria reaproveitado para sempre com atribuição que
+    não é nossa. Qualquer URL Amazon longa como `publicada` é fallback
+    de falha e nunca é servida.
     """
-    publicada = getattr(guardado, "publicada", "") or ""
-    if _netloc(publicada) in _SHORTS_OFICIAIS:
-        return _tag_unica_nossa(getattr(guardado, "canonica", "") or "")
-    if _netloc(url) in _ENCURTADORES:
-        # Sem expandir não há como saber a identidade, e expandir
-        # aqui seria ir à rede antes do cache. Trata como legado.
+    publicada = getattr(afiliacao, "publicada", None)
+    canonica = getattr(afiliacao, "canonica", None)
+    if not isinstance(publicada, str) or not isinstance(canonica, str):
         return False
-    return not _chave_identidade(extrai_identidade(url), url)
+    return (bool(_AMZ_TAG)
+            and _netloc(publicada) in _SHORTS_OFICIAIS
+            and _bate_dominio(_netloc(canonica), _DOMINIOS)
+            and _tag_unica_nossa(canonica))
+
+
+def _cache_vigente(chave: str, papel: str):
+    """A entrada do cache sob `chave`, só se vigente. A que não é —
+    longa gravada por versão anterior — é DESCARTADA da memória e do
+    SQLite: ignorá-la não basta, porque a leitura renova o ts e ela
+    nunca expiraria. `papel` (origem | identidade) só vai para o log.
+    """
+    guardado = consultar_link(chave)
+    if not guardado:
+        return None
+    if afiliacao_vigente(guardado):
+        return guardado
+    descartar_link(chave)
+    log_nrm.info(f"🧹 [AMZ_CACHE_DESCARTADO] papel={papel} — não era short oficial")
+    return None
 
 
 # ── Sessão autenticada do SiteStripe ──────────────────────────────
@@ -446,37 +499,369 @@ async def _obter_sessao() -> aiohttp.ClientSession:
             )
             log_nrm.info(
                 f"🔐 AMZ sessão SiteStripe iniciada "
-                f"({len(cookies)} cookies)"
+                f"({len(cookies)} cookies: {_nomes_para_log(cookies)})"
             )
     return _sessao_amz
 
 
+# Nomes de cookie da Amazon que podem aparecer no log. Lista FECHADA:
+# o que se imprime é sempre uma destas constantes, nunca texto vindo da
+# variável. Filtrar pela forma não bastava — em cookie malformado
+# (Base64 que não decodificou, valor com `;`) um pedaço do VALOR chega
+# na posição do nome e tem forma de nome.
+_COOKIES_CONHECIDOS = frozenset({
+    "session-id", "session-id-time", "session-token", "ubid-acbbr",
+    "at-acbbr", "sess-at-acbbr", "x-acbbr", "sst-acbbr", "lc-acbbr",
+    "i18n-prefs", "csm-hit", "sp-cdn", "skin",
+})
+
+
+def _nomes_para_log(cookies: dict) -> str:
+    """Os NOMES conhecidos, nunca os valores; o resto só é contado.
+
+    Nome de cookie da Amazon é o mesmo para todo cliente e não
+    autentica nada. É ele que separa, sem gastar requisição, captura
+    incompleta de sessão recusada pelo servidor.
+    """
+    nomes = sorted(n for n in cookies if n in _COOKIES_CONHECIDOS)
+    fora = len(cookies) - len(nomes)
+    if fora:
+        nomes.append(f"+{fora} fora da lista")
+    return ", ".join(nomes) or "-"
+
+
+async def _ler_inicio(resposta, limite: int = _LIMITE_PISTA) -> bytes:
+    """Até `limite` bytes do corpo — o bastante para reconhecer a
+    página, sem deixar uma resposta anômala crescer na memória."""
+    partes, total = [], 0
+    while total < limite:
+        bloco = await resposta.content.read(limite - total)
+        if not bloco:
+            break
+        partes.append(bloco)
+        total += len(bloco)
+    return b"".join(partes)
+
+
+# ── Classificação controlada para o log ───────────────────────────
+# Nada que venha da Amazon vai para o log como texto: título, caminho
+# de redirecionamento, header e valor de JSON são conteúdo de terceiro
+# — podem trazer dado pessoal, token ou caractere de controle, e
+# truncar não resolve. Cada campo dinâmico vira um rótulo de
+# vocabulário fechado; o log só recebe constantes deste módulo e
+# números.
+
+# Marcas da página HTML que a Amazon devolve no lugar do JSON, da mais
+# específica para a mais genérica.
+_MARCAS_PAGINA = (
+    ("captcha", b"captcha"),
+    ("automacao", b"api-services-support"),
+    ("robo", b"robot"),
+    ("robo", "robô".encode()),
+    ("login", b"ap_email"),
+    ("login", b"/ap/signin"),
+    # Texto típico da página de erro do CloudFront ("Generated by
+    # cloudfront"). Indício, não prova: diz só o que o corpo contém.
+    ("cloudfront", b"cloudfront"),
+    ("algo_errado", b"something went wrong"),
+    ("algo_errado", "algo deu errado".encode()),
+    ("indisponivel", b"service unavailable"),
+    ("indisponivel", "serviço indisponível".encode()),
+)
+
+_ultima_chamada = 0.0
+
+
+def _classe_pagina(corpo: bytes) -> str:
+    """captcha | automacao | robo | login | cloudfront | algo_errado |
+    indisponivel | vazia | outra."""
+    if not corpo.strip():
+        return "vazia"
+    baixo = corpo.lower()
+    return next((nome for nome, trecho in _MARCAS_PAGINA
+                 if trecho in baixo), "outra")
+
+
+def _classe_destino(location: str) -> str:
+    """login | captcha | outro | ausente — o caminho nunca sai daqui."""
+    if not location:
+        return "ausente"
+    caminho = urlparse(location).path.lower()
+    if "captcha" in caminho:
+        return "captcha"
+    if (caminho.startswith("/ap/") or "signin" in caminho
+            or "sign-in" in caminho):
+        return "login"
+    return "outro"
+
+
+def _classe_tipo(tipo: str) -> str:
+    """json | html | vazio | outro — o header nunca sai daqui."""
+    if not tipo:
+        return "vazio"
+    if "json" in tipo:
+        return "json"
+    if "html" in tipo:
+        return "html"
+    return "outro"
+
+
+def _classe_bool(valor) -> str:
+    """sim | nao | outro — o valor do JSON nunca sai daqui."""
+    if valor is True:
+        return "sim"
+    if valor is False:
+        return "nao"
+    return "outro"
+
+
+# ── De onde vem a resposta ────────────────────────────────────────
+# O getShortUrl passa pelo CloudFront (captura de 31/10: `Via: …
+# (CloudFront)`, `X-Cache: Miss from cloudfront`, `Server: Server`).
+# Para indicar de onde vem um 503, a sonda registra quem assinou a
+# resposta, o que a borda diz dela, em que borda o bot entrou e o
+# tamanho da página — tudo em rótulos, cada sinal por si. A sonda não
+# conclui a origem: nenhum campo sozinho a prova, e o que não basta
+# para indicar fica indeterminado (`outro`/`ausente`/`outra`).
+
+def _classe_servidor(server: str) -> str:
+    """server | cloudfront | outro | ausente.
+
+    `Server: CloudFront` é forte indício de resposta gerada na borda;
+    `Server: Server` é indício de resposta identificada pelo servidor
+    de origem (é o que ele assina na captura de 31/10). Indícios, não
+    prova. Qualquer outro valor fica `outro` e a falta dele `ausente`:
+    indeterminado, nunca promovido a um dos dois.
+    """
+    valor = (server or "").strip().lower()
+    if not valor:
+        return "ausente"
+    if valor == "server":
+        return "server"
+    if valor == "cloudfront":
+        return "cloudfront"
+    return "outro"
+
+
+def _classe_borda(x_cache: str) -> str:
+    """hit | miss | refresh | erro | outra | ausente — do X-Cache.
+
+    `erro` diz só que a resposta foi de erro: o CloudFront escreve
+    `Error from cloudfront` tanto no erro que ele mesmo gera quanto no
+    erro que a origem devolve. Sozinho, não identifica a origem do 503.
+    """
+    valor = (x_cache or "").lower()
+    if not valor:
+        return "ausente"
+    if "error" in valor:
+        return "erro"
+    if "refreshhit" in valor:
+        return "refresh"
+    if "hit" in valor:
+        return "hit"
+    if "miss" in valor:
+        return "miss"
+    return "outra"
+
+
+_RE_POP = re.compile(r"([A-Z]{3})\d")
+
+
+def _classe_pop(pop: str) -> str:
+    """As 3 letras (código de aeroporto) da borda do CloudFront em que
+    o pedido entrou — `GRU1-P7` → `GRU` — ou `-`."""
+    achado = _RE_POP.match(pop or "")
+    return achado.group(1) if achado else "-"
+
+
+def _classe_corpo(tamanho: int) -> str:
+    """0 | <1k | 1-10k | 10-64k | 64k+ — tamanho da página, por faixa."""
+    if tamanho <= 0:
+        return "0"
+    if tamanho < 1024:
+        return "<1k"
+    if tamanho < 10240:
+        return "1-10k"
+    if tamanho < _LIMITE_PISTA:
+        return "10-64k"
+    return "64k+"
+
+
+def _renovados(cabecalhos) -> tuple:
+    """(nomes, aspas) dos cookies que a Amazon manda por Set-Cookie.
+
+    Só NOMES da lista fechada (os demais só contados) e quantos valores
+    vêm entre aspas — o caso em que o jar sem aspas e o navegador
+    divergem. Valor nenhum sai daqui.
+    """
+    obter = getattr(cabecalhos, "getall", None)
+    if obter is not None:
+        brutos = obter("Set-Cookie", [])
+    else:
+        unico = cabecalhos.get("set-cookie") or cabecalhos.get("Set-Cookie")
+        brutos = [unico] if unico else []
+    nomes, fora, aspas = set(), 0, 0
+    for bruto in brutos:
+        nome, _, valor = bruto.split(";", 1)[0].strip().partition("=")
+        if nome in _COOKIES_CONHECIDOS:
+            nomes.add(nome)
+        else:
+            fora += 1
+        if valor.startswith('"'):
+            aspas += 1
+    rotulo = ",".join(sorted(nomes)) + (f"+{fora}" if fora else "")
+    return rotulo or "-", aspas
+
+
+async def _ler_resposta(resposta) -> tuple:
+    """((status, content_type, dados|None, pista), sonda).
+
+    `pista` e todo valor de `sonda` são rótulos das classificações
+    acima — nunca texto da resposta.
+    """
+    status = resposta.status
+    cabecalhos = resposta.headers
+    tipo = (cabecalhos.get("content-type") or "").lower()
+    renova, aspas = _renovados(cabecalhos)
+    sonda = {
+        "tipo": _classe_tipo(tipo),
+        "servidor": _classe_servidor(cabecalhos.get("server") or ""),
+        "borda": _classe_borda(cabecalhos.get("x-cache") or ""),
+        "pop": _classe_pop(cabecalhos.get("x-amz-cf-pop") or ""),
+        "renova": renova,
+        "aspas": aspas,
+    }
+    if 300 <= status < 400:
+        pista = _classe_destino(resposta.headers.get("location") or "")
+        sonda["destino"] = pista
+        return (status, tipo, None, pista), sonda
+    if status != 200 or "json" not in tipo:
+        try:
+            corpo = await _ler_inicio(resposta)
+        except Exception:
+            corpo = b""
+        pista = _classe_pagina(corpo)
+        sonda["marca"] = pista
+        sonda["corpo"] = _classe_corpo(len(corpo))
+        return (status, tipo, None, pista), sonda
+    dados = await resposta.json(content_type=None)
+    if not isinstance(dados, dict):
+        # JSON fora do contrato não pode chegar ao `.get` de quem chama.
+        return (status, tipo, None, ""), sonda
+    sonda["ok"] = (f"{_classe_bool(dados.get('ok'))}/"
+                   f"{_classe_bool(dados.get('isOk'))}")
+    return (status, tipo, dados, ""), sonda
+
+
+def _sondar(longa: str, status, sonda: dict, ms: int,
+            intervalo: Optional[float]) -> None:
+    """SONDA PASSIVA: uma linha por chamada ao SiteStripe, sucesso ou
+    falha — o que a Amazon respondeu às chamadas que o bot JÁ faz,
+    nenhuma a mais. Só números e rótulos de vocabulário fechado: sem
+    query, cookie, header, corpo ou título.
+
+    Os campos existem para separar hipóteses sobre o 503 que só os
+    dados separam: rajada (intervalo), forma da URL enviada (alvo,
+    params, tam — contagens da NOSSA URL, nunca o conteúdo) e natureza
+    da resposta (tipo, marca, destino).
+    """
+    alvo = urlparse(longa)
+    if _P_PROMO.search(alvo.path):
+        tipo_alvo = "promo"
+    elif any(p.search(alvo.path) for p in _P_ASIN[:2]):
+        tipo_alvo = "produto"
+    else:
+        tipo_alvo = "pagina"
+    n_params = len([p for p in alvo.query.split("&") if p])
+    log_nrm.info(
+        f"🔬 [AMZ_SONDA] sitestripe status={status} ms={ms} "
+        f"intervalo={'primeira' if intervalo is None else f'{int(intervalo)}s'} "
+        f"alvo={tipo_alvo} params={n_params} tam={len(longa)} "
+        f"tipo={sonda.get('tipo') or '-'} "
+        f"servidor={sonda.get('servidor') or '-'} "
+        f"borda={sonda.get('borda') or '-'} "
+        f"pop={sonda.get('pop') or '-'} "
+        f"corpo={sonda.get('corpo') or '-'} "
+        f"renova={sonda.get('renova') or '-'} "
+        f"aspas={sonda.get('aspas') or 0} "
+        f"marca={sonda.get('marca') or '-'} "
+        f"destino={sonda.get('destino') or '-'} "
+        f"ok={sonda.get('ok') or '-'}"
+    )
+
+
 async def _http_getshorturl(params: dict) -> tuple:
-    """Costura de I/O: devolve (status, content_type, dados|None).
+    """Costura de I/O: devolve (status, content_type, dados|None, pista).
 
     Isolada de propósito — é o único ponto deste módulo que fala com
     a rede, o que mantém a política de validação, o disjuntor e o
     cache testáveis sem acesso externo.
+
+    `pista` só existe na falha e é sempre um rótulo fechado: a classe
+    do destino do redirecionamento (login, captcha, outro, ausente) ou
+    a da página HTML (captcha, automacao, robo, login, vazia, outra).
+    Sem ela, "HTTP 302" não distingue login de captcha — e foi tudo o
+    que o log disse por dias.
     """
+    global _ultima_chamada
     sessao = await _obter_sessao()
     async with config._SEM_HTTP:
-        async with sessao.get(
-            _ENDPOINT_SHORT, params=params,
-            timeout=aiohttp.ClientTimeout(total=_TIMEOUT_SHORT),
-            allow_redirects=False,
-        ) as resposta:
-            tipo = (resposta.headers.get("content-type") or "").lower()
-            if resposta.status != 200 or "json" not in tipo:
-                return resposta.status, tipo, None
-            return resposta.status, tipo, await resposta.json(
-                content_type=None,
-            )
+        inicio = time.monotonic()
+        intervalo = inicio - _ultima_chamada if _ultima_chamada else None
+        _ultima_chamada = inicio
+        longa = params.get("longUrl") or ""
+        try:
+            async with sessao.get(
+                _ENDPOINT_SHORT, params=params,
+                timeout=aiohttp.ClientTimeout(total=_TIMEOUT_SHORT),
+                allow_redirects=False,
+            ) as resposta:
+                resultado, sonda = await _ler_resposta(resposta)
+        except Exception as e:
+            _sondar(longa, f"EXC:{type(e).__name__}", {},
+                    int((time.monotonic() - inicio) * 1000), intervalo)
+            raise
+    _sondar(longa, resultado[0], sonda,
+            int((time.monotonic() - inicio) * 1000), intervalo)
+    return resultado
 
 
-def _registrar_falha(motivo: str) -> None:
-    """Contabiliza a falha e abre o disjuntor no limite."""
-    global _falhas_seguidas, _disjuntor_ate
+def _classe_falha(status: int, pista: str) -> str:
+    """Sessão recusada ou falha transitória — ver o disjuntor, acima.
+
+    Recusa exige prova: 401, ou redirecionamento cuja classe de
+    destino é `login`. Para o captcha, para destino desconhecido
+    (`outro`) ou sem `location` (`ausente`) é transitória.
+    """
+    if status == 401:
+        return _SESSAO_RECUSADA
+    if 300 <= status < 400 and pista == "login":
+        return _SESSAO_RECUSADA
+    return _TRANSITORIA
+
+
+def _registrar_falha(motivo: str, classe: str = _TRANSITORIA) -> None:
+    """Contabiliza a falha e abre o disjuntor conforme a classe."""
+    global _falhas_seguidas, _disjuntor_ate, _sessao_recusada
     _falhas_seguidas += 1
+
+    if classe == _SESSAO_RECUSADA:
+        _disjuntor_ate = time.monotonic() + _PAUSA_SESSAO_RECUSADA
+        horas = int(_PAUSA_SESSAO_RECUSADA // 3600)
+        if not _sessao_recusada:
+            _sessao_recusada = True
+            log_nrm.error(
+                f"🔐 [AMZ_SESSAO_RECUSADA] SiteStripe recusou a sessão "
+                f"({motivo}) — renovar AMAZON_COOKIE; publicando URL "
+                f"longa, nova sondagem em {horas}h"
+            )
+        else:
+            log_nrm.warning(
+                f"⚠️ AMZ sessão segue recusada ({motivo}) — nova "
+                f"sondagem em {horas}h"
+            )
+        return
+
     log_nrm.warning(
         f"⚠️ AMZ SiteStripe falhou ({_falhas_seguidas}/"
         f"{_LIMITE_FALHAS}): {motivo}"
@@ -489,6 +874,20 @@ def _registrar_falha(motivo: str) -> None:
         )
 
 
+def _registrar_sucesso() -> None:
+    """Zera o disjuntor. A primeira resposta boa — no boot ou depois
+    de falha — fica visível: é a prova de que a sessão vale, que
+    antes só se deduzia pela ausência de erro."""
+    global _falhas_seguidas, _sessao_recusada, _ja_respondeu
+    if _falhas_seguidas or _sessao_recusada or not _ja_respondeu:
+        log_nrm.info(
+            "✅ [AMZ_SESSAO_OK] SiteStripe respondeu — short oficial ativo"
+        )
+    _falhas_seguidas = 0
+    _sessao_recusada = False
+    _ja_respondeu = True
+
+
 async def _sitestripe(canonica: str) -> str:
     """Devolve o short oficial da Amazon, ou cadeia vazia.
 
@@ -498,7 +897,6 @@ async def _sitestripe(canonica: str) -> str:
     de WAF, página de login, captcha, 4xx, 5xx, timeout — é falha, e
     falha nunca inventa short.
     """
-    global _falhas_seguidas
     if time.monotonic() < _disjuntor_ate:
         return ""
     if not _AMZ_TAG:
@@ -510,17 +908,21 @@ async def _sitestripe(canonica: str) -> str:
         "storeId": _AMZ_STORE_ID,
     }
     try:
-        status, tipo, dados = await _http_getshorturl(params)
+        status, tipo, dados, pista = await _http_getshorturl(params)
     except Exception as e:
         _registrar_falha(type(e).__name__)
         return ""
 
     if dados is None:
-        _registrar_falha(f"HTTP {status} tipo={tipo!r}")
+        motivo = f"HTTP {status} tipo={_classe_tipo(tipo)}"
+        if pista:
+            motivo += f" → {pista}"
+        _registrar_falha(motivo, _classe_falha(status, pista))
         return ""
     if dados.get("ok") is not True or dados.get("isOk") is not True:
         _registrar_falha(
-            f"ok={dados.get('ok')} isOk={dados.get('isOk')}"
+            f"ok={_classe_bool(dados.get('ok'))} "
+            f"isOk={_classe_bool(dados.get('isOk'))}"
         )
         return ""
 
@@ -532,7 +934,7 @@ async def _sitestripe(canonica: str) -> str:
         _registrar_falha("longUrl de resposta sem a nossa tag")
         return ""
 
-    _falhas_seguidas = 0
+    _registrar_sucesso()
     return curta
 
 
@@ -576,6 +978,54 @@ def _construir_url_afiliada(url: str) -> Optional[str]:
         return None
 
 
+# ── URL de fallback: SÓ quando o SiteStripe falha ─────────────────
+# Regra de negócio (dono, 02/11). Duas URLs, dois papéis:
+#   - a ENVIADA ao SiteStripe é _construir_url_afiliada (fast path: a
+#     URL da fonte com só a tag trocada; smid, th, psc e companhia
+#     chegam ao SiteStripe). No sucesso ela é a canônica gravada junto
+#     do short (url_canon);
+#   - a PUBLICADA na falha é _url_fallback: produto e promoção PSP na
+#     forma mínima, sem nada da origem. Nunca é gravada no cache.
+# Caso real (31/10 09:28, B0G5SDXLWV): o SiteStripe falhou e foi ao ar
+# a URL inteira da fonte, com smid, linkCode, linkId, ref_, ascsubtag e
+# btn_ref de outro afiliado.
+_HOST_BR = "www.amazon.com.br"
+_DOMINIO_BR = frozenset({"amazon.com.br"})
+
+
+def _host_canonico(parsed) -> str:
+    """Amazon Brasil sai sempre como www.amazon.com.br. Outro domínio
+    Amazon reconhecido (amazon.com) mantém o host: trocar de loja
+    apontaria o ASIN para um catálogo que pode não tê-lo."""
+    host = (parsed.hostname or "").lower()
+    return _HOST_BR if _bate_dominio(host, _DOMINIO_BR) else host
+
+
+def _url_fallback(afiliada: str) -> str:
+    """A URL publicada quando _sitestripe() não devolve short.
+
+    Produto: https://www.amazon.com.br/dp/{ASIN}?tag={nossa}
+    PSP:     https://www.amazon.com.br/promotion/psp/{ID}?tag={nossa}
+    Só domínio, caminho e a nossa tag: smid, th, psc, linkCode, linkId,
+    ref_, ascsubtag, btn_type, btn_ref e tag de terceiro não passam.
+    Demais páginas (busca, categoria, ofertas): a própria afiliada, como
+    antes — ela já sai limpa (limpa_url + a nossa tag).
+    """
+    try:
+        parsed = urlparse(afiliada)
+        host = _host_canonico(parsed)
+        asin = _extrair_asin(parsed)
+        if asin:
+            return f"https://{host}/dp/{asin}?tag={_AMZ_TAG}"
+        promo = _P_PROMO.search(parsed.path)
+        if promo:
+            return (f"https://{host}/promotion/psp/{promo.group(1)}"
+                    f"?tag={_AMZ_TAG}")
+    except Exception:
+        pass
+    return afiliada
+
+
 async def _encurtar_identidade(
     url_original: str, afiliada: str, chave: str,
 ) -> object:
@@ -586,8 +1036,8 @@ async def _encurtar_identidade(
     o short que o primeiro acabou de gravar, em vez de repetir a
     chamada externa.
     """
-    guardado = consultar_link(chave)
-    if guardado and _cache_aproveitavel(guardado, chave):
+    guardado = _cache_vigente(chave, "identidade")
+    if guardado:
         registrar_link(url_original, guardado, _IDENTIFICADOR)
         return guardado
 
@@ -596,25 +1046,21 @@ async def _encurtar_identidade(
     if curta:
         resultado = Afiliacao(publicada=curta, canonica=afiliada)
         # Sob a IDENTIDADE: qualquer outra URL do mesmo ASIN
-        # reaproveita este short sem nova chamada externa.
-        registrar_link(chave, resultado, _IDENTIFICADOR)
-        registrar_link(url_original, resultado, _IDENTIFICADOR)
+        # reaproveita este short sem nova chamada externa. Grava só o
+        # que a própria leitura aceitaria (afiliacao_vigente).
+        if afiliacao_vigente(resultado):
+            registrar_link(chave, resultado, _IDENTIFICADOR)
+            registrar_link(url_original, resultado, _IDENTIFICADOR)
         return resultado
 
-    # Falha: publica a longa afiliada, sem inventar short. Gravada
-    # SÓ sob a URL recebida — nunca sob a identidade, para que a
-    # próxima oferta do mesmo alvo tente o SiteStripe de novo em vez
-    # de herdar a falha por dias.
-    #
-    # Quando a URL recebida JÁ É a forma canônica, as duas chaves
-    # coincidem — caso comum quando a nossa própria publicação longa
-    # volta a entrar no bot. Gravar aí envenenaria a identidade: o
-    # alvo ficaria presa na forma longa e, como a leitura renova o
-    # ts, o TTL nunca a expiraria. Nesse caso não se grava nada.
-    if _cache_key(url_original) != _cache_key(chave):
-        registrar_link(url_original, afiliada, _IDENTIFICADOR)
-    log_nrm.info(f"↩️ AMZ sem short, publica longa: {afiliada[:70]}")
-    return afiliada
+    # Falha (inclusive disjuntor aberto): publica na hora o fallback
+    # limpo, sem inventar short e SEM gravar nada — nem sob a
+    # identidade, nem sob a URL recebida. Não é resultado de conversão
+    # (ver afiliacao_vigente): a próxima vez que esta URL ou este alvo
+    # aparecer, de qualquer grupo, tenta o SiteStripe de novo.
+    fallback = _url_fallback(afiliada)
+    log_nrm.info(f"↩️ AMZ sem short, publica longa: {fallback[:70]}")
+    return fallback
 
 
 async def afilia(url: str, sessao: aiohttp.ClientSession) -> object:
@@ -629,8 +1075,8 @@ async def afilia(url: str, sessao: aiohttp.ClientSession) -> object:
     """
     url = _sanitizar_url(url)
 
-    cache = consultar_link(url)
-    if cache and _cache_aproveitavel(cache, url):
+    cache = _cache_vigente(url, "origem")
+    if cache:
         return cache
 
     entrou_curta = _netloc(url) in _ENCURTADORES
@@ -655,11 +1101,10 @@ async def afilia(url: str, sessao: aiohttp.ClientSession) -> object:
 
     identidade = extrai_identidade(url_expandida)
     if identidade.tipo_link == TipoLink.INVALIDO:
+        # Caminho sem afiliação: a longa sai na hora e não é gravada —
+        # montá-la é puro, sem rede; o cache só guarda short oficial.
         afiliada = _construir_url_afiliada(url_expandida)
-        if afiliada:
-            registrar_link(url, afiliada, _IDENTIFICADOR)
-            return afiliada
-        return AUSENTE
+        return afiliada if afiliada else AUSENTE
 
     afiliada = _construir_url_afiliada(url_expandida)
     if not afiliada or not _bate_dominio(_netloc(afiliada), _DOMINIOS):
@@ -673,8 +1118,8 @@ async def afilia(url: str, sessao: aiohttp.ClientSession) -> object:
     # em produto, promoção, categoria, busca, Music, Prime e home.
     chave = _chave_identidade(identidade, url_expandida)
     if chave:
-        guardado = consultar_link(chave)
-        if guardado and _cache_aproveitavel(guardado, chave):
+        guardado = _cache_vigente(chave, "identidade")
+        if guardado:
             registrar_link(url, guardado, _IDENTIFICADOR)
             return guardado
         # Exclusão pela identidade: duas ofertas simultâneas do mesmo
@@ -685,9 +1130,8 @@ async def afilia(url: str, sessao: aiohttp.ClientSession) -> object:
             _encurtar_identidade, url, afiliada, chave,
         )
 
-    # Sem âncora estável (caminho sem afiliação, encurtador não
-    # expandido): segue publicando a longa afiliada.
-    registrar_link(url, afiliada, _IDENTIFICADOR)
+    # Sem âncora estável: segue publicando a longa afiliada, sem
+    # gravá-la — o cache só guarda short oficial.
     log_nrm.info(f"✅ AMZ afiliada: {afiliada[:70]}")
     return afiliada
 
@@ -701,4 +1145,5 @@ PLATAFORMA = Plataforma(
     encurtadores_forca_get=_ENCURTADORES_FORCA_GET,
     encurtadores=_ENCURTADORES,
     hosts_campanha=_HOSTS_CAMPANHA,
+    afiliacao_vigente=afiliacao_vigente,
 )
