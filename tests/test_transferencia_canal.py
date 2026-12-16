@@ -27,7 +27,7 @@ dois canais (tests/test_espelho_cupons.Cliente).
   T05  REINÍCIO na fase 'apagada': sem `carregar` a rota iria ao vazio; com
        ele (o boot), a edição vai à mensagem que existe; a retomada conclui
   T06  REINÍCIO na fase 'apagando' com o antigo JÁ apagado (queda logo
-       depois do delete): a retomada lê o antigo (sumido) e conclui
+       depois do delete): sem prova de quem apagou → CONGELA, com o alerta
   T07  REINÍCIO na fase 'apagando' com o antigo AINDA no ar (queda antes de
        o delete sair): a cópia sai, o post fica; a próxima escrita muda
   T08  REINÍCIO na fase 'pedida' com a cópia já no canal novo (queda antes
@@ -37,7 +37,7 @@ dois canais (tests/test_espelho_cupons.Cliente).
        sai, o post fica
   T10  o banco não abre o diário: nenhum passo no Telegram
   T11  exclusão sem resposta: o antigo no ar → desfaz; o antigo sumido (a
-       resposta se perdeu) → conclui
+       resposta se perdeu) → CONGELA
   T12  exclusão com pts_count 0 (o DONO apagou o antigo entre a leitura e a
        exclusão): a cópia sai — não ressuscita — e a conferência por id é
        chamada
@@ -61,12 +61,17 @@ dois canais (tests/test_espelho_cupons.Cliente).
   T20  o boot (main._preparar_processo) lê o diário logo depois do banco,
        antes do Telegram e dos handlers; ilegível, o boot para
 
-REVISÃO 2 (16/12):
+REVISÃO 2 e COMANDO MESTRE (16/12):
   T21  queda logo depois do delete do antigo → reinício (só o boot, SEM
        retomar nem a conferência) → a PRIMEIRA operação — edição,
        comentário, exclusão, substituição, conferência, editar_por_id e a
-       substituição chamada direto — acha a cópia no canal novo; nada no
-       canal antigo; a conferência resolve a rota antes de ler
+       substituição chamada direto — encontra a mudança sem prova de quem
+       apagou o antigo: CONGELA; nada sai no Telegram para o post
+  T21b resolução manual 'adotar' (TRANSFERENCIA_RESOLVER no boot): a
+       operação seguinte acha a cópia e a mudança conclui
+  T21c resolução do dono que apagou de propósito: apaga a cópia → fecha
+       sem adotar, a conferência por id julga
+  T21d resolução manual 'desfazer': a cópia sai e fecha
   T22  queda antes de o delete sair (o antigo no ar) → a primeira operação
        tira a cópia e segue no antigo (edição e comentário)
   T23  o banco não grava o desfazer (False): a cópia NÃO sai, o diário não
@@ -78,8 +83,8 @@ REVISÃO 2 (16/12):
   T26  o antigo NO AR com o banco falhando (sem 'apagando', sem desfazer):
        o antigo não é apagado; o post não se perde e muda depois
   T27  pts_count 0 com o desfazer sem gravar: sem reinício, nunca
-       ressuscita; com reinício antes de o banco voltar, o LIMITE
-       documentado (estado igual ao da T21): a publicação é preservada
+       ressuscita; com reinício antes de o banco voltar, CONGELA — e o dono
+       apaga a cópia: fica apagado
   T28  a cópia órfã FORA das 100 mensagens mais novas é achada (a busca
        cobre todo o intervalo acima do topo) e só ela sai
   T29  um lote da busca falha: a órfã fica e o diário NÃO fecha; na
@@ -89,6 +94,12 @@ REVISÃO 2 (16/12):
   T30  sem o topo do canal novo, a mudança não começa
   T31  diário ilegível LEVANTA (não vira "nada pendente"); carregar levanta
   T33  o banco só aceita as transições do diário (a 2ª barreira da ordem)
+  T34  'copiada' com a leitura falhando (antigo no ar ou sumido): rota
+       INCERTA — nem edição nem comentário saem, o diário fica; o Telegram
+       volta → a mudança se resolve (desfaz; o antigo sumido → a
+       conferência por id julga)
+  T35  a cópia some antes do pedido de exclusão: o antigo não sai
+  T36  a resolução manual só vale para a mudança CONGELADA
 
     python tests/test_transferencia_canal.py
 """
@@ -145,6 +156,25 @@ def _cliente():
                            formatting_entities=formatting_entities)
     c.send_message = send_message
     return c
+
+
+class _Alertas:
+    """Captura as linhas do log_out (para conferir o ALERTA da congelada)."""
+
+    def __enter__(self):
+        import logging
+        from logger import log_out
+        self.linhas, self._log = [], log_out
+        self._h = logging.Handler()
+        self._h.emit = lambda rec: self.linhas.append(rec.getMessage())
+        log_out.addHandler(self._h)
+        return self
+
+    def __exit__(self, *_exc):
+        self._log.removeHandler(self._h)
+
+    def com(self, marca):
+        return [x for x in self.linhas if marca in x]
 
 
 class _Falha:
@@ -480,19 +510,32 @@ def _queda_no_delete(apaga_antes_de_cair):
     return out, c
 
 
-def test_T06_reinicio_na_fase_apagando_antigo_ja_apagado(r):
-    out, c = _queda_no_delete(apaga_antes_de_cair=True)
+def test_T06_reinicio_na_fase_apagando_antigo_ja_apagado_congela(r):
+    """Queda logo DEPOIS do delete do antigo (sem a resposta): no reinício,
+    o antigo sumiu e a cópia está no ar — não há prova de que foi o worker
+    (pode ter sido o dono): CONGELA. Não adota, não apaga a cópia, o diário
+    fica, o post fica na chave antiga e sai o alerta com as chaves, os
+    canais, as mensagens e a fase."""
+    with _Alertas() as al:
+        out, c = _queda_no_delete(apaga_antes_de_cair=True)
     d, principal, cupons = out["no_meio"]
     r.check(out["caiu"] and d and d["fase"] == "apagando" and len(principal) == 1 and not cupons,
             "T06.queda_com_o_antigo_apagado_e_o_diario_em_apagando", f"{d} {principal} {cupons}")
     r.check(out["carregou"] == 0, "T06.apagando_nao_desvia_no_boot", str(out["carregou"]))
     velho, dono, diario, principal, cupons, vivas = out["fim"]
-    nova = canais.chave(canais.PRINCIPAL, next(iter(principal), 0))
-    r.check(out["retomada"] == [(out["antiga"], nova)] and velho is None and dono == nova
-            and diario == [], "T06.retomada_le_o_antigo_sumido_e_conclui",
-            f"{out['retomada']} {dono} {diario}")
-    r.check(len(principal) == 1 and not cupons and set(vivas) == {nova},
-            "T06.uma_mensagem_sem_orfa_sem_perda", f"{principal} {cupons} {vivas}")
+    antiga = out["antiga"]
+    copia = next(iter(principal), None)
+    r.check(out["retomada"] == [(antiga, antiga)] and velho is not None and dono == antiga
+            and len(diario) == 1 and diario[0]["fase"] == "congelada",
+            "T06.congela_sem_adotar", f"{out['retomada']} {dono} {diario}")
+    r.check(len(principal) == 1 and not cupons and set(vivas) == {antiga}
+            and not canais.desviado(antiga), "T06.a_copia_fica_e_nao_e_adotada",
+            f"{principal} {cupons} {vivas}")
+    alerta = " ".join(al.com("CONGELADA"))
+    r.check(f"post:{antiga}" in alerta and f"post:{canais.chave(canais.PRINCIPAL, copia)}" in alerta
+            and "cupons" in alerta and "principal" in alerta and "apagando→congelada" in alerta
+            and f"TRANSFERENCIA_RESOLVER={antiga}:adotar" in alerta,
+            "T06.alerta_com_chaves_canais_fase_e_resolucao", alerta[:300])
 
 
 def test_T07_reinicio_na_fase_apagando_antigo_no_ar(r):
@@ -642,8 +685,9 @@ def test_T11_exclusao_sem_resposta(r):
             and not marcado, "T11.antigo_no_ar_desfaz", f"{dono} {principal} {cupons} {marcado}")
     out, _c = _exclusao_estranha("erro_saiu")
     antiga, dono, diario, principal, cupons, _m = out["fim"]
-    r.check(dono is not None and dono > 0 and diario == [] and len(principal) == 1
-            and not cupons, "T11.antigo_saiu_conclui", f"{dono} {principal} {cupons}")
+    r.check(dono == antiga and len(diario) == 1 and diario[0]["fase"] == "congelada"
+            and len(principal) == 1 and not cupons,
+            "T11.antigo_sumiu_sem_resposta_congela", f"{dono} {diario} {principal} {cupons}")
 
 
 def test_T12_pts_count_zero_e_exclusao_do_dono(r):
@@ -981,24 +1025,15 @@ async def _queda_no_delete_do_antigo(c, n2, delete_saiu):
 
 
 # ── T21 ────────────────────────────────────────────────────────────
-def _primeira_operacao_depois_do_reinicio(operacao, delete_saiu=True):
-    """Queda logo depois do delete do antigo (ou antes de ele sair) →
-    REINÍCIO (o boot carrega o diário) → SEM retomar e sem a conferência
-    periódica, a PRIMEIRA operação no post."""
-    out = {}
-
-    async def corpo(c):
-        n1, n2, antiga = await _campanha_no_canal_de_cupons(c)
-        out["caiu"] = await _queda_no_delete_do_antigo(c, n2, delete_saiu)
-        out["fase"] = (db_transferencia(antiga) or {}).get("fase")
-        out["copia"] = next(iter(c.no_canal(PRINCIPAL)), None)
-        _reiniciar()
-        ops = len(c.ops)
-        out["antiga"] = antiga
+async def _fazer(c, operacao, n1, n2, antiga, out, rotulo):
+    """Uma operação no post; o que saiu no Telegram fica em out[rotulo]."""
+    ops, resp = len(c.ops), len(c.respostas)
+    res = erro = None
+    try:
         if operacao == "edicao":
             await _edicao_do_lider(n2, "R$ 89")
         elif operacao == "comentario":
-            await saida.responder(antiga, "Esgotou")
+            res = await saida.responder(antiga, "Esgotou")
         elif operacao == "exclusao":
             await origem_apagada.apagadas(n2.chat, [n2.msg_id])
             await origem_apagada.apagadas(n1.chat, [n1.msg_id])
@@ -1009,81 +1044,148 @@ def _primeira_operacao_depois_do_reinicio(operacao, delete_saiu=True):
             await E.drenar()
         elif operacao == "conferencia":
             apagados_pelo_worker._ANOTADOS.clear()
-            out["confirmados"] = await post_apagado.confirmar([antiga], "CONFERENCIA")
-            out["rota"] = ((transferencia._EM_CURSO.get(antiga) or {}).get("fase"),
-                           canais.canal(antiga), canais.real(antiga))
+            res = await post_apagado.confirmar([antiga], "CONFERENCIA")
         elif operacao == "editar_por_id":
-            out["res"] = await saida.editar_por_id(antiga, "texto direto")
+            res = await saida.editar_por_id(antiga, "texto direto")
         elif operacao == "substituicao_direta":
             from pipeline.mensagem_montada import MensagemMontada
-            img = types.SimpleNamespace(tag="m-direta")
-            out["res"] = await saida._substituir_post_com_midia(antiga, MensagemMontada(
+            res = await saida._substituir_post_com_midia(antiga, MensagemMontada(
                 msg_id=1, chat="x", plat="shopee", sku="", texto="reenvio direto",
-                imagem=img, mapa={}, msg_id_origem=1))
-        out["ops"] = [(cc, op, i) for _t, cc, op, i in c.ops[ops:]]
-        out["fim"] = (_textos(c, PRINCIPAL), _textos(c, CANAL), list(c.respostas),
-                      db_get_post(antiga), E.principal_de(c, n2))
-        out["midias"] = {i: m.media is not None for i, m in c.no_canal(PRINCIPAL).items()}
-        out["retomada"] = await transferencia.retomar()
-        out["diario"] = db_transferencias()
+                imagem=types.SimpleNamespace(tag="m-direta"), mapa={}, msg_id_origem=1))
+    except RuntimeError as e:
+        erro = str(e)
+    out[rotulo] = {"ops": [(cc, op, i) for _t, cc, op, i in c.ops[ops:]],
+                   "respostas": c.respostas[resp:], "res": res, "erro": erro,
+                   "principal": _textos(c, PRINCIPAL), "cupons": _textos(c, CANAL),
+                   "fase": (transferencia._EM_CURSO.get(antiga) or {}).get("fase"),
+                   "est": db_get_post(antiga), "dono": E.principal_de(c, n2),
+                   "midias": {i: m.media is not None for i, m in c.no_canal(PRINCIPAL).items()}}
+
+
+def _primeira_operacao_depois_do_reinicio(operacao, delete_saiu=True, resolucao=None):
+    """Queda no delete do antigo (o delete sai, ou não) → REINÍCIO (o boot
+    carrega o diário) → SEM retomar e sem a conferência periódica, a
+    PRIMEIRA operação no post. `resolucao`: depois, a resolução manual da
+    mudança congelada — 'adotar' / 'desfazer' (TRANSFERENCIA_RESOLVER no
+    boot) ou 'dono_apaga_copia' — e a operação de novo."""
+    out = {"suspeitas": []}
+
+    async def corpo(c):
+        n1, n2, antiga = await _campanha_no_canal_de_cupons(c)
+        out["caiu"] = await _queda_no_delete_do_antigo(c, n2, delete_saiu)
+        out["fase_queda"] = (db_transferencia(antiga) or {}).get("fase")
+        out["copia"] = next(iter(c.no_canal(PRINCIPAL)), None)
+        out["antiga"] = antiga
+        _reiniciar()
+        await _fazer(c, operacao, n1, n2, antiga, out, "primeira")
+        out["diario_1"] = db_transferencias()
+        if resolucao in ("adotar", "desfazer"):
+            os.environ["TRANSFERENCIA_RESOLVER"] = f"{antiga}:{resolucao}"
+            try:
+                _reiniciar()
+            finally:
+                os.environ.pop("TRANSFERENCIA_RESOLVER", None)
+            await _fazer(c, operacao, n1, n2, antiga, out, "depois")
+            await transferencia.retomar()
+        elif resolucao == "dono_apaga_copia":
+            c.msgs.pop((PRINCIPAL, out["copia"]), None)
+            apagados_pelo_worker.ao_suspeitar(lambda mid, via: out["suspeitas"].append(mid))
+            try:
+                await transferencia.retomar()
+            finally:
+                apagados_pelo_worker._AO_SUSPEITAR.clear()
+        out["fim"] = (db_transferencias(), E.publicados(c), E.principal_de(c, n2),
+                      dict(canais._DESVIO))
     E.cenario(corpo, cli=_cliente())
     return out
 
 
-def test_T21_reinicio_com_o_antigo_apagado_a_primeira_operacao_acha_a_copia(r):
-    for op in ("edicao", "comentario", "exclusao", "substituicao", "conferencia",
-               "editar_por_id", "substituicao_direta"):
+_OPERACOES = ("edicao", "comentario", "exclusao", "substituicao", "conferencia",
+              "editar_por_id", "substituicao_direta")
+
+
+def test_T21_reinicio_com_o_antigo_sumido_sem_prova_congela_e_nada_sai(r):
+    """A 1ª operação depois do reinício — qualquer uma — prepara a rota: o
+    antigo sumiu sem prova de que foi o worker → CONGELA. Nenhuma edição,
+    resposta, exclusão ou substituição sai (nem para a mensagem apagada,
+    nem para a cópia não adotada); a conferência não julga."""
+    for op in _OPERACOES:
         out = _primeira_operacao_depois_do_reinicio(op)
-        t = f"T21.{op}"
-        copia = out["copia"]
-        principal, cupons, respostas, est, _dono = out["fim"]
-        r.check(out["caiu"] and out["fase"] == "apagando" and copia is not None,
-                f"{t}.queda_depois_do_delete", f"{out['fase']} {copia}")
-        r.check(not any(cc == CANAL for cc, _op, _i in out["ops"]),
-                f"{t}.nada_no_canal_antigo", str(out["ops"]))
+        t, p, antiga = f"T21.{op}", out["primeira"], out["antiga"]
+        r.check(out["caiu"] and out["fase_queda"] == "apagando" and out["copia"] is not None,
+                f"{t}.queda_depois_do_delete", f"{out['fase_queda']} {out['copia']}")
+        r.check(p["ops"] == [] and p["respostas"] == [], f"{t}.nada_saiu_no_telegram",
+                f"{p['ops']} {p['respostas']}")
+        # (na exclusão as fontes apagaram: o vínculo de origem saiu com elas)
+        r.check(p["fase"] == "congelada" and len(out["diario_1"]) == 1
+                and out["diario_1"][0]["fase"] == "congelada"
+                and (p["dono"] == antiga or op == "exclusao")
+                and out["copia"] in p["principal"], f"{t}.congelou_sem_adotar",
+                f"{p['fase']} {out['diario_1']} {p['dono']}")
+        if op == "exclusao":
+            r.check(p["est"]["delete_status"] == "falhou", f"{t}.remocao_recusada_e_retomada_no_boot",
+                    str(p["est"]))
+        if op == "comentario":
+            r.check(p["erro"] and "rota incerta" in p["erro"], f"{t}.resposta_recusada",
+                    str(p["erro"]))
+        if op == "conferencia":
+            r.check(p["res"] == [] and p["est"]["delete_status"] is None,
+                    f"{t}.nao_julgou", f"{p['res']} {p['est']}")
+        if op == "editar_por_id":
+            r.check(p["res"] is not None and not p["res"].ok, f"{t}.edicao_recusada",
+                    str(p["res"]))
+        if op == "substituicao_direta":
+            r.check(p["res"] is None, f"{t}.substituicao_recusada", str(p["res"]))
+
+
+def test_T21b_resolucao_adotar_e_a_operacao_acha_a_copia(r):
+    """O dono decide que foi o worker: TRANSFERENCIA_RESOLVER=<antiga>:adotar
+    e redeploy → o boot passa a mudança a 'apagada' → a operação seguinte
+    acha a cópia e a mudança conclui."""
+    for op in ("edicao", "comentario"):
+        out = _primeira_operacao_depois_do_reinicio(op, resolucao="adotar")
+        t, d, copia = f"T21b.{op}", out["depois"], out["copia"]
         if op == "edicao":
-            r.check((PRINCIPAL, "edit", copia) in out["ops"] and "R$ 89" in principal[copia],
-                    f"{t}.editou_a_copia", f"{out['ops']} {principal}")
-        elif op == "comentario":
-            r.check(respostas == [(PRINCIPAL, copia, "Esgotou")],
-                    f"{t}.respondeu_a_copia", str(respostas))
-        elif op == "exclusao":
-            r.check((PRINCIPAL, "delete", copia) in out["ops"] and not principal
-                    and not cupons and est and est["delete_status"] == "ok",
-                    f"{t}.apagou_a_copia", f"{out['ops']} {est and est['delete_status']}")
-        elif op == "substituicao":
-            r.check((PRINCIPAL, "delete", copia) in out["ops"] and len(principal) == 1
-                    and copia not in principal and all(out["midias"].values()) and not cupons,
-                    f"{t}.substituiu_a_copia_no_principal", f"{out['ops']} {out['midias']}")
-        elif op == "conferencia":
-            r.check(out["confirmados"] == [] and est and est["delete_status"] is None
-                    and copia in principal, f"{t}.leu_a_copia_e_nao_julgou",
-                    f"{out['confirmados']} {est and est['delete_status']}")
-            r.check(out["rota"] == ("apagada", "principal", copia),
-                    f"{t}.a_conferencia_resolveu_a_rota_antes_de_ler", str(out["rota"]))
-        elif op == "editar_por_id":
-            r.check(out["res"].ok and (PRINCIPAL, "edit", copia) in out["ops"]
-                    and principal.get(copia) == "texto direto",
-                    f"{t}.editou_a_copia", f"{out['res']} {out['ops']}")
-        elif op == "substituicao_direta":
-            r.check(out["res"] is not None and (PRINCIPAL, "delete", copia) in out["ops"]
-                    and list(principal) == [out["res"].id] and not cupons,
-                    f"{t}.substituiu_a_copia_no_principal", f"{out['ops']} {list(principal)}")
-        r.check(out["diario"] == [], f"{t}.diario_fecha_na_retomada", str(out["diario"]))
+            r.check((PRINCIPAL, "edit", copia) in d["ops"] and "R$ 89" in d["principal"][copia],
+                    f"{t}.editou_a_copia", str(d["ops"]))
+        else:
+            r.check(d["respostas"] == [(PRINCIPAL, copia, "Esgotou")],
+                    f"{t}.respondeu_a_copia", str(d["respostas"]))
+        diario, no_ar, dono, rota = out["fim"]
+        r.check(diario == [] and set(no_ar) == {canais.chave(canais.PRINCIPAL, copia)}
+                and dono == canais.chave(canais.PRINCIPAL, copia) and rota == {},
+                f"{t}.concluiu", f"{diario} {list(no_ar)} {dono} {rota}")
+
+
+def test_T21c_resolucao_o_dono_apaga_a_copia_e_fica_apagado(r):
+    out = _primeira_operacao_depois_do_reinicio("edicao", resolucao="dono_apaga_copia")
+    antiga = out["antiga"]
+    diario, no_ar, dono, rota = out["fim"]
+    r.check(diario == [] and no_ar == {} and dono == antiga and rota == {},
+            "T21c.fecha_sem_adotar_nada_no_ar", f"{diario} {no_ar} {dono} {rota}")
+    r.check(out["suspeitas"] == [antiga], "T21c.a_conferencia_por_id_julga",
+            str(out["suspeitas"]))
+
+
+def test_T21d_resolucao_desfazer_retira_a_copia(r):
+    out = _primeira_operacao_depois_do_reinicio("comentario", resolucao="desfazer")
+    antiga = out["antiga"]
+    diario, no_ar, dono, _rota = out["fim"]
+    r.check(diario == [] and no_ar == {} and dono == antiga,
+            "T21d.desfaz_e_a_copia_sai", f"{diario} {no_ar} {dono}")
 
 
 def test_T22_reinicio_com_o_antigo_no_ar_a_copia_sai_e_a_operacao_fica_no_antigo(r):
     for op in ("edicao", "comentario"):
         out = _primeira_operacao_depois_do_reinicio(op, delete_saiu=False)
-        t = f"T22.{op}"
+        t, p = f"T22.{op}", out["primeira"]
         copia, antiga = out["copia"], out["antiga"]
-        principal, cupons, respostas, est, dono = out["fim"]
         real = canais.id_da_chave(antiga)
-        r.check(out["caiu"] and out["fase"] == "apagando" and copia is not None,
-                f"{t}.queda_antes_do_delete_sair", f"{out['fase']} {copia}")
-        ops = out["ops"]
-        r.check((PRINCIPAL, "delete", copia) in ops and copia not in principal,
-                f"{t}.a_copia_saiu", f"{ops} {principal}")
+        r.check(out["caiu"] and out["fase_queda"] == "apagando" and copia is not None,
+                f"{t}.queda_antes_do_delete_sair", f"{out['fase_queda']} {copia}")
+        ops = p["ops"]
+        r.check((PRINCIPAL, "delete", copia) in ops and copia not in p["principal"],
+                f"{t}.a_copia_saiu", f"{ops} {p['principal']}")
         if op == "edicao":
             # a edição sai no ANTIGO; depois, a mesma escrita reavalia o canal
             # (o conteúdo é produto) e muda o post de novo, agora sem queda
@@ -1092,11 +1194,13 @@ def test_T22_reinicio_com_o_antigo_no_ar_a_copia_sai_e_a_operacao_fica_no_antigo
             r.check(i_edit is not None and all(i > i_edit for i in novos)
                     and ops.index((PRINCIPAL, "delete", copia)) < i_edit,
                     f"{t}.a_copia_sai_e_so_entao_edita_o_antigo", str(ops))
-            r.check(len(principal) == 1 and not cupons and "R$ 89" in next(iter(principal.values())),
-                    f"{t}.depois_a_escrita_muda_de_canal", f"{principal} {cupons}")
+            r.check(len(p["principal"]) == 1 and not p["cupons"]
+                    and "R$ 89" in next(iter(p["principal"].values())),
+                    f"{t}.depois_a_escrita_muda_de_canal", f"{p['principal']} {p['cupons']}")
         else:
-            r.check(respostas == [(CANAL, real, "Esgotou")] and list(cupons) == [real]
-                    and not principal, f"{t}.respondeu_o_antigo", f"{respostas} {cupons}")
+            r.check(p["respostas"] == [(CANAL, real, "Esgotou")] and list(p["cupons"]) == [real]
+                    and not p["principal"], f"{t}.respondeu_o_antigo",
+                    f"{p['respostas']} {p['cupons']}")
 
 
 # ── T23 / T24 / T25 / T26 ──────────────────────────────────────────
@@ -1263,10 +1367,9 @@ def test_T27_dono_apaga_no_instante_do_delete_com_o_banco_falhando(r):
     """pts_count 0 (o dono apagou o antigo entre a releitura e o delete) e o
     banco não grava o desfazer. SEM reinício: a cópia fica, nunca é adotada,
     e sai quando o banco volta. COM reinício antes de o banco voltar: o
-    diário diz 'apagando', o antigo sumiu e a cópia está no ar — o MESMO
-    estado da queda logo depois do delete do worker (T21); é o limite
-    documentado em pipeline.transferencia: a cópia segue como o post (não
-    perde a publicação)."""
+    diário diz 'apagando', o antigo sumiu e a cópia está no ar — não há
+    prova de quem apagou: CONGELA (não adota, não apaga); o dono apaga a
+    cópia e o post fica apagado — nunca ressuscita."""
     resultados = {}
     for reinicia in (False, True):
         out = {}
@@ -1293,6 +1396,11 @@ def test_T27_dono_apaga_no_instante_do_delete_com_o_banco_falhando(r):
                 transferencia.db_transferencia_desfazer = _DESFAZER_REAL
             await transferencia.retomar()
             out["fim"] = (antiga, E.principal_de(c, n2), db_transferencias(), E.publicados(c))
+            if reinicia:
+                # a resolução do dono: ele apagou de propósito → apaga a cópia
+                c.msgs.pop((PRINCIPAL, next(iter(c.no_canal(PRINCIPAL)))), None)
+                await transferencia.retomar()
+                out["resolvido"] = (E.principal_de(c, n2), db_transferencias(), E.publicados(c))
         E.cenario(corpo, cli=_cliente())
         resultados[reinicia] = out
     out = resultados[False]
@@ -1303,9 +1411,12 @@ def test_T27_dono_apaga_no_instante_do_delete_com_o_banco_falhando(r):
     r.check(no_ar == {} and diario == [] and dono == antiga,
             "T27.sem_reinicio_nunca_ressuscita", f"{no_ar} {diario} {dono}")
     _a, dono, diario, no_ar = resultados[True]["fim"]
-    r.check(dono is not None and dono > 0 and set(no_ar) == {dono} and diario == [],
-            "T27.reinicio.limite_indistinguivel_preserva_a_publicacao",
-            f"{dono} {list(no_ar)} {diario}")
+    r.check(dono == antiga and len(no_ar) == 1 and len(diario) == 1
+            and diario[0]["fase"] == "congelada",
+            "T27.reinicio.congela_e_nao_ressuscita", f"{dono} {list(no_ar)} {diario}")
+    dono, diario, no_ar = resultados[True]["resolvido"]
+    r.check(dono == antiga and diario == [] and no_ar == {},
+            "T27.reinicio.o_dono_apaga_a_copia_e_fica_apagado", f"{dono} {diario} {no_ar}")
 
 
 # ── T28 / T29 / T30 ────────────────────────────────────────────────
@@ -1483,11 +1594,19 @@ def test_T33_o_banco_so_aceita_as_transicoes_do_diario(r):
     'copiada' não há 'apagando'; sem 'apagando' não há 'apagada'; a
     'apagada' não volta a 'desfazer'; um post não abre duas mudanças."""
     from database import (db_transferencia_abrir, db_transferencia_apagada,
-                          db_transferencia_apagando, db_transferencia_copiada,
-                          db_transferencia_desfazer)
+                          db_transferencia_apagando, db_transferencia_congelada,
+                          db_transferencia_copiada, db_transferencia_desfazer)
     out = {}
 
     async def corpo(c):
+        b = 901                                   # congelada: só a partir de 'apagando'
+        db_transferencia_abrir(b, "cupons", "x", 1.0, 10)
+        out["congela_de_pedida"] = db_transferencia_congelada(b)
+        db_transferencia_copiada(b, -6)
+        out["congela_de_copiada"] = db_transferencia_congelada(b)
+        db_transferencia_apagando(b)
+        out["congela_de_apagando"] = db_transferencia_congelada(b)
+        out["congelada_adota"] = db_transferencia_apagada(b)
         a = 900
         out["abre"] = db_transferencia_abrir(a, "cupons", "x", 1.0, 10)
         out["abre_de_novo"] = db_transferencia_abrir(a, "cupons", "x", 1.0, 10)
@@ -1506,6 +1625,163 @@ def test_T33_o_banco_so_aceita_as_transicoes_do_diario(r):
     r.check(out["copiada"] and out["apagando"] and out["apagada"]
             and not out["desfazer_de_apagada"] and out["fase"] == "apagada",
             "T33.a_ordem_e_a_apagada_so_conclui", str(out))
+    r.check(not out["congela_de_pedida"] and not out["congela_de_copiada"]
+            and out["congela_de_apagando"] and out["congelada_adota"],
+            "T33.congelada_so_de_apagando_e_so_ela_adota", str(out))
+
+
+# ══════════════════════════════════════════════════════════════════
+# COMANDO MESTRE (16/12) — COPIADA com leitura incerta; a cópia confirmada
+# antes de apagar o antigo
+# ══════════════════════════════════════════════════════════════════
+def _copiada_com_leitura_falhando(antigo_no_ar):
+    """Queda logo antes de gravar 'apagando' (o diário em 'copiada') →
+    REINÍCIO com o Telegram SEM leitura → a 1ª edição e o 1º comentário
+    não saem; o Telegram volta → a mudança se resolve."""
+    out = {"suspeitas": []}
+
+    async def corpo(c):
+        _n1_, n2, antiga = await _campanha_no_canal_de_cupons(c)
+        apagando = transferencia.db_transferencia_apagando
+
+        def cai(_a):
+            raise asyncio.CancelledError()
+        transferencia.db_transferencia_apagando = cai
+        try:
+            out["caiu"] = await _morre_depois(_edicao_do_lider(n2, "R$ 99"))
+        finally:
+            transferencia.db_transferencia_apagando = apagando
+        out["fase_queda"] = (db_transferencia(antiga) or {}).get("fase")
+        copia = next(iter(c.no_canal(PRINCIPAL)), None)
+        if not antigo_no_ar:
+            c.msgs.pop((CANAL, canais.id_da_chave(antiga)), None)   # o dono apagou
+        _reiniciar()
+        ler = saida.ler_em
+
+        async def sem_leitura(canal, msg_id):
+            raise RuntimeError("Telegram sem leitura")
+        saida.ler_em = sem_leitura
+        ops = len(c.ops)
+        erro = None
+        try:
+            await _edicao_do_lider(n2, "R$ 89")
+            try:
+                await saida.responder(antiga, "Esgotou")
+            except RuntimeError as e:
+                erro = str(e)
+            await transferencia.retomar()          # a retomada também não decide
+        finally:
+            saida.ler_em = ler
+        out["sem_leitura"] = ([(cc, op, i) for _t, cc, op, i in c.ops[ops:]], list(c.respostas),
+                              erro, (db_transferencia(antiga) or {}).get("fase"),
+                              E.principal_de(c, n2))
+        apagados_pelo_worker.ao_suspeitar(lambda mid, via: out["suspeitas"].append(mid))
+        try:
+            if antigo_no_ar:
+                await _edicao_do_lider(n2, "R$ 79")     # o Telegram voltou: a 1ª operação
+            else:
+                await transferencia.retomar()
+        finally:
+            apagados_pelo_worker._AO_SUSPEITAR.clear()
+        out["voltou"] = (db_transferencias(), _textos(c, PRINCIPAL), _textos(c, CANAL),
+                         E.principal_de(c, n2), copia)
+        out["antiga"] = antiga
+    E.cenario(corpo, cli=_cliente())
+    return out
+
+
+def test_T34_copiada_com_leitura_falhando_rota_incerta(r):
+    for no_ar in (True, False):
+        out = _copiada_com_leitura_falhando(no_ar)
+        t = "T34.antigo_no_ar" if no_ar else "T34.antigo_sumido"
+        antiga = out["antiga"]
+        r.check(out["caiu"] and out["fase_queda"] == "copiada", f"{t}.queda_em_copiada",
+                str(out["fase_queda"]))
+        ops, respostas, erro, fase, dono = out["sem_leitura"]
+        r.check(ops == [] and respostas == [] and erro and "rota incerta" in erro,
+                f"{t}.sem_leitura_nada_sai_no_post", f"{ops} {respostas} {erro}")
+        r.check(fase == "copiada" and dono == antiga, f"{t}.sem_leitura_o_diario_fica",
+                f"{fase} {dono}")
+        diario, principal, cupons, dono, copia = out["voltou"]
+        if no_ar:
+            # a cópia sai, a edição sai no antigo e a escrita muda de canal sem queda
+            r.check(diario == [] and copia not in principal and len(principal) == 1
+                    and not cupons and "R$ 79" in next(iter(principal.values()))
+                    and dono > 0, f"{t}.com_leitura_resolve_e_segue",
+                    f"{diario} {principal} {cupons} {dono}")
+        else:
+            r.check(diario == [] and principal == {} and cupons == {} and dono == antiga
+                    and out["suspeitas"] == [antiga], f"{t}.com_leitura_desfaz_e_a_conferencia_julga",
+                    f"{diario} {principal} {cupons} {dono} {out['suspeitas']}")
+
+
+def test_T35_a_copia_sumida_antes_da_exclusao_o_antigo_fica(r):
+    """A cópia some logo depois de sair (o dono a apagou): a confirmação da
+    cópia antes do pedido de exclusão vê — o antigo NÃO é apagado, a
+    mudança é desfeita e o post segue inteiro no canal de antes."""
+    out = {}
+
+    async def corpo(c):
+        _n1_, n2, antiga = await _campanha_no_canal_de_cupons(c)
+        copiar = saida.copiar_para
+
+        async def copia_some(canal, mensagem):
+            enviada = await copiar(canal, mensagem)
+            c.msgs.pop((PRINCIPAL, enviada.id), None)
+            return enviada
+        saida.copiar_para = copia_some
+        try:
+            await _edicao_do_lider(n2, "R$ 99")
+        finally:
+            saida.copiar_para = copiar
+        out["fim"] = (antiga, E.principal_de(c, n2), db_transferencias(), _textos(c, PRINCIPAL),
+                      _textos(c, CANAL), [op for op in c.ops_em(CANAL) if op[0] == "delete"])
+    E.cenario(corpo, cli=_cliente())
+    antiga, dono, diario, principal, cupons, deletes = out["fim"]
+    r.check(deletes == [] and dono == antiga and diario == [] and not principal
+            and len(cupons) == 1 and "R$ 99" in next(iter(cupons.values())),
+            "T35.o_antigo_nao_sai_sem_a_copia_confirmada",
+            f"{deletes} {dono} {diario} {principal} {cupons}")
+
+
+def test_T36_resolucao_manual_so_vale_para_a_congelada(r):
+    """TRANSFERENCIA_RESOLVER para uma mudança que NÃO está congelada é
+    ignorada no boot: a fase fica, nada é adotado — a decisão do dono só
+    substitui a dúvida JÁ congelada, nunca a prova nem a leitura. Vale para
+    'copiada' (queda antes do pedido de exclusão) e para 'apagando' (queda
+    logo depois dele, ainda não lida: a 1ª operação ou a retomada é que
+    decide — e congela)."""
+    resultados = {}
+    for fase in ("copiada", "apagando"):
+        out = {}
+
+        async def corpo(c, fase=fase):
+            _n1_, n2, antiga = await _campanha_no_canal_de_cupons(c)
+            if fase == "copiada":
+                apagando = transferencia.db_transferencia_apagando
+
+                def cai(_a):
+                    raise asyncio.CancelledError()
+                transferencia.db_transferencia_apagando = cai
+                try:
+                    await _morre_depois(_edicao_do_lider(n2, "R$ 99"))
+                finally:
+                    transferencia.db_transferencia_apagando = apagando
+            else:
+                await _queda_no_delete_do_antigo(c, n2, delete_saiu=True)
+            os.environ["TRANSFERENCIA_RESOLVER"] = f"{antiga}:adotar"
+            try:
+                out["desvios"] = _reiniciar()
+            finally:
+                os.environ.pop("TRANSFERENCIA_RESOLVER", None)
+            out["fase"] = ((transferencia._EM_CURSO.get(antiga) or {}).get("fase"),
+                           (db_transferencia(antiga) or {}).get("fase"))
+            out["rota"] = canais.desviado(antiga)
+        E.cenario(corpo, cli=_cliente())
+        resultados[fase] = out
+    for fase, out in resultados.items():
+        r.check(out["fase"] == (fase, fase) and out["desvios"] == 0 and not out["rota"],
+                f"T36.{fase}.ignorada_fora_da_congelada", f"{out}")
 
 
 if __name__ == "__main__":

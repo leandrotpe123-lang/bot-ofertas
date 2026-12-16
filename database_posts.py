@@ -654,8 +654,11 @@ def db_mover_post(antiga: int, nova: int) -> bool:
 #   copiada  — a cópia `nova` existe; o worker AINDA NÃO pediu a exclusão do
 #              antigo (se o antigo sumiu, não foi o worker);
 #   apagando — gravada ANTES de pedir a exclusão do antigo;
-#   apagada  — o antigo saiu com prova; falta só a troca de chave;
-#   desfazer — a mudança não acontece; falta só a cópia sair.
+#   apagada  — o antigo saiu com prova (ou o dono adotou a cópia da
+#              congelada); falta só a troca de chave;
+#   desfazer — a mudança não acontece; falta só a cópia sair;
+#   congelada — o antigo sumiu sem a prova de que foi o worker e a cópia
+#              está no ar: espera a resolução manual (pipeline.transferencia).
 # Cada escritor devolve False sem gravar (nunca levanta): sem o registro,
 # quem chama não dá o passo seguinte no Telegram.
 # ─────────────────────────────────────────────────────────────────
@@ -711,14 +714,28 @@ def db_transferencia_apagando(antiga: int) -> bool:
         return False
 
 
+def db_transferencia_congelada(antiga: int) -> bool:
+    """O antigo sumiu sem a prova de que foi o worker, com a cópia no ar:
+    nada automático até a resolução manual. Só a partir de 'apagando'."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "UPDATE post_transferencia SET fase='congelada'"
+                " WHERE antiga=? AND fase='apagando'", (int(antiga),))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_congelada {antiga}: {e}")
+        return False
+
+
 def db_transferencia_apagada(antiga: int) -> bool:
-    """O antigo saiu (com prova, ou sumiu depois do pedido do worker). Só a
-    partir de 'apagando'."""
+    """O antigo saiu com prova (a partir de 'apagando'), ou o dono adotou a
+    cópia da mudança congelada (a partir de 'congelada')."""
     try:
         with _db() as db:
             cur = db.execute(
                 "UPDATE post_transferencia SET fase='apagada'"
-                " WHERE antiga=? AND fase='apagando'", (int(antiga),))
+                " WHERE antiga=? AND fase IN ('apagando','congelada')", (int(antiga),))
         return cur.rowcount == 1
     except Exception as e:
         log_db.error(f"❌ db_transferencia_apagada {antiga}: {e}")
@@ -732,8 +749,8 @@ def db_transferencia_desfazer(antiga: int) -> bool:
         with _db() as db:
             cur = db.execute(
                 "UPDATE post_transferencia SET fase='desfazer'"
-                " WHERE antiga=? AND fase IN ('pedida','copiada','apagando','desfazer')",
-                (int(antiga),))
+                " WHERE antiga=? AND fase IN ('pedida','copiada','apagando','desfazer',"
+                "'congelada')", (int(antiga),))
         return cur.rowcount == 1
     except Exception as e:
         log_db.error(f"❌ db_transferencia_desfazer {antiga}: {e}")

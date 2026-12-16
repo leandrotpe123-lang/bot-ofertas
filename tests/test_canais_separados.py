@@ -51,6 +51,14 @@ num banco novo, pelo caminho real de publicação:
        código, cupom da live, campanha Amazon (PSP), Shopee /m/, lista ML e
        cashback — nada no principal
 
+FLUXO NORMAL E REGRAS DE ORIGEM (comando mestre, 16/12):
+  C18  publicar, evoluir e responder — produto e campanha tocam só o canal
+       deles; nenhuma cópia do espelho nasce
+  C19  identidade desconhecida ou ambígua → principal, sem cópia
+  C20  Ofertas Convertidas (grupo de teste): cupom sem código e produto,
+       sempre pela deduplicação (a mesma oferta de outra fonte = 1 post)
+  C21  Promotom e Fumotom com a mesma oferta → 1 post
+
     python tests/test_canais_separados.py
 """
 import asyncio
@@ -600,6 +608,120 @@ def test_C17_a_linha_da_fada_no_canal_de_cupons(r):
     for nome, (np, nc, chaves, _t) in res.items():
         r.check(np == 0 and nc == 1 and chaves[0] is not None and chaves[0] < 0,
                 f"C17.{nome}.canal_de_cupons", f"{np} {nc} {chaves}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# COMANDO MESTRE (16/12) — o fluxo normal é publicação DIRETA, uma vez, no
+# canal da natureza; regras de origem intactas
+# ══════════════════════════════════════════════════════════════════
+OFERTAS_CONVERTIDAS = config.GRUPO_ID["ofertasconvertidas"]
+FUMOTOM = config.GRUPO_ID["fumotom"]
+
+
+def _com_respostas(c):
+    enviar, respostas = c.send_message, []
+
+    async def com_resposta(dest, texto, reply_to=None, silent=None, **kw):
+        respostas.append((dest, reply_to))
+        return await enviar(dest, texto, **kw)
+    c.send_message = com_resposta
+    return respostas
+
+
+def _espelho_vazio():
+    with _db() as db:
+        return db.execute("SELECT COUNT(*) FROM espelho_post").fetchone()[0] == 0
+
+
+# ── C18 ────────────────────────────────────────────────────────────
+def test_C18_fluxo_completo_sem_espelho(r):
+    """CANAIS_SEPARADOS=1: publicar, EVOLUIR (edição) e responder — o produto
+    e a campanha de cupom tocam só o canal deles; nenhuma cópia nasce
+    (espelho_post vazio, nenhuma operação do espelho em curso) e nenhuma
+    mensagem nova sai no outro canal."""
+    casos = {
+        "produto": ([_produto(FADA_PROMOS, PRODUTO_15945), _produto(
+            FADA_CUPONS, "🔥 Fone Bluetooth X — baixou\n\n💵 R$ 89\n\nhttps://s.shopee.com.br/1d")],
+            PRINCIPAL, CANAL),
+        "campanha": ([_campanha(FADA_CUPONS, CAMPANHA_19409), _campanha(FADA_PROMOS, CAMPANHA_15945)],
+                     CANAL, PRINCIPAL),
+    }
+    for nome, (msgs, onde, outro) in casos.items():
+        out = {}
+
+        async def corpo(c, msgs=msgs):
+            await E.pub(msgs[0], score=4)
+            await E.pub(msgs[1], score=8)               # evolui (edição)
+            await E.drenar()
+            chave = E.principal_de(c, msgs[0])
+            respostas = _com_respostas(c)
+            await saida.responder(chave, "Ainda tem!")
+            await E.drenar()
+            out.update(chave=chave, respostas=respostas, espelho=_espelho_vazio(),
+                       cadeia=dict(espelho_cupons._cadeia), dono2=E.principal_de(c, msgs[1]))
+        c = E.cenario(corpo)
+        t = f"C18.{nome}"
+        edits = [op for op in c.ops_em(onde) if op[0] == "edit"]
+        r.check(c.ops_em(outro) == [] and not c.no_canal(outro), f"{t}.nada_no_outro_canal",
+                str(c.ops_em(outro)))
+        r.check(len([op for op in c.ops_em(onde) if op[0] == "novo"]) == 2 and edits
+                and out["dono2"] == out["chave"], f"{t}.um_post_editado_e_a_resposta",
+                f"{c.ops_em(onde)} {out['dono2']} {out['chave']}")
+        r.check(out["respostas"] == [(onde, canais.real(out["chave"]))],
+                f"{t}.resposta_so_no_canal_do_post", str(out["respostas"]))
+        r.check(out["espelho"] and out["cadeia"] == {}, f"{t}.sem_copia_do_espelho",
+                f"{out['espelho']} {out['cadeia']}")
+
+
+# ── C19 ────────────────────────────────────────────────────────────
+def test_C19_identidade_desconhecida_ou_ambigua_no_principal_sem_copia(r):
+    amz = "https://amazon.com/blackfriday?tag=fullpromotion02-20"
+    res = _onde({
+        "shopee_raiz": [E.msg(FADA_PROMOS, "🔥 Ofertas do dia\n\nhttps://s.shopee.com.br/raiz",
+                              urls_longas=["https://shopee.com.br/"])],
+        "duas_lives": [E.msg(FADA_PROMOS, "🔥 Lives de hoje\n\nhttps://s.shopee.com.br/l1\n"
+                             "https://s.shopee.com.br/l2",
+                             urls_longas=[LIVE_8388256, "https://live.shopee.com.br/live/8347349"])],
+        "amazon_outro_host": [E.msg(FADA_PROMOS, "🔥 Black Friday\n\nhttps://amzn.to/x1",
+                                    urls_longas=[amz], plat="amazon")],
+    })
+    for nome, (np, nc, chaves, _t) in res.items():
+        r.check(np == 1 and nc == 0 and chaves[0] is not None and chaves[0] > 0,
+                f"C19.{nome}.principal_sem_copia", f"{np} {nc} {chaves}")
+
+
+# ── C20 ────────────────────────────────────────────────────────────
+def test_C20_ofertas_convertidas_grupo_de_teste_passa_pela_deduplicacao(r):
+    """O grupo de TESTE do dono publica qualquer coisa — cupom sem código
+    inclusive (config.CRIADORES_CUPOM_SEM_CODIGO) —, sempre pela
+    deduplicação: a mesma oferta de outra fonte entra no MESMO post."""
+    res = _onde({
+        "cupom_sem_codigo": [E.rodada(OFERTAS_CONVERTIDAS, E.RICO_17525),
+                             E.rodada(E.FADA, E.RICO_17525)],
+        "produto": [E.msg(OFERTAS_CONVERTIDAS, E.PRODUTO_COM_CUPOM, urls_longas=[E.PRODUTO_URL],
+                          cupons=["FONE10"]),
+                    E.msg(FADA_PROMOS, E.PRODUTO_COM_CUPOM, urls_longas=[E.PRODUTO_URL],
+                          cupons=["FONE10"])],
+    })
+    np, nc, chaves, _t = res["cupom_sem_codigo"]
+    r.check(np == 0 and nc == 1 and len(set(chaves)) == 1 and chaves[0] < 0,
+            "C20.cupom_sem_codigo_um_post_no_canal_de_cupons", f"{np} {nc} {chaves}")
+    np, nc, chaves, _t = res["produto"]
+    r.check(np == 1 and nc == 0 and len(set(chaves)) == 1 and chaves[0] > 0,
+            "C20.produto_um_post_no_principal", f"{np} {nc} {chaves}")
+
+
+# ── C21 ────────────────────────────────────────────────────────────
+def test_C21_promotom_e_fumotom_a_mesma_oferta_e_um_post(r):
+    res = _onde({
+        "tv_na_live": [E.msg(PROMOTOM, TV_115973, urls_longas=[LIVE_8388256]),
+                       E.msg(FUMOTOM, TV_115973, urls_longas=[LIVE_8388256])],
+        "aoc": [E.msg(PROMOTOM, E.AOC32, urls_longas=[E.PRODUTO_URL, E.LIVE_URL]),
+                E.msg(FUMOTOM, E.AOC32, urls_longas=[E.PRODUTO_URL, E.LIVE_URL])],
+    })
+    for nome, (np, nc, chaves, _t) in res.items():
+        r.check(np == 1 and nc == 0 and len(set(chaves)) == 1 and chaves[0] > 0,
+                f"C21.{nome}.um_post_no_principal", f"{np} {nc} {chaves}")
 
 
 if __name__ == "__main__":
