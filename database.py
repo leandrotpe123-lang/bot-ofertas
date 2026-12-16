@@ -12,7 +12,7 @@
 #
 # Este arquivo é FACHADA: sem lógica, sem SQL, sem estado.
 #
-# Reexporta as 68 FUNÇÕES PÚBLICAS db_*. _db_conn e _db_lock NÃO são
+# Reexporta as 69 FUNÇÕES PÚBLICAS db_*. _db_conn e _db_lock NÃO são
 # reexportados: nenhum consumidor os acessa, e reexportá-los seria bug —
 # o import liga por VALOR e capturaria o None anterior a _init_db().
 from __future__ import annotations
@@ -57,6 +57,7 @@ from database_posts import (
     db_origem_set,
     db_origens_do_post,
     db_overlap_posts,
+    db_post_vivo,
     db_textos_que_exibem,
     db_posts_vivos_com_prefixo,
     db_posts_vivos_recentes,

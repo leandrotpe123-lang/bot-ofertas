@@ -87,7 +87,7 @@ from typing import Optional
 from telethon.errors import FloodWaitError
 
 import globals as g
-from database import (db_chaves_ocupadas, db_get_post, db_mover_post,
+from database import (db_chaves_ocupadas, db_get_post, db_mover_post, db_post_vivo,
                       db_transferencia, db_transferencia_abrir,
                       db_transferencia_apagada, db_transferencia_apagando,
                       db_transferencia_congelada, db_transferencia_copiada,
@@ -462,12 +462,14 @@ async def _transferir(antiga: int, alvo: str, identity: str) -> int:
         log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} sem o topo "
                         f"do canal novo a cópia não seria achável — fica")
         return antiga
-    # O post segue VIVO? (sem await daqui até o diário abrir: nenhuma fusão
-    # se intercala). Post fundido ou removido não muda de canal.
-    est = db_get_post(antiga)
-    if not est or est.get("fused_into") or est.get("delete_status"):
+    # O post segue VIVO — pela régua do banco (db_post_vivo: janela aberta,
+    # não fundido, sem remoção marcada)? Sem await daqui até o diário abrir:
+    # nenhuma fusão se intercala. Post expirado (estado final), fundido ou
+    # removido não vira mudança nova.
+    if not db_post_vivo(antiga, time.time()):
         log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} não está "
-                        f"mais vivo no banco — não muda de canal")
+                        f"mais vivo no banco (expirado, fundido ou com remoção marcada) — "
+                        f"não muda de canal")
         return antiga
     t = {"antiga": antiga, "canal": alvo, "nova": None, "fase": PEDIDA, "topo": topo,
          "assinatura": _assinatura(getattr(atual, "message", "")), "ts": time.time(),

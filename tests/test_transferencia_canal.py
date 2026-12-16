@@ -116,6 +116,20 @@ desvio; cada um com o controle sem a pendência; o BANCO conferido:
        mudança (o veredito é o de um mundo sem ele)
   T44  o post fundido durante o I/O da mudança não muda de canal
 
+AVALIAÇÃO E AUDITORIA × MUDANÇA PENDENTE; A VIDA DO POST (16/12) — em
+todas as fases abertas e no desvio; com o controle sem a pendência e a
+volta ao normal depois de resolvida; o BANCO conferido:
+  T45  avaliar() com o próprio ALVO em mudança: sem veredito sobre ele —
+       nem conflito registrado nem plano montado com ele; a rota da saída
+       decide a operação real
+  T46  auditar_composicao() com o RÓTULO em mudança: ele não volta ao grupo
+       como prova de cobertura nem gera conflito — o desfecho não depende
+       do que ele exibe
+  T47  só o post VIVO (janela aberta, não fundido, sem remoção marcada)
+       muda de canal: expirado, fundido ou com remoção — antes da chamada
+       ou durante o I/O dela — fica, sem diário, cópia, exclusão nem órfã;
+       com o banco fora na pergunta da vida, também fica
+
     python tests/test_transferencia_canal.py
 """
 import asyncio
@@ -2125,6 +2139,220 @@ def test_T44_post_fundido_durante_a_mudanca_nao_muda_de_canal(r):
     antiga, diario, ops, np_, nc = out["fim"]
     r.check(out["chave"] == antiga and diario == [] and ops == [] and np_ == 0 and nc == 1,
             "T44.post_morto_nao_muda", f"{out['chave']} {diario} {ops} {np_} {nc}")
+
+
+
+def _resolvida(antiga):
+    """A mudança resolvida (desfeita): a linha do diário fecha; memória e
+    desvio também."""
+    from database import db_transferencia_fechar
+    db_transferencia_fechar(antiga)
+    transferencia._fechado(antiga)
+
+
+def _veredito(v):
+    return (v.permitido, v.motivo, sorted(map(str, v.plano.fusoes)), list(v.plano.conflitos))
+
+
+# ── T45 ────────────────────────────────────────────────────────────
+def _avaliar_alvo(montar, alvo, exibidas, fase=None):
+    """avaliar() da escrita em `alvo` — com a mudança do PRÓPRIO alvo aberta
+    até `fase` (None = sem mudança) — e, depois de resolvida, de novo."""
+    out = {}
+
+    async def corpo(c):
+        mids, chaves = montar()
+        if fase is not None:
+            _pendente_no_banco(alvo, fase)
+        antes = _banco(mids, chaves)
+        out["v"] = _veredito(CV.avaliar(alvo, [f"shopee|{p}" for p in exibidas], 5,
+                                        chat="t", msg_id=1))
+        out["conflitos"] = _conflitos(alvo)
+        out["banco_igual"] = _banco(mids, chaves) == antes
+        if fase is not None:
+            _resolvida(alvo)
+            out["depois"] = _veredito(CV.avaliar(alvo, [f"shopee|{p}" for p in exibidas], 5,
+                                                 chat="t", msg_id=2))
+            out["conflitos_depois"] = _conflitos(alvo)
+    E.cenario(corpo, cli=_cliente())
+    return out
+
+
+def test_T45_avaliar_com_o_proprio_alvo_em_mudanca(r):
+    """O alvo em mudança não é avaliado: o veredito não bloqueia por ele nem
+    autoriza contando com a fusão dele (a consolidação o deixa de fora); nada
+    é gravado. Resolvida a mudança, o veredito volta a ser o de sempre."""
+    def conflito():        # 41071 {A,B} × a escrita de 41072 {A,C}: parcial
+        return [41071, 41072], (_produto_no_banco(41071, ["45A", "45B"])
+                                + _produto_no_banco(41072, ["45A", "45C"]))
+
+    def redundante():      # a escrita de 41074 {A,B} fica contida no 41073 {A,B,C}
+        return [41073, 41074], (_produto_no_banco(41073, ["46A", "46B", "46C"])
+                                + _produto_no_banco(41074, ["46A"]))
+    c1 = _avaliar_alvo(conflito, 41072, ["45A", "45C"])
+    r.check(c1["v"][0] is False and c1["v"][3] and len(c1["conflitos"]) == 1
+            and "shopee|45B" in c1["conflitos"][0], "T45.controle_bloqueia_e_registra", str(c1))
+    c2 = _avaliar_alvo(redundante, 41074, ["46A", "46B"])
+    r.check(c2["v"][0] is True and any("(41074, 41073" in f for f in c2["v"][2])
+            and c2["conflitos"] == [], "T45.controle_permite_pela_fusao_do_alvo", str(c2))
+    for fase in _FASES_ABERTAS:
+        o1 = _avaliar_alvo(conflito, 41072, ["45A", "45C"], fase)
+        r.check(o1["v"] == (True, "", [], []) and o1["conflitos"] == [] and o1["banco_igual"],
+                f"T45.{fase}.sem_conflito_nem_registro", str(o1))
+        r.check(o1["depois"] == c1["v"] and len(o1["conflitos_depois"]) == 1,
+                f"T45.{fase}.resolvida_volta_a_bloquear", str(o1))
+        o2 = _avaliar_alvo(redundante, 41074, ["46A", "46B"], fase)
+        r.check(o2["v"] == (True, "", [], []) and o2["conflitos"] == [] and o2["banco_igual"],
+                f"T45.{fase}.sem_plano_que_conte_com_a_fusao_dele", str(o2))
+        r.check(o2["depois"] == c2["v"] and o2["conflitos_depois"] == [],
+                f"T45.{fase}.resolvida_volta_o_plano", str(o2))
+
+
+# ── T46 ────────────────────────────────────────────────────────────
+_ROTULOS = {                       # o que o RÓTULO 41081 exibe → o controle
+    "cobre": ["47A", "47B", "47C"],        # prova de cobertura: sem conflito
+    "parcial": ["47A", "47C"],             # duplica A, exclusiva C: conflito
+    "falta": ["47A"],                      # B sem representação: conflito
+}
+
+
+def _auditar(rotulo_exibe, fase=None):
+    out = {}
+
+    async def corpo(c):
+        chaves = _produto_no_banco(41081, rotulo_exibe)
+        if fase is not None:
+            _pendente_no_banco(41081, fase)
+        antes = _banco([41081], chaves)
+        cand = ["shopee|47A", "shopee|47B"]
+        out["v"] = _veredito(CV.auditar_composicao(41081, cand, 5, chat="t", msg_id=1))
+        out["conflitos"] = _conflitos(41081)
+        out["banco_igual"] = _banco([41081], chaves) == antes
+        if fase is not None:
+            _resolvida(41081)
+            out["depois"] = _veredito(CV.auditar_composicao(41081, cand, 5, chat="t", msg_id=2))
+            out["conflitos_depois"] = _conflitos(41081)
+    E.cenario(corpo, cli=_cliente())
+    return out
+
+
+def test_T46_auditoria_com_o_rotulo_em_mudanca(r):
+    """O rótulo em mudança não volta ao grupo pela porta do `chave !=
+    rotulo`: nem como prova de que o candidato está coberto, nem como o
+    post com quem ele duplicaria. Prova pelo desfecho: com o rótulo em
+    mudança, a auditoria dá o MESMO resultado vazio qualquer que seja o que
+    ele exibe — no controle, o desfecho muda com isso."""
+    ctl = {k: _auditar(v) for k, v in _ROTULOS.items()}
+    r.check(ctl["cobre"]["conflitos"] == []
+            and any(f.startswith("(-1, 41081,") for f in ctl["cobre"]["v"][2]),
+            "T46.controle_o_rotulo_prova_a_cobertura", str(ctl["cobre"]))
+    r.check(len(ctl["parcial"]["conflitos"]) == 1 and len(ctl["falta"]["conflitos"]) == 1,
+            "T46.controle_o_rotulo_decide_o_conflito",
+            f"{ctl['parcial']['conflitos']} {ctl['falta']['conflitos']}")
+    for fase in _FASES_ABERTAS:
+        for nome, exibe in _ROTULOS.items():
+            o = _auditar(exibe, fase)
+            r.check(o["v"] == (True, "", [], []) and o["conflitos"] == [] and o["banco_igual"],
+                    f"T46.{fase}.{nome}.nao_volta_ao_grupo_nem_registra", str(o))
+            r.check(o["depois"] == ctl[nome]["v"]
+                    and len(o["conflitos_depois"]) == len(ctl[nome]["conflitos"]),
+                    f"T46.{fase}.{nome}.resolvida_volta_ao_controle", str(o))
+
+
+# ── T47 ────────────────────────────────────────────────────────────
+_SEM_VIDA = {                      # o post deixa de estar VIVO no banco
+    "expirado": ("janela_fim", lambda: time.time() - 1),     # o ciclo acabou
+    "fundido": ("fused_into", lambda: 99999),
+    "remocao_pendente": ("delete_status", lambda: "pendente"),
+    "remocao_falhou": ("delete_status", lambda: "falhou"),
+}
+
+
+def _matar(antiga, como):
+    coluna, valor = _SEM_VIDA[como]
+    with _db() as db:
+        db.execute(f"UPDATE post_estado SET {coluna}=? WHERE msg_id_dest=?", (valor(), antiga))
+
+
+def _vida_sem_banco(antiga):
+    """A pergunta da vida com o banco FORA: a função real do banco, com a
+    conexão levantando (o ramo de falha dela, não um dublê)."""
+    import database_posts as DP
+    real = transferencia.db_post_vivo
+
+    def pergunta(chave, agora):
+        conexao = DP._db
+
+        def fora():
+            raise sqlite3.OperationalError("disk I/O error")
+        DP._db = fora
+        try:
+            return real(chave, agora)
+        finally:
+            DP._db = conexao
+    return pergunta
+
+
+def _mudanca_de_post(como=None, quando="antes"):
+    """A campanha no canal de cupons é pedida no principal: o post `como`
+    (None = vivo; "banco_fora" = a pergunta da vida falha) — morto ANTES da
+    chamada ou no I/O que precede o diário."""
+    out = {}
+
+    async def corpo(c):
+        _n1_, _n2, antiga = await _campanha_no_canal_de_cupons(c)
+        if como in _SEM_VIDA and quando == "antes":
+            _matar(antiga, como)
+        recentes, vivo = saida.recentes, transferencia.db_post_vivo
+
+        async def morre_no_meio(canal, limite):
+            _matar(antiga, como)
+            return await recentes(canal, limite)
+        if como in _SEM_VIDA and quando == "no_meio":
+            saida.recentes = morre_no_meio
+        if como == "banco_fora":
+            transferencia.db_post_vivo = _vida_sem_banco(antiga)
+        estado = db_get_post(antiga)
+        ops = len(c.ops)
+        try:
+            out["chave"] = await transferencia.no_canal(antiga, canais.PRINCIPAL)
+        finally:
+            saida.recentes, transferencia.db_post_vivo = recentes, vivo
+        out["antiga"] = antiga
+        out["ops"] = [(cc, op) for _t, cc, op, _i in c.ops[ops:]]
+        out["diario"] = db_transferencias()
+        out["memoria"] = (dict(transferencia._EM_CURSO), dict(canais._DESVIO))
+        out["principal"], out["cupons"] = len(c.no_canal(PRINCIPAL)), len(c.no_canal(CANAL))
+        out["post_antiga"] = db_get_post(antiga)
+        out["post_chave"] = db_get_post(out["chave"])
+        out["estado_antes"] = estado
+        out["sem_orfa"] = _sem_orfa(c, _chaves_vivas() + [antiga])
+    E.cenario(corpo, cli=_cliente())
+    return out
+
+
+def test_T47_so_o_post_vivo_muda_de_canal(r):
+    vivo = _mudanca_de_post()
+    r.check(vivo["chave"] != vivo["antiga"] and vivo["chave"] > 0 and vivo["diario"] == []
+            and vivo["memoria"] == ({}, {}) and vivo["principal"] == 1 and vivo["cupons"] == 0
+            and vivo["post_antiga"] is None and vivo["post_chave"] is not None
+            and vivo["post_chave"]["texto"] == vivo["estado_antes"]["texto"]
+            and vivo["sem_orfa"][0], "T47.vivo_muda",
+            f"{vivo['chave']} {vivo['diario']} {vivo['principal']} {vivo['cupons']} "
+            f"{vivo['sem_orfa']}")
+    for como, quando in [(k, q) for k in _SEM_VIDA for q in ("antes", "no_meio")] + [
+            ("banco_fora", "antes")]:
+        o = _mudanca_de_post(como, quando)
+        antes, depois = o["estado_antes"], o["post_antiga"]
+        r.check(o["chave"] == o["antiga"] and o["diario"] == [] and o["memoria"] == ({}, {}),
+                f"T47.{como}.{quando}.sem_diario_nem_rota",
+                f"{o['chave']} {o['diario']} {o['memoria']}")
+        r.check(o["ops"] == [] and o["principal"] == 0 and o["cupons"] == 1 and o["sem_orfa"][0],
+                f"T47.{como}.{quando}.nada_copiado_nem_apagado_sem_orfa",
+                f"{o['ops']} {o['principal']} {o['cupons']} {o['sem_orfa']}")
+        r.check(depois is not None and depois["msg_id_dest"] == o["antiga"]
+                and depois["texto"] == antes["texto"],
+                f"T47.{como}.{quando}.post_fica_na_chave_antiga", str(depois))
 
 
 if __name__ == "__main__":

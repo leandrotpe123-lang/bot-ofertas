@@ -79,6 +79,23 @@ def db_get_post(msg_id_dest: int) -> Optional[dict]:
         log_db.error(f"❌ db_get_post: {e}")
     return None
 
+def db_post_vivo(msg_id_dest: int, agora: float) -> bool:
+    """[Canais] O post segue VIVO para ser OPERADO: a régua de toda leitura
+    de post vivo deste módulo (_VIVO_SQL: janela aberta e não fundido) e sem
+    remoção marcada (delete_status) — a mesma de db_posts_vivos_recentes e
+    db_transferir_lideranca. False também quando o banco falha: quem
+    pergunta não age sobre o que não provou. Uso: pipeline.transferencia
+    (post expirado, fundido ou removido não muda de canal)."""
+    try:
+        with _db() as db:
+            return db.execute(
+                f"SELECT 1 FROM post_estado WHERE msg_id_dest=? AND {_VIVO_SQL}"
+                " AND delete_status IS NULL", (int(msg_id_dest), agora)).fetchone() is not None
+    except Exception as e:
+        log_db.error(f"❌ db_post_vivo: {e}")
+        return False
+
+
 def db_overlap_posts(ofertas: list[str]) -> list[tuple[int, int]]:
     """Posts VIVOS que compartilham >=1 oferta com a lista dada, como
     (msg_id_dest, n_sobreposicao), ordenados por sobreposicao desc.

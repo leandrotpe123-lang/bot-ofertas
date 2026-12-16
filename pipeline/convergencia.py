@@ -54,9 +54,11 @@ o post do cupom X e o tiraria do canal de cupons.
 inclusive) fica FORA da convergência até ela fechar: não funde nem é
 fundido, não bloqueia nem cobre (`_grupo`); escrito em transferência não
 consolida; e, sob os locks, antes de qualquer db_fundir_posts, o plano é
-refeito sem quem ficou pendente na espera (`consolidar`). Nenhuma mutação
-automática do post enquanto a mudança não se resolve; resolvida, a próxima
-escrita converge como sempre.
+refeito sem quem ficou pendente na espera (`consolidar`). Nem é JULGADO
+(`_simular`): como alvo de avaliar() ou rótulo da auditoria, o veredito é
+adiado — permitido, sem plano e sem conflito gravado; a rota da saída decide
+a operação real. Nenhuma mutação automática do post enquanto a mudança não
+se resolve; resolvida, a próxima escrita converge como sempre.
 
 AUTORIDADE ÚNICA DA PERGUNTA "ISSO CRIA DUPLICIDADE ESTRUTURAL?"
   Sincronização, evolução, mídia, score e identidade PRODUZEM estado;
@@ -188,6 +190,17 @@ def _simular(chave: int, rotulo: int, exibidas, score: int, excluir: set,
              pendencia_basta: bool = False) -> Veredito:
     try:
         if not familia.fortes(exibidas):
+            return Veredito(True)
+        # [Canais] O post da escrita — o alvo de avaliar(), o rótulo da
+        # auditoria — com mudança de canal em aberto não é julgado: nem alvo,
+        # nem reinserido abaixo como prova de cobertura, nem conflito gravado.
+        # A rota (pipeline.saida → transferencia.preparar) decide a operação
+        # real; o veredito volta quando a mudança fechar. -1 = o post
+        # HIPOTÉTICO (renascimento, auditoria), nunca um post do banco.
+        if rotulo != -1 and transferencia.pendente(rotulo):
+            log_out.info(f"🧬 [VEREDITO_ADIADO] post:{rotulo} tem mudança de canal em "
+                         f"aberto — {motivo} não avaliado até ela fechar "
+                         f"(id={msg_id} chat={chat})")
             return Veredito(True)
         agora = time.time()
         comps, scores = _grupo(chave, exibidas, score, excluir, agora)
