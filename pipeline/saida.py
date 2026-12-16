@@ -39,7 +39,7 @@ CONTRATO DE AQUISIÇÃO — uma operação de saída, UMA aquisição:
       apagar_post                 ([Frente 8] remoção do post fundido)
       responder                   ([Comentários] resposta ao post do canal)
       operar                      ([Cupons] uma operação com nova tentativa)
-      ler_em, copiar_para, apagar_em, recentes
+      ler_em, ler_ids, copiar_para, apagar_em, recentes
                                   ([Canais] a mudança de canal — cada uma é
                                    UMA operação por `operar`; quem encadeia
                                    os passos é pipeline.transferencia)
@@ -59,7 +59,12 @@ CONTRATO DE AQUISIÇÃO — uma operação de saída, UMA aquisição:
 [Canais, 15/12/2026] O post vive no principal OU no canal de cupons
 (pipeline.canais): `msg_id_dest` das rotinas do POST é a CHAVE do post —
 negativa no canal de cupons — e é aqui, na fronteira com o Telegram, que
-ela vira (canal, id da mensagem). As rotinas com `destino=` explícito
+ela vira (canal, id da mensagem). ANTES de qualquer operação no post
+(edição, resposta, substituição, remoção), a ROTA é preparada
+(`_rota`: pipeline.transferencia.preparar, fora do semáforo): a mudança de
+canal em aberto vai ao desfecho que diz onde a mensagem está; rota incerta
+→ a operação não sai (falha como falharia sem o canal). As rotinas com
+`destino=` explícito
 (o espelho das cópias antigas, pipeline.espelho_cupons) seguem recebendo o
 id real da cópia, sem rota e sem log, como sempre.
 
@@ -177,6 +182,8 @@ async def responder(msg_id_dest: int, texto: str) -> object:
     PÚBLICA: adquire o _SEM_ENVIO UMA vez. Devolve a Message enviada (o id
     é a prova do fato) ou levanta."""
     from client import client
+    if not await _rota(msg_id_dest):
+        raise RuntimeError(f"post:{msg_id_dest} com a rota incerta (mudança de canal)")
     destino = _destino_do_post(msg_id_dest)
     async with config._SEM_ENVIO:
         return await client.send_message(
@@ -196,6 +203,15 @@ def _destino_do_canal(canal: str):
 def _destino_do_post(chave_post):
     """[Canais] O canal onde o post (a chave) vive."""
     return _destino_do_canal(canais.canal(chave_post))
+
+
+async def _rota(chave_post) -> bool:
+    """[Canais] Prepara a rota do post ANTES da operação (fora do
+    semáforo: o preparo pode ler o Telegram por `operar`). True = pode
+    operar; False = mudança de canal em aberto sem desfecho que diga onde
+    a mensagem está. Import tardio: pipeline.transferencia importa daqui."""
+    from pipeline import transferencia
+    return await transferencia.preparar(chave_post)
 
 
 async def _enviar_msg(texto: str, img, *, canal: str = canais.PRINCIPAL) -> object:
@@ -345,7 +361,11 @@ async def editar_msg(msg_id_dest: int, texto_novo: str,
 
     Assinatura idêntica à de _editar_inner_no_sem: esta função só
     acrescenta a aquisição, não interpreta nem altera parâmetro algum.
-    A vaga saiu: fim da fila da edição medida em curso (medicao_edicao)."""
+    A vaga saiu: fim da fila da edição medida em curso (medicao_edicao).
+    [Canais] A rota é preparada antes; incerta, a edição falha sem sair."""
+    if not await _rota(msg_id_dest):
+        log_out.error(f"❌ edit post:{msg_id_dest}: rota incerta (mudança de canal em aberto)")
+        return ResultadoEdicao(False, False)
     async with config._SEM_ENVIO:
         medicao_edicao.comecou()
         return await _editar_inner_no_sem(
@@ -357,7 +377,11 @@ async def editar_msg(msg_id_dest: int, texto_novo: str,
 async def editar_por_id(msg_id_dest: int, texto_novo: str,
                         imagem_nova=None) -> ResultadoEdicao:
     """Versão pública (com semáforo) pra callers externos que não
-    seguram _SEM_ENVIO. Delega pra _editar_inner_no_sem."""
+    seguram _SEM_ENVIO. Delega pra _editar_inner_no_sem. [Canais] A rota
+    é preparada antes; incerta, a edição falha sem sair."""
+    if not await _rota(msg_id_dest):
+        log_out.error(f"❌ edit post:{msg_id_dest}: rota incerta (mudança de canal em aberto)")
+        return ResultadoEdicao(False, False)
     async with config._SEM_ENVIO:
         return await _editar_inner_no_sem(
             msg_id_dest, texto_novo, imagem_nova
@@ -487,7 +511,12 @@ async def _substituir_post_com_midia(
     A SEMÂNTICA do fallback é preservada byte a byte: quem decide se
     ele acontece continua sendo d.permite_substituir, rebaixado por
     decidir() quando a política de mídia diz PRESERVA. Esta frente só
-    move a fronteira do limitador de I/O."""
+    move a fronteira do limitador de I/O. [Canais] A rota é preparada
+    antes; incerta, não substitui (o caller cai para a edição comum)."""
+    if not await _rota(msg_id_dest_antigo):
+        log_out.warning(f"⚠️ [SUBSTITUICAO_ABORTADA] post:{msg_id_dest_antigo} rota incerta "
+                        f"(mudança de canal em aberto) — não apaga nem reenvia")
+        return None
     async with config._SEM_ENVIO:
         return await _substituir_inner_no_sem(msg_id_dest_antigo, montada)
 
@@ -503,8 +532,11 @@ async def _substituir_post_com_midia(
 # ─────────────────────────────────────────────────────────────────
 async def apagar_post(msg_id_dest: int) -> bool:
     """Apaga a mensagem do post (a chave: no canal onde ele vive). True
-    quando o Telegram aceitou."""
+    quando o Telegram aceitou. [Canais] A rota é preparada antes; incerta,
+    levanta (quem chama — a remoção — tenta de novo)."""
     from client import client
+    if not await _rota(msg_id_dest):
+        raise RuntimeError(f"post:{msg_id_dest} com a rota incerta (mudança de canal)")
     destino = _destino_do_post(msg_id_dest)
     apagados_pelo_worker.marcar(msg_id_dest)     # [Frente M] não é do dono
     async with config._SEM_ENVIO:
@@ -550,6 +582,13 @@ async def ler_em(canal: str, msg_id: int):
     Leitura: falha de conexão tenta de novo; o resto sobe."""
     destino = _destino_do_canal(canal)
     return await operar(lambda c: c.get_messages(destino, ids=int(msg_id)))
+
+
+async def ler_ids(canal: str, ids: list):
+    """As mensagens `ids` do `canal`, numa chamada (até 100; o Telegram
+    devolve None para o id que não existe). Leitura."""
+    destino = _destino_do_canal(canal)
+    return await operar(lambda c: c.get_messages(destino, ids=[int(i) for i in ids]))
 
 
 async def copiar_para(canal: str, mensagem):

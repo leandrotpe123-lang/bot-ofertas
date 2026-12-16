@@ -648,30 +648,36 @@ def db_mover_post(antiga: int, nova: int) -> bool:
 # (pipeline.transferencia). Uma linha por post EM mudança, escrita ANTES de
 # cada passo no Telegram; some quando a mudança termina (db_mover_post, na
 # mesma transação da troca de chave) ou é desfeita (db_transferencia_fechar).
-#   pedida  — gravada antes da cópia (a cópia pode ou não ter saído);
-#   copiada — a cópia `nova` existe; o antigo só é apagado DEPOIS disto;
-#   apagada — o antigo saiu com prova; falta só a troca de chave;
+#   pedida   — gravada antes da cópia (a cópia pode ou não ter saído); `topo`
+#              é o maior id do canal novo ANTES dela: a cópia, se saiu, está
+#              acima dele;
+#   copiada  — a cópia `nova` existe; o worker AINDA NÃO pediu a exclusão do
+#              antigo (se o antigo sumiu, não foi o worker);
+#   apagando — gravada ANTES de pedir a exclusão do antigo;
+#   apagada  — o antigo saiu com prova; falta só a troca de chave;
 #   desfazer — a mudança não acontece; falta só a cópia sair.
 # Cada escritor devolve False sem gravar (nunca levanta): sem o registro,
 # quem chama não dá o passo seguinte no Telegram.
 # ─────────────────────────────────────────────────────────────────
-_COLS_TRANSFERENCIA = "antiga, canal, nova, fase, assinatura, ts, tentativas"
+_COLS_TRANSFERENCIA = "antiga, canal, nova, fase, assinatura, ts, tentativas, topo"
 
 
 def _transferencia_dict(row) -> dict:
     return {"antiga": row[0], "canal": row[1], "nova": row[2], "fase": row[3],
-            "assinatura": row[4], "ts": row[5], "tentativas": row[6]}
+            "assinatura": row[4], "ts": row[5], "tentativas": row[6], "topo": row[7]}
 
 
-def db_transferencia_abrir(antiga: int, canal: str, assinatura: str, ts: float) -> bool:
+def db_transferencia_abrir(antiga: int, canal: str, assinatura: str, ts: float,
+                           topo: Optional[int] = None) -> bool:
     """Grava a mudança PEDIDA. False: já há uma mudança deste post em
     aberto, ou o banco falhou."""
     try:
         with _db() as db:
             cur = db.execute(
                 "INSERT OR IGNORE INTO post_transferencia(antiga, canal, nova, fase,"
-                " assinatura, ts) VALUES(?,?,NULL,'pedida',?,?)",
-                (int(antiga), str(canal), str(assinatura), float(ts)))
+                " assinatura, ts, topo) VALUES(?,?,NULL,'pedida',?,?,?)",
+                (int(antiga), str(canal), str(assinatura), float(ts),
+                 None if topo is None else int(topo)))
         return cur.rowcount == 1
     except Exception as e:
         log_db.error(f"❌ db_transferencia_abrir {antiga}: {e}")
@@ -691,13 +697,28 @@ def db_transferencia_copiada(antiga: int, nova: int) -> bool:
         return False
 
 
+def db_transferencia_apagando(antiga: int) -> bool:
+    """O worker VAI pedir a exclusão do antigo (gravado antes do pedido).
+    Só a partir de 'copiada'."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "UPDATE post_transferencia SET fase='apagando'"
+                " WHERE antiga=? AND fase='copiada'", (int(antiga),))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_apagando {antiga}: {e}")
+        return False
+
+
 def db_transferencia_apagada(antiga: int) -> bool:
-    """O antigo saiu com prova. Só a partir de 'copiada'."""
+    """O antigo saiu (com prova, ou sumiu depois do pedido do worker). Só a
+    partir de 'apagando'."""
     try:
         with _db() as db:
             cur = db.execute(
                 "UPDATE post_transferencia SET fase='apagada'"
-                " WHERE antiga=? AND fase='copiada'", (int(antiga),))
+                " WHERE antiga=? AND fase='apagando'", (int(antiga),))
         return cur.rowcount == 1
     except Exception as e:
         log_db.error(f"❌ db_transferencia_apagada {antiga}: {e}")
@@ -711,7 +732,8 @@ def db_transferencia_desfazer(antiga: int) -> bool:
         with _db() as db:
             cur = db.execute(
                 "UPDATE post_transferencia SET fase='desfazer'"
-                " WHERE antiga=? AND fase IN ('pedida','copiada','desfazer')", (int(antiga),))
+                " WHERE antiga=? AND fase IN ('pedida','copiada','apagando','desfazer')",
+                (int(antiga),))
         return cur.rowcount == 1
     except Exception as e:
         log_db.error(f"❌ db_transferencia_desfazer {antiga}: {e}")
@@ -779,7 +801,9 @@ def db_chaves_ocupadas(chaves) -> Optional[set]:
 
 
 def db_transferencias() -> list:
-    """Todas as mudanças em aberto, as mais antigas primeiro."""
+    """Todas as mudanças em aberto, as mais antigas primeiro. LEVANTA na
+    falha: diário ilegível não se confunde com diário vazio (o boot não
+    sobe sem ele — pipeline.transferencia.carregar)."""
     try:
         with _db() as db:
             rows = db.execute(f"SELECT {_COLS_TRANSFERENCIA} FROM post_transferencia"
@@ -787,7 +811,7 @@ def db_transferencias() -> list:
         return [_transferencia_dict(r) for r in rows]
     except Exception as e:
         log_db.error(f"❌ db_transferencias: {e}")
-        return []
+        raise
 
 
 def db_remover_post(msg_id_dest: int):

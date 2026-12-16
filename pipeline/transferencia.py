@@ -1,68 +1,67 @@
 """
 Transferência — o post que MUDA DE CANAL, de forma recuperável
-(revisão da MR !58, 15/12/2026).
+(revisões da MR !58, 15 e 16/12/2026).
 
 POR QUE EXISTE: mudar o post de canal (pipeline.canais: a natureza dele
-mudou, cupom ↔ produto — o caso medido é o 46738, 12/12/2026) são três
-passos em dois sistemas sem transação comum: COPIAR o que está no ar para o
-canal novo, APAGAR o antigo (Telegram) e TROCAR A CHAVE no banco
+mudou, cupom ↔ produto — o caso medido é o 46738, 12/12/2026) são passos em
+dois sistemas sem transação comum: COPIAR o que está no ar para o canal
+novo, APAGAR o antigo (Telegram) e TROCAR A CHAVE no banco
 (database.db_mover_post). Uma queda ou falha entre eles deixava a cópia
-órfã (copiou e não registrou), o mesmo post nos dois canais (copiou e não
-apagou) ou — o caso da revisão — o banco apontando para a mensagem apagada
-(apagou e a troca de chave falhou): a edição, o comentário e a exclusão
-seguintes iam para uma mensagem que não existe, e a conferência a tomaria
-por exclusão do dono.
+órfã, o mesmo post nos dois canais ou o banco apontando para a mensagem
+apagada (a edição, o comentário e a exclusão iam para o vazio, e a
+conferência tomaria o post por apagado pelo dono).
 
-COMO: um DIÁRIO no banco (post_transferencia, uma linha por post em
-mudança), escrito ANTES de cada passo no Telegram:
-  pedida  — gravada antes da cópia (a assinatura do texto copiado e a hora);
-  copiada — a cópia existe (`nova`); o antigo SÓ é apagado depois disto;
-  apagada — o antigo saiu com PROVA (saida.exclusao_provada);
-  desfazer — decidido que a mudança NÃO acontece (o antigo ficou no ar, ou
-             o dono o apagou): só falta a cópia sair — gravado ANTES de
-             retirá-la, para que uma queda no meio não a "conclua".
-A linha some quando a mudança TERMINA (db_mover_post troca a chave em todo
-o banco e fecha a linha na MESMA transação) ou é DESFEITA. A memória do
-processo (`_EM_CURSO`) anda à frente do banco: o passo já dado no Telegram
-cuja gravação falhou é conhecido aqui até a linha fechar.
+O DIÁRIO (post_transferencia, uma linha por post em mudança) é gravado
+ANTES de cada passo no Telegram — nenhuma ação irreversível sem o estado
+que a explica já no banco:
+  pedida   — antes da cópia; guarda a assinatura do texto e o TOPO do canal
+             novo (a cópia, se saiu, tem id acima dele);
+  copiada  — a cópia existe (`nova`). O worker AINDA NÃO pediu a exclusão
+             do antigo: se o antigo sumiu, não foi o worker;
+  apagando — antes de pedir a exclusão do antigo (que só é pedida com o
+             antigo relido no ar);
+  apagada  — o antigo saiu: com prova (saida.exclusao_provada) ou sumido
+             depois do pedido do worker com a cópia no ar;
+  desfazer — a mudança NÃO acontece (o antigo ficou no ar, ou o dono o
+             apagou): falta só a cópia sair. Sem esta fase gravada, a cópia
+             NÃO sai — a memória do processo não vale depois de um reinício.
+A linha some quando a mudança termina (db_mover_post troca a chave em todo
+o banco e fecha a linha na MESMA transação) ou quando o desfazer termina.
 
-GARANTIAS:
-  · a publicação nunca some: o antigo só sai depois de a cópia existir e
-    estar no diário; delete sem prova → o Telegram é lido (ausência
-    confirmada duas vezes) antes de qualquer decisão;
-  · nunca o mesmo post nos dois canais: a cópia que não pode seguir (o
-    antigo ficou no ar) é retirada; a cópia de uma queda antes do registro
-    dela ('pedida') é achada pela assinatura entre as mensagens recentes do
-    canal novo e retirada;
-  · o banco nunca aponta para mensagem inexistente sem rota: na fase
-    'apagada', o DESVIO (canais.desviar) leva toda a fronteira com o
-    Telegram — edição, resposta, substituição, remoção, conferência — da
-    chave antiga para a mensagem que existe, até a troca de chave; a
-    conferência de exclusão (pipeline.post_apagado) não julga post com
-    mudança em aberto;
-  · idempotente: cada retomada relê o diário e o Telegram e repete só o
-    que falta; db_mover_post repetido é no-op.
+A ROTA antes de QUALQUER operação externa no post: `preparar` — chamada por
+pipeline.saida (edição, resposta, substituição, remoção) e pela conferência
+(pipeline.post_apagado) — resolve a fase em aberto do post ANTES do I/O,
+sem trocar a chave (quem chama pode estar sob o lock do post): na
+'apagada', o DESVIO (canais.desviar) leva a fronteira para a mensagem que
+existe; numa fase de dúvida, o Telegram é lido e a mudança vai a um
+desfecho. Rota incerta (o Telegram não respondeu) → a operação não sai.
 
-RETOMADA (sob o lock do POST): a cada ciclo da conferência do destino
-(post_apagado.conferir — o 1º, 60 s depois do boot) e no começo de toda
-escrita de conteúdo do post (`no_canal`). No boot, `carregar` refaz o
-desvio das linhas 'apagada' antes dos handlers (main._preparar_processo).
-Por fase:
-  apagada → db_mover_post (só banco);
-  copiada → lê o antigo: saiu → segue como 'apagada'; está no ar → a cópia
-            sai e a linha fecha (o post fica onde estava);
-  pedida  → a cópia achada pela assinatura sai; a linha fecha;
-  desfazer → a cópia (a conhecida, ou a achada pela assinatura) sai; a
-            linha fecha — nunca vira conclusão, nem se o antigo sumiu.
-A mudança DESFEITA deixa o post onde estava — consistente; o canal certo
-volta a ser avaliado na próxima escrita de conteúdo dele.
+DESFECHOS (`_resolver`, sob a trava da mudança):
+  apagada  → desvio; quem segura o lock do post troca a chave;
+  pedida / desfazer → desfaz: a cópia conhecida, ou as achadas pela
+             assinatura em TODO o intervalo acima do topo, sai; sem prova
+             do intervalo inteiro, fica pendente;
+  copiada  → desfaz sempre (o antigo no ar → fica nele; sumido → foi o
+             dono: nunca conclui);
+  apagando → antigo no ar → desfaz; antigo sumido e cópia no ar → a
+             exclusão foi a do worker: conclui (o caso da queda logo depois
+             do delete); os dois sumidos → desfaz (nada a adotar).
+Ausência só vale lida DUAS vezes. A conferência de exclusão não julga post
+com mudança em aberto.
 
-LIMITES: a busca da cópia órfã olha as _BUSCA mensagens mais novas do canal
-novo — uma retomada muito atrasada num canal movimentado pode não achá-la
-(fica no log); o dono que apaga o antigo no mesmo instante em que a
-exclusão do worker fica sem resposta não é distinguível dela (o post segue
-na cópia); um delete que o Telethon reenvie DEPOIS de uma leitura que viu o
-antigo no ar também não (o mesmo limite de pipeline.post_apagado).
+QUANDO: `preparar` antes de cada operação; `no_canal` no começo de toda
+escrita de conteúdo do post; `retomar` a cada ciclo da conferência do
+destino; `carregar` no boot, ANTES de conectar ao Telegram — diário
+ilegível para o boot (main._preparar_processo).
+
+LIMITE (o único estado em que o Telegram e o banco não distinguem dono e
+worker): o dono apaga o antigo nos milissegundos entre a releitura e o
+delete do worker (pts_count 0), a decisão de desfazer não grava, e o
+processo reinicia antes de o banco voltar — o diário diz 'apagando', o
+antigo sumiu e a cópia está no ar, exatamente como na queda logo depois do
+delete do worker: a cópia segue como o post (o lado que não perde a
+publicação; o mesmo de pipeline.post_apagado). Sem o reinício, nada disso:
+a decisão fica na memória e é regravada a cada retomada até o banco aceitar.
 """
 from __future__ import annotations
 
@@ -75,23 +74,36 @@ from telethon.errors import FloodWaitError
 
 import globals as g
 from database import (db_chaves_ocupadas, db_get_post, db_mover_post,
-                      db_transferencia, db_transferencia_abrir, db_transferencia_apagada,
-                      db_transferencia_copiada, db_transferencia_desfazer,
-                      db_transferencia_fechar, db_transferencia_tentou, db_transferencias)
+                      db_transferencia_abrir, db_transferencia_apagada,
+                      db_transferencia_apagando, db_transferencia_copiada,
+                      db_transferencia_desfazer, db_transferencia_fechar,
+                      db_transferencia_tentou, db_transferencias)
 from logger import log_out
 from pipeline import apagados_pelo_worker, canais, exclusao, saida
 
-__all__ = ["no_canal", "retomar", "carregar", "pendente",
-           "PEDIDA", "COPIADA", "APAGADA", "DESFAZER"]
+__all__ = ["no_canal", "preparar", "retomar", "carregar", "pendente",
+           "PEDIDA", "COPIADA", "APAGANDO", "APAGADA", "DESFAZER"]
 
-PEDIDA, COPIADA, APAGADA, DESFAZER = "pedida", "copiada", "apagada", "desfazer"
+PEDIDA, COPIADA, APAGANDO, APAGADA, DESFAZER = (
+    "pedida", "copiada", "apagando", "apagada", "desfazer")
 
-_BUSCA = 100          # mensagens mais novas do canal novo examinadas atrás da cópia órfã
-_MARGEM_S = 120.0     # a cópia não é anterior ao pedido menos isto (relógios)
+_LOTE = 100           # ids por leitura na busca da cópia (o teto da chamada)
 _CONFIRMAR_S = 2.0    # ausência só vale lida duas vezes (como post_apagado)
 
-# antiga → estado da mudança (o mesmo dict do diário), à frente do banco.
+# Toda mudança em aberto (antiga → estado). O boot carrega do banco; cada
+# passo atualiza aqui e grava lá. É a fonte da rota e da guarda; a garantia
+# depois de um reinício é só o banco.
 _EM_CURSO: dict = {}
+# antiga → asyncio.Lock: um passo por vez em cada mudança. Nunca se espera
+# o lock do post segurando esta trava (a ordem é POST → TRAVA).
+_TRAVAS: dict = {}
+
+
+def _trava(antiga: int) -> asyncio.Lock:
+    t = _TRAVAS.get(antiga)
+    if t is None:
+        t = _TRAVAS[antiga] = asyncio.Lock()
+    return t
 
 
 def _assinatura(texto) -> str:
@@ -106,12 +118,24 @@ def pendente(chave) -> bool:
         k = int(chave)
     except (TypeError, ValueError):
         return False
-    return k in _EM_CURSO or canais.desviado(k) or db_transferencia(k) is not None
+    return k in _EM_CURSO or canais.desviado(k)
 
 
-def _estado(antiga: int) -> Optional[dict]:
-    t = _EM_CURSO.get(antiga)
-    return t if t is not None else db_transferencia(antiga)
+def _gravou(fn, *args) -> bool:
+    """Uma escrita do diário: True só se gravou (exceção = não gravou)."""
+    try:
+        return bool(fn(*args))
+    except Exception as e:                              # noqa: BLE001
+        log_out.error(f"❌ [MUDANCA_DE_CANAL] {getattr(fn, '__name__', fn)}: "
+                      f"{type(e).__name__}: {e}")
+        return False
+
+
+def _tentou(antiga: int) -> None:
+    try:
+        db_transferencia_tentou(antiga)
+    except Exception:                                   # noqa: BLE001
+        pass
 
 
 def _fechado(antiga: int) -> None:
@@ -158,6 +182,64 @@ async def _existe(canal: str, msg_id: int) -> Optional[bool]:
     return False
 
 
+async def _topo(canal: str) -> Optional[int]:
+    """O maior id no ar no `canal` (0: vazio); None = não se sabe."""
+    try:
+        msgs = await saida.recentes(canal, 1)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:                              # noqa: BLE001
+        log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] topo de {canal}: {type(e).__name__}: {e}")
+        return None
+    if not isinstance(msgs, (list, tuple)):
+        return None
+    ms = [m for m in msgs if m is not None]
+    if not ms:
+        return 0
+    i = getattr(ms[0], "id", None)
+    return i if isinstance(i, int) and not isinstance(i, bool) else None
+
+
+async def _copias_no_intervalo(t: dict) -> Optional[list]:
+    """As cópias desta mudança que saíram sem registro: as mensagens do
+    canal novo com id ACIMA do topo gravado (TODAS, em lotes por id) e a
+    assinatura do texto copiado, que o banco não conhece. None = o
+    intervalo inteiro não foi provado (leitura falhou, resposta estranha,
+    banco sem leitura): nada sai e a mudança fica pendente."""
+    canal, topo = t["canal"], t.get("topo")
+    if topo is None:
+        return None
+    agora = await _topo(canal)
+    if agora is None:
+        return None
+    candidatas = []
+    for ini in range(int(topo) + 1, agora + 1, _LOTE):
+        ids = list(range(ini, min(ini + _LOTE, agora + 1)))
+        try:
+            msgs = await saida.ler_ids(canal, ids)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:                          # noqa: BLE001
+            log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] busca da cópia em {canal} "
+                            f"({ids[0]}–{ids[-1]}): {type(e).__name__}: {e}")
+            return None
+        if not isinstance(msgs, (list, tuple)):
+            return None
+        pedidos = set(ids)
+        for m in msgs:
+            if m is None:
+                continue
+            mid = getattr(m, "id", None)
+            if not isinstance(mid, int) or isinstance(mid, bool) or mid not in pedidos:
+                return None
+            if _assinatura(getattr(m, "message", "")) == t["assinatura"]:
+                candidatas.append(canais.chave(canal, mid))
+    ocupadas = db_chaves_ocupadas(candidatas)
+    if ocupadas is None:
+        return None
+    return [k for k in candidatas if k not in ocupadas]
+
+
 async def _retirar(canal: str, chave_copia: int) -> bool:
     """Tira do `canal` a cópia `chave_copia` feita pela mudança. True = ela
     não está mais no ar (exclusão provada, ou a leitura confirma)."""
@@ -176,11 +258,12 @@ async def _retirar(canal: str, chave_copia: int) -> bool:
 
 
 # ─────────────────────────────────────────────────────────────────
-# Os desfechos
+# Os desfechos (sob a trava da mudança)
 # ─────────────────────────────────────────────────────────────────
 def _concluir(antiga: int, t: dict, identity: str = "", via: str = "") -> int:
     """Fase 'apagada': o antigo já saiu; falta a troca de chave (banco).
-    Devolve a chave em vigor — a nova, ou a antiga com o desvio ativo."""
+    SÓ com o lock do post. Devolve a chave em vigor — a nova, ou a antiga
+    com o desvio ativo."""
     nova = int(t["nova"])
     canais.desviar(antiga, nova)        # a fronteira vai para a mensagem que existe
     try:
@@ -203,7 +286,7 @@ def _concluir(antiga: int, t: dict, identity: str = "", via: str = "") -> int:
             log_out.info(f"🔀 [MUDOU_DE_CANAL] {_rotulo(identity)}post:{antiga} "
                          f"({canais.canal_da_chave(antiga)}) → post:{nova} ({t['canal']}){via}")
         return nova
-    db_transferencia_tentou(antiga)
+    _tentou(antiga)
     log_out.error(f"❌ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} saiu do ar e "
                   f"post:{nova} entrou, mas o banco não trocou a chave — mudança PENDENTE "
                   f"(fase apagada): a rota segue para post:{nova} até a retomada{via}")
@@ -211,115 +294,99 @@ def _concluir(antiga: int, t: dict, identity: str = "", via: str = "") -> int:
 
 
 async def _desfazer(antiga: int, t: dict, identity: str, motivo: str) -> int:
-    """A mudança não acontece: a cópia sai, a linha fecha e o post fica onde
-    estava. `t["do_dono"]`: o antigo já não existia quando o worker foi
-    apagá-lo — a exclusão é do DONO e vai, depois, à conferência por id (a
-    de sempre), em vez de a cópia ressuscitar o post no outro canal."""
-    t["fase"] = DESFAZER                 # decidido: nunca mais vira conclusão
-    _EM_CURSO[antiga] = t
-    db_transferencia_desfazer(antiga)    # falhou: a memória segura neste processo
-    if not await _retirar(t["canal"], int(t["nova"])):
-        db_transferencia_tentou(antiga)
+    """A mudança não acontece: a decisão é GRAVADA ('desfazer') e só então
+    a cópia sai e a linha fecha; o post fica onde estava. Sem a gravação,
+    nada irreversível: a cópia fica, a mudança segue pendente e a decisão é
+    regravada na próxima retomada. `do_dono`: o antigo sumiu sem o worker —
+    depois do fechamento, a conferência por id (a de sempre) julga."""
+    t = dict(t, fase=DESFAZER)
+    _EM_CURSO[antiga] = t                # este processo segue desfazendo
+    if not _gravou(db_transferencia_desfazer, antiga):
+        _tentou(antiga)
         log_out.error(f"❌ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} {motivo}; "
-                      f"a cópia post:{t['nova']} ainda está no ar — próxima retomada")
+                      f"a decisão de desfazer não gravou — a cópia fica até gravar")
         return antiga
-    if db_transferencia_fechar(antiga):
-        _fechado(antiga)
+    if t.get("nova") is not None:
+        alvos = [int(t["nova"])]
+    else:
+        alvos = await _copias_no_intervalo(t)
+        if alvos is None:
+            _tentou(antiga)
+            log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} {motivo}; "
+                            f"a busca da cópia não cobriu o intervalo — próxima retomada")
+            return antiga
+    for k in alvos:
+        if not await _retirar(t["canal"], k):
+            _tentou(antiga)
+            log_out.error(f"❌ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} {motivo}; "
+                          f"a cópia post:{k} ainda está no ar — próxima retomada")
+            return antiga
+    if not _gravou(db_transferencia_fechar, antiga):
+        return antiga                    # desfeita no Telegram; a linha fecha depois
+    _fechado(antiga)
     if t.get("do_dono"):
         apagados_pelo_worker.suspeitar(antiga, "MUDANCA_DE_CANAL")
+    retiradas = ", ".join(f"post:{k}" for k in alvos) or "nenhuma"
     log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} {motivo}; "
-                    f"a cópia post:{t['nova']} saiu — fica no canal de antes")
+                    f"cópia retirada: {retiradas} — fica no canal de antes")
     return antiga
 
 
-async def _decidir_copiada(antiga: int, t: dict, identity: str, via: str) -> int:
-    """Fase 'copiada': a cópia existe; o antigo saiu ou não? O Telegram diz."""
-    existe = await _existe(canais.canal_da_chave(antiga), canais.id_da_chave(antiga))
-    if existe is None:
-        db_transferencia_tentou(antiga)
-        log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} sem leitura "
-                        f"do antigo — próxima retomada")
-        return antiga
-    if existe is False:
-        # O delete entrou (só a resposta ou a gravação se perdeu): segue.
-        t = dict(t, fase=APAGADA)
-        _EM_CURSO[antiga] = t
-        db_transferencia_apagada(antiga)
-        return _concluir(antiga, t, identity, via)
-    apagados_pelo_worker.desmarcar(antiga)   # o worker NÃO apagou o antigo
-    return await _desfazer(antiga, t, identity, f"o antigo segue no ar{via}")
-
-
-async def _desfazer_pedida(antiga: int, t: dict, identity: str, via: str) -> int:
-    """Fase 'pedida': a cópia pode ter saído sem registro. Ela é achada pela
-    assinatura entre as mensagens mais novas do canal novo — que não sejam
-    post do banco nem a cópia de outra mudança — e sai; a linha fecha."""
-    canal = t["canal"]
-    try:
-        msgs = await saida.recentes(canal, _BUSCA)
-    except asyncio.CancelledError:
-        raise
-    except Exception as e:                              # noqa: BLE001
-        db_transferencia_tentou(antiga)
-        log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} busca da "
-                        f"cópia: {type(e).__name__}: {e} — próxima retomada")
-        return antiga
-    candidatas = []
-    for m in msgs or []:
-        mid = getattr(m, "id", None)
-        if not isinstance(mid, int) or isinstance(mid, bool):
-            continue
-        data = getattr(m, "date", None)
-        if data is not None and data.timestamp() < float(t["ts"]) - _MARGEM_S:
-            continue
-        if _assinatura(getattr(m, "message", "")) != t["assinatura"]:
-            continue
-        candidatas.append(canais.chave(canal, mid))
-    # Só retira o que o banco PROVA não conhecer: sem a leitura, nada sai.
-    ocupadas = db_chaves_ocupadas(candidatas)
-    if ocupadas is None:
-        db_transferencia_tentou(antiga)
-        log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} sem leitura "
-                        f"do banco na busca da cópia — próxima retomada")
-        return antiga
-    orfas = [k for k in candidatas if k not in ocupadas]
-    for k in orfas:
-        if not await _retirar(canal, k):
-            db_transferencia_tentou(antiga)
-            log_out.error(f"❌ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} a cópia "
-                          f"órfã post:{k} ainda está no ar — próxima retomada")
-            return antiga
-        log_out.warning(f"🧹 [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} cópia "
-                        f"órfã post:{k} retirada{via}")
-    if db_transferencia_fechar(antiga):
-        _fechado(antiga)
-    log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} mudança "
-                    f"interrompida antes do registro da cópia — fica no canal de antes{via}")
-    return antiga
-
-
-async def _retomar_um(antiga: int, identity: str = "", via: str = "") -> int:
-    """[sob o lock do POST `antiga`] Leva a mudança em aberto a um desfecho
-    (ou a deixa para a próxima retomada). Devolve a chave em vigor."""
-    t = _estado(antiga)
+async def _resolver(antiga: int, identity: str = "", via: str = "",
+                    concluir: bool = False) -> tuple:
+    """[sob a trava da mudança] Leva a mudança em aberto ao desfecho que o
+    diário e o Telegram permitem. `concluir` só com o lock do post (troca
+    a chave). Devolve (chave em vigor, rota certa)."""
+    t = _EM_CURSO.get(antiga)
     if t is None:
         canais.desfazer_desvio(antiga)
-        return antiga
-    if t.get("fase") == APAGADA:
-        return _concluir(antiga, t, identity, via)
-    if t.get("fase") == DESFAZER:
-        if t.get("nova") is not None:
-            return await _desfazer(antiga, t, identity, f"desfazendo{via}")
-        return await _desfazer_pedida(antiga, t, identity, via)
-    if t.get("fase") == COPIADA and t.get("nova") is not None:
-        return await _decidir_copiada(antiga, t, identity, via)
-    return await _desfazer_pedida(antiga, t, identity, via)
+        return antiga, True
+    fase = t.get("fase")
+    if fase == APAGADA:
+        canais.desviar(antiga, int(t["nova"]))
+        return (_concluir(antiga, t, identity, via) if concluir else antiga), True
+    if fase in (PEDIDA, DESFAZER) or t.get("nova") is None:
+        return await _desfazer(antiga, t, identity, f"desfazendo{via}"), True
+    velho = await _existe(canais.canal_da_chave(antiga), canais.id_da_chave(antiga))
+    if fase == COPIADA:
+        if velho is None:
+            _tentou(antiga)                  # o worker nunca pediu a exclusão: a rota é o antigo
+            return antiga, True
+        motivo = "o antigo segue no ar" if velho else "o antigo sumiu sem o worker (dono)"
+        return await _desfazer(antiga, dict(t, do_dono=velho is False), identity,
+                               f"{motivo}{via}"), True
+    # APAGANDO: a exclusão do antigo foi pedida; o resultado não se sabe.
+    if velho is None:
+        _tentou(antiga)
+        log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} sem leitura "
+                        f"do antigo — rota incerta até a próxima tentativa{via}")
+        return antiga, False
+    if velho:
+        apagados_pelo_worker.desmarcar(antiga)   # o worker NÃO apagou o antigo
+        return await _desfazer(antiga, t, identity, f"a exclusão pedida não saiu{via}"), True
+    nova = int(t["nova"])
+    copia = await _existe(t["canal"], canais.id_da_chave(nova))
+    if copia is None:
+        _tentou(antiga)
+        return antiga, False
+    if copia is False:
+        return await _desfazer(antiga, dict(t, do_dono=True), identity,
+                               f"o antigo e a cópia sumiram{via}"), True
+    log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} o antigo sumiu "
+                    f"depois da exclusão pedida pelo worker (sem a resposta) — segue em "
+                    f"post:{nova}{via}")
+    t = dict(t, fase=APAGADA)
+    _EM_CURSO[antiga] = t
+    _gravou(db_transferencia_apagada, antiga)
+    canais.desviar(antiga, nova)
+    return (_concluir(antiga, t, identity, via) if concluir else antiga), True
 
 
 # ─────────────────────────────────────────────────────────────────
 # A mudança
 # ─────────────────────────────────────────────────────────────────
 async def _transferir(antiga: int, alvo: str, identity: str) -> int:
+    """[sob o lock do post e a trava da mudança]"""
     canal_antigo, real_antigo = canais.canal_da_chave(antiga), canais.id_da_chave(antiga)
     try:
         atual = await saida.ler_em(canal_antigo, real_antigo)
@@ -333,11 +400,16 @@ async def _transferir(antiga: int, alvo: str, identity: str) -> int:
         log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} não está "
                         f"no ar — fica")
         return antiga
-    t = {"antiga": antiga, "canal": alvo, "nova": None, "fase": PEDIDA,
+    topo = await _topo(alvo)
+    if topo is None:
+        log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} sem o topo "
+                        f"do canal novo a cópia não seria achável — fica")
+        return antiga
+    t = {"antiga": antiga, "canal": alvo, "nova": None, "fase": PEDIDA, "topo": topo,
          "assinatura": _assinatura(getattr(atual, "message", "")), "ts": time.time(),
          "tentativas": 0}
     # 1. O diário ANTES de qualquer passo no Telegram.
-    if not db_transferencia_abrir(antiga, alvo, t["assinatura"], t["ts"]):
+    if not _gravou(db_transferencia_abrir, antiga, alvo, t["assinatura"], t["ts"], topo):
         log_out.error(f"❌ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} sem o "
                       f"registro da mudança no banco ela não começa — fica")
         return antiga
@@ -350,12 +422,24 @@ async def _transferir(antiga: int, alvo: str, identity: str) -> int:
     except Exception as e:                              # noqa: BLE001
         log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} cópia: "
                         f"{type(e).__name__}: {e} — a que tenha saído é procurada")
-        return await _retomar_um(antiga, identity)
+        return (await _resolver(antiga, identity, concluir=True))[0]
     t["nova"], t["fase"] = canais.chave(alvo, enviada.id), COPIADA
     # 3. A cópia no diário ANTES de o antigo sair.
-    if not db_transferencia_copiada(antiga, t["nova"]):
+    if not _gravou(db_transferencia_copiada, antiga, t["nova"]):
         return await _desfazer(antiga, t, identity, "o banco não registrou a cópia")
-    # 4. O antigo sai — com prova.
+    # 4. O antigo relido: o dono pode tê-lo apagado durante a cópia.
+    velho = await _existe(canal_antigo, real_antigo)
+    if velho is not True:
+        if velho is None:
+            _tentou(antiga)              # fica 'copiada': a retomada relê
+            return antiga
+        return await _desfazer(antiga, dict(t, do_dono=True), identity,
+                               "o dono apagou o antigo durante a cópia")
+    # 5. O pedido de exclusão no diário ANTES do pedido.
+    if not _gravou(db_transferencia_apagando, antiga):
+        return await _desfazer(antiga, t, identity, "o banco não registrou a exclusão pedida")
+    t["fase"] = APAGANDO
+    # 6. O antigo sai — com prova.
     apagados_pelo_worker.marcar(antiga)              # o aviso não é do dono
     try:
         res = await saida.apagar_em(canal_antigo, real_antigo)
@@ -365,36 +449,40 @@ async def _transferir(antiga: int, alvo: str, identity: str) -> int:
         log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} exclusão: "
                         f"{type(e).__name__}: {e}")
         res = None
-    if not saida.exclusao_provada(res):
-        if _nada_apagado(res):
-            # Resposta válida, nada apagado: o antigo já não existia — o DONO
-            # o apagou entre a leitura e a exclusão. A cópia não o ressuscita.
-            apagados_pelo_worker.desmarcar(antiga)
-            t["do_dono"] = True
-            return await _desfazer(antiga, t, identity, "o antigo já não existia (exclusão do dono)")
-        return await _retomar_um(antiga, identity, " (exclusão sem resposta)")
-    t["fase"] = APAGADA
-    db_transferencia_apagada(antiga)    # falhou: fica 'copiada' — a retomada lê o antigo
-    # 5. A chave nova em todo o banco (e a linha fecha, na mesma transação).
-    return _concluir(antiga, t, identity)
+    if saida.exclusao_provada(res):
+        t["fase"] = APAGADA
+        _gravou(db_transferencia_apagada, antiga)   # falhou: a retomada relê (sumido → segue)
+        # 7. A chave nova em todo o banco (e a linha fecha, na mesma transação).
+        return _concluir(antiga, t, identity)
+    if _nada_apagado(res):
+        # Resposta válida, nada apagado: o antigo já não existia — o DONO o
+        # apagou entre a releitura e a exclusão. A cópia não o ressuscita.
+        apagados_pelo_worker.desmarcar(antiga)
+        return await _desfazer(antiga, dict(t, do_dono=True), identity,
+                               "o antigo já não existia (exclusão do dono)")
+    return (await _resolver(antiga, identity, " (exclusão sem resposta)", concluir=True))[0]
 
 
 async def no_canal(chave: int, alvo: str, identity: str = "") -> int:
     """[sob o lock do POST `chave`] O post deve viver no canal `alvo`
     (pipeline.canais). Primeiro fecha a mudança que ficou em aberto; com
-    ela ainda aberta, nenhuma outra começa. Depois, se o post vive em outro
-    canal, muda (cópia, exclusão provada, troca de chave). Devolve a chave
-    em vigor. Nunca levanta (exceto o cancelamento)."""
+    ela ainda aberta — ou com a chave trocada agora —, nenhuma outra começa
+    nesta escrita. Depois, se o post vive em outro canal, muda. Devolve a
+    chave em vigor. Nunca levanta (exceto o cancelamento)."""
     try:
-        if pendente(chave):
-            chave = await _retomar_um(int(chave), identity, " (retomada)")
-            if pendente(chave):
-                log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{chave} "
-                                f"tem mudança em aberto — nenhuma nova até a retomada")
-                return chave
-        if alvo == canais.canal(chave):
-            return chave
-        return await _transferir(int(chave), alvo, identity)
+        k = int(chave)
+        if pendente(k):
+            async with _trava(k):
+                nova, _certa = await _resolver(k, identity, " (retomada)", concluir=True)
+            if pendente(k):
+                log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{k} tem "
+                                f"mudança em aberto — nenhuma nova até a retomada")
+            if pendente(k) or nova != k:
+                return nova
+        if alvo == canais.canal(k):
+            return k
+        async with _trava(k):
+            return await _transferir(k, alvo, identity)
     except asyncio.CancelledError:
         raise
     except Exception as e:                              # noqa: BLE001
@@ -403,18 +491,42 @@ async def no_canal(chave: int, alvo: str, identity: str = "") -> int:
         return chave
 
 
+async def preparar(chave) -> bool:
+    """ANTES de qualquer operação externa no post (pipeline.saida e a
+    conferência): a mudança em aberto vai ao desfecho que dá a ROTA certa,
+    sem trocar a chave. True = a rota está certa (pode operar); False = o
+    Telegram não respondeu o que decide a rota — a operação não sai. Sem
+    mudança em aberto, não custa nada."""
+    try:
+        k = int(chave)
+    except (TypeError, ValueError):
+        return True
+    if not pendente(k):
+        return True
+    try:
+        async with _trava(k):
+            return (await _resolver(k, via=" (antes da operação)"))[1]
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:                              # noqa: BLE001
+        log_out.error(f"❌ [MUDANCA_DE_CANAL] preparo de post:{k}: {type(e).__name__}: {e}")
+        return False
+
+
 async def retomar() -> list:
-    """Retoma TODA mudança em aberto, cada uma sob o lock do POST dela (a
-    conferência do destino chama a cada ciclo). Devolve [(antiga, chave em
-    vigor)]. Falha de uma não impede as outras; FloodWait encerra o ciclo."""
-    abertas = sorted({int(t["antiga"]) for t in db_transferencias()} | set(_EM_CURSO))
+    """Retoma TODA mudança em aberto, cada uma sob o lock do POST dela e a
+    trava da mudança (a conferência do destino chama a cada ciclo). Devolve
+    [(antiga, chave em vigor)]. Falha de uma não impede as outras;
+    FloodWait encerra o ciclo."""
     feitos = []
-    for antiga in abertas:
+    for antiga in sorted(_EM_CURSO):
         try:
             async with await exclusao.lock_post(antiga):
                 if not pendente(antiga):          # fechada por quem tinha o lock
                     continue
-                feitos.append((antiga, await _retomar_um(antiga, via=" (retomada)")))
+                async with _trava(antiga):
+                    feitos.append((antiga, (await _resolver(antiga, via=" (retomada)",
+                                                            concluir=True))[0]))
         except asyncio.CancelledError:
             raise
         except FloodWaitError as e:
@@ -428,16 +540,21 @@ async def retomar() -> list:
 
 
 def carregar() -> int:
-    """Boot (main._preparar_processo, antes dos handlers): o desvio das
-    mudanças que pararam na fase 'apagada' — a rota vale desde o primeiro
-    update. Só banco; as outras fases esperam a retomada (Telegram)."""
-    abertas = db_transferencias()
+    """Boot (main._preparar_processo, logo depois do banco e ANTES do
+    Telegram e dos handlers): toda mudança em aberto volta à memória e as
+    da fase 'apagada' voltam com o desvio. LEVANTA se o diário não pode ser
+    lido — o boot não sobe como se não houvesse mudança pendente. Devolve
+    quantas voltaram com o desvio."""
+    abertas = db_transferencias()          # levanta: ilegível ≠ vazio
     n = 0
     for t in abertas:
+        k = int(t["antiga"])
+        _EM_CURSO[k] = dict(t)
         if t.get("fase") == APAGADA and t.get("nova") is not None:
-            canais.desviar(t["antiga"], t["nova"])
+            canais.desviar(k, t["nova"])
             n += 1
     if abertas:
         log_out.warning(f"🔁 [MUDANCA_DE_CANAL] {len(abertas)} mudança(s) de canal em "
-                        f"aberto no boot ({n} com a rota desviada) — a conferência retoma")
+                        f"aberto no boot ({n} com a rota desviada) — cada uma se resolve "
+                        f"antes da 1ª operação no post, ou na conferência")
     return n

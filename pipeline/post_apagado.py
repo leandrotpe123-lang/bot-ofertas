@@ -424,6 +424,11 @@ async def _ler(chaves: list) -> Optional[set]:
     contra os ids daquela pergunta. None = resposta malformada em qualquer
     canal, ou post do canal de cupons com o canal desligado: não prova nada."""
     from client import client
+    # [Canais] a mudança de canal em aberto vai ao desfecho que dá a rota
+    # ANTES da pergunta; rota incerta não prova nada
+    for k in chaves:
+        if transferencia.pendente(k) and not await transferencia.preparar(k):
+            return None
     por_canal: dict = {}
     for k in chaves:
         por_canal.setdefault(canais.canal(k), []).append(k)

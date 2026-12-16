@@ -277,8 +277,16 @@ class Cliente:
             self.ops.append((time.monotonic(), dest, "delete", i))
         return afetadas(lista, n)
 
-    async def get_messages(self, dest, ids=None):
+    async def get_messages(self, dest, limit=None, ids=None):
+        """Como o Telethon (get_messages(entity, limit=None, *, ids=None)): um
+        id → a mensagem ou None; lista de ids → a lista, None no que não
+        existe; sem ids → as `limit` mais novas."""
         await asyncio.sleep(0)
+        if ids is None:
+            ms = sorted((m for (d, _i), m in self.msgs.items() if d == dest), key=lambda m: -m.id)
+            return ms if limit is None else ms[:limit]
+        if isinstance(ids, (list, tuple)):
+            return [self.msgs.get((dest, i)) for i in ids]
         return self.msgs.get((dest, ids))
 
     async def download_media(self, media, file=None):
@@ -338,6 +346,7 @@ def cenario(corpo, cli=None, ligado=True):
         apagados_pelo_worker._ANOTADOS.clear()
         # e a memória da mudança de canal (pipeline.transferencia) também não
         transferencia._EM_CURSO.clear()
+        transferencia._TRAVAS.clear()
         canais._DESVIO.clear()
         c = cli or Cliente()
         modulo_client.client = c
