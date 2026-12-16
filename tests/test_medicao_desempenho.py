@@ -284,6 +284,16 @@ class _CenarioML:
         )
 
 
+def _destino_nunca_convertido():
+    """O cenário mede a PRIMEIRA conversão do destino. Desde o reuso pelo
+    destino (tests/test_ml_reuso_por_destino.py), o destino já convertido por
+    outro link não vai mais ao createLink; os cenários daqui repetem o mesmo
+    destino com links novos, então cada um começa sem a conversão anterior
+    dele (banco e memória, pelo mediador)."""
+    from utils.cache_links import descartar_link
+    descartar_link(_PRODUTO)
+
+
 async def _afilia_com_ficha(url):
     with md.link() as ficha:
         res = await ml.afilia(url, None)
@@ -316,6 +326,7 @@ _CENARIOS_ML = [
 
 def test_04_ml_etapas_e_motivos(r):
     for nome, cfg, etapas, motivo in _CENARIOS_ML:
+        _destino_nunca_convertido()
         cen = _CenarioML(**cfg)
         with cen.trocas():
             res, ficha = _rodar(lambda: _afilia_com_ficha(_meli()))
@@ -347,6 +358,7 @@ def test_05_ml_equivalencia_ligada_x_neutralizada(r):
     for nome, cfg, _e, _m in _CENARIOS_ML:
         saidas = []
         for neutra in (False, True):
+            _destino_nunca_convertido()
             cen = _CenarioML(**cfg)
             with cen.trocas():
                 if neutra:
@@ -502,6 +514,7 @@ def test_07_shopee_e_magalu(r):
 # ── 08 [CONV_MS] pelo core ───────────────────────────────────────
 def test_08_conv_ms_pelo_core(r):
     from collections import Counter
+    _destino_nunca_convertido()
     cen = _CenarioML(criar="rede")
     motivos = Counter()
     with cen.trocas(), _Captura() as cap:

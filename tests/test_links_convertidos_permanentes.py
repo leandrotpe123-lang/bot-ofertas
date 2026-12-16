@@ -142,11 +142,14 @@ _GRAVACOES = {
     ("plataformas/amazon.py", "afilia", "guardado"): 1,
     # Magalu: a longa com o nosso slug, depois das guardas de vazamento
     ("plataformas/magalu.py", "afilia", "afiliada"): 1,
-    # Mercado Livre: o que o createLink devolveu; o nosso /sec/; o reparo
-    # da canônica de uma entrada que já era nossa
-    ("plataformas/mercadolivre/afiliacao.py", "afilia", "afiliacao"): 1,
+    # Mercado Livre: o que o createLink devolveu, sob a URL recebida e sob o
+    # destino; o nosso /sec/; o reparo da canônica de uma entrada que já era
+    # nossa; o reuso pelo destino (a conversão da API para o MESMO alvo),
+    # gravado sob o link novo
+    ("plataformas/mercadolivre/afiliacao.py", "afilia", "afiliacao"): 2,
     ("plataformas/mercadolivre/afiliacao.py", "afilia", "afiliacao_sec"): 1,
     ("plataformas/mercadolivre/afiliacao.py", "_reparar", "reparada"): 1,
+    ("plataformas/mercadolivre/afiliacao.py", "_por_destino", "reusada"): 1,
     # Shopee: link fixo do dono (carteira/carrinho, 2x), o da API (na
     # origem e no destino) e o reuso por destino de link feito pela API
     ("plataformas/shopee/afiliacao.py", "afilia", "resultado"): 4,
