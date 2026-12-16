@@ -563,7 +563,7 @@ def _posts(ns):
     async def corpo(c):
         for n in ns:
             await E.pub(n)
-    return len(E.cenario(corpo).no_canal(E.GRUPO_DESTINO))
+    return len(E.publicados(E.cenario(corpo)))
 
 
 def test_11_pipeline_real_frente_m(r):

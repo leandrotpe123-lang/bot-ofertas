@@ -78,7 +78,7 @@ def _posts(ns):
         for n in ns:
             await E.pub(n)
     c = E.cenario(corpo)
-    return len(c.no_canal(E.GRUPO_DESTINO))
+    return len(E.publicados(c))
 
 
 def test_02_frente_m(r):

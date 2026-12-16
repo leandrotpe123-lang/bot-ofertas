@@ -264,6 +264,10 @@ def _init_db():
             ger INTEGER PRIMARY KEY AUTOINCREMENT,
             msg_id_espelho INTEGER NOT NULL UNIQUE, ts REAL NOT NULL,
             feito INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS post_transferencia(
+            antiga INTEGER PRIMARY KEY, canal TEXT NOT NULL, nova INTEGER,
+            fase TEXT NOT NULL, assinatura TEXT NOT NULL, ts REAL NOT NULL,
+            tentativas INTEGER NOT NULL DEFAULT 0, topo INTEGER);
         CREATE TABLE IF NOT EXISTS completude_canal(
             chat INTEGER PRIMARY KEY, maior INTEGER NOT NULL,
             pendentes TEXT NOT NULL DEFAULT '[]', ts REAL NOT NULL);
@@ -316,6 +320,8 @@ def _init_db():
     for tabela, col, tipo in [
         ("links_cache",   "url_canon",        "TEXT"),
         ("post_estado",   "midia_chat",       "TEXT"),
+        # [Canais] o topo do canal novo antes da cópia (pipeline.transferencia)
+        ("post_transferencia", "topo",        "INTEGER"),
         ("post_estado",   "score_versao",     "INTEGER"),
         # [Frente 8] tombstone da fusão: para quem o post foi fundido e
         # em que pé está a remoção física no Telegram.

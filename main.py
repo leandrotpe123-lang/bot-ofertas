@@ -78,6 +78,7 @@ from pipeline import convergencia
 from pipeline import curadoria
 from pipeline import origem_apagada
 from pipeline import post_apagado
+from pipeline import transferencia
 from pipeline import reinjecao
 from pipeline import sucessao
 
@@ -335,6 +336,16 @@ async def _preparar_processo() -> bool:
 
     # 2. Banco de dados — UMA conexão por processo.
     _init_db()
+    # [Canais] O diário da mudança de canal (pipeline.transferencia) volta à
+    # memória ANTES do Telegram e dos handlers: toda operação num post com
+    # mudança em aberto prepara a rota antes de sair. Diário ILEGÍVEL: o
+    # boot para aqui — nada sobe como se não houvesse mudança pendente.
+    try:
+        transferencia.carregar()
+    except Exception as e:
+        log_sys.error(f"❌ [MUDANCA_DE_CANAL] diário ilegível no boot: "
+                      f"{type(e).__name__}: {e} — o bot não sobe sem ele")
+        return False
 
     # 3. Primeira conexão ao Telegram.
     log_sys.info("🔌 Conectando...")

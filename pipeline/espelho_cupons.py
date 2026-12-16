@@ -1,6 +1,15 @@
 """
 Canal de cupons — cupom e campanha saem nos DOIS canais (a linha da Fada).
 
+[Canais, 15/12/2026] O POST NOVO NÃO TEM MAIS CÓPIA: o da linha da Fada
+VIVE só no canal de cupons e o resto só no principal (pipeline.canais;
+decisão do dono: "no meu canal de promoção só vai passar produto"). Este
+módulo segue mantendo as cópias que JÁ existem — os posts que nasceram
+nos dois canais antes da separação (`tem_copia`), até o fim da vida
+deles — e é a autoridade da NATUREZA do post (`canal_da_natureza`, pela
+mesma classificação de sempre, `_eh_do_canal`). Quem publica e edita só o
+chama para o post com cópia (pipeline.publicacao_aplicadores).
+
 Responsabilidade ÚNICA: publicar no canal de cupons (CANAL_CUPONS),
 junto com o canal principal, todo post na LINHA DA FADA DOS CUPONS
 (`_eh_do_canal`) — cupom com ou sem código, campanha da loja (PSP e
@@ -131,16 +140,18 @@ from database import (db_espelho_apagando, db_espelho_apagando_geracoes,
                       db_espelho_del, db_espelho_geracao, db_espelho_get,
                       db_espelho_mover, db_espelho_nao_apagou, db_espelho_set,
                       db_espelho_sumiu, db_exibida)
-from pipeline import familia, saida
+from pipeline import canais, familia, saida
 from pipeline.resolucao_identidade import eh_identidade_cupom
 
 __all__ = ["canal_configurado", "iniciar", "encerrar", "vai_para_cupons",
+           "canal_da_natureza", "tem_copia",
            "publicar_junto", "publicar_depois", "vincular",
            "abortar", "edicao_junto", "conferir", "conteudo", "substituido",
            "removido", "responder", "canal", "copia_apagada",
            "reconciliar_intencoes"]
 
 _VARIAVEL = "CANAL_CUPONS"
+_SEPARADOS = "CANAIS_SEPARADOS"   # 0/false/off/não: o modo anterior (cópia) — pipeline.canais
 _DRENO_S = 5.0            # no shutdown, espera o que está em curso até isto
 
 _canal = None             # canal de cupons (str/int)
@@ -225,6 +236,9 @@ def iniciar() -> None:
     if canal is not None and str(canal).lower() == str(GRUPO_DESTINO).lstrip("@").lower():
         canal = None
     _canal, _aberto = canal, canal is not None
+    separar = (os.environ.get(_SEPARADOS) or "1").strip().lower() not in (
+        "0", "false", "off", "nao", "não", "no")
+    canais.ligar(canal, separar=separar)      # onde vive o post da linha da Fada
 
 
 async def encerrar() -> None:
@@ -341,6 +355,28 @@ def _eh_do_canal(chaves) -> bool:
     return bool(proprias) and all(_da_linha(k) for k in proprias)
 
 
+# ── [Canais] Onde o post vive ──────────────────────────────────────
+def canal_da_natureza(chaves) -> str:
+    """Em qual canal vive o post que EXIBE estas âncoras: o de cupons para a
+    linha da Fada (com o canal ligado), o principal para o resto — produto,
+    produto com cupom, live, vitrine. A mesma classificação de sempre."""
+    if canais.separados() and _eh_do_canal(chaves):
+        return canais.CUPONS
+    return canais.PRINCIPAL
+
+
+def tem_copia(msg_id_dest) -> bool:
+    """O post nasceu nos DOIS canais, antes da separação, e tem (ou teve)
+    cópia aqui? Só esse é mantido por este módulo até o fim da vida — e não
+    muda de canal. O post do canal de cupons (chave negativa) não tem cópia."""
+    try:
+        if canais.de_cupons(msg_id_dest):
+            return False
+        return msg_id_dest in _cadeia or db_espelho_get(int(msg_id_dest)) is not None
+    except Exception:                                  # noqa: BLE001
+        return False
+
+
 # ── Simultâneo (chamado pelos aplicadores ANTES do I/O do principal) ──
 def vai_para_cupons(chaves) -> bool:
     """O post (por estas âncoras exibidas) sai também no canal de cupons?"""
@@ -444,6 +480,8 @@ def conteudo(msg_id_dest: int, midia: bool = False, *, rastro=None) -> None:
     está no ar QUANDO a operação roda. `midia` = a imagem publicada mudou
     (ou pode ter mudado). Um pedido mais novo do mesmo post torna este
     obsoleto (ver A MAIS NOVA VALE no cabeçalho)."""
+    if canais.de_cupons(msg_id_dest):
+        return            # [Canais] o post VIVE aqui: não tem cópia, nem ganha
     if not _aberto or db_espelho_get(msg_id_dest) == _AUSENTE:
         return            # cópia AUSENTE: apagado fica apagado (ver FALHA)
     if not (_tem_mensagem(msg_id_dest) or _eh_do_canal(db_exibida(msg_id_dest))):
@@ -456,13 +494,13 @@ def conteudo(msg_id_dest: int, midia: bool = False, *, rastro=None) -> None:
 
 def substituido(antigo: int, mensagem) -> None:
     """Apagar+reenviar: o post `antigo` agora é `mensagem` (id novo)."""
-    if _aberto:
+    if _aberto and not canais.de_cupons(antigo):
         _encadear(mensagem.id, lambda: _substituir(antigo, mensagem), apos=antigo)
 
 
 def removido(msg_id_dest: int) -> None:
     """O post saiu do canal principal (fusão): sai do de cupons também."""
-    if _aberto:
+    if _aberto and not canais.de_cupons(msg_id_dest):
         _encadear(msg_id_dest, lambda: _remover(msg_id_dest))
 
 

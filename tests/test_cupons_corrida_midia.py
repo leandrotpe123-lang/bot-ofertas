@@ -426,12 +426,21 @@ def cenario(corpo, servidor):
         modulo_client.client = c
         antes = os.environ.get("CANAL_CUPONS")
         os.environ["CANAL_CUPONS"] = CANAL
+        # [Canais] este arquivo testa o MODO ANTERIOR (a cópia do post de
+        # cupom no canal de cupons), a volta atrás sem código
+        # (CANAIS_SEPARADOS=0, pipeline.canais)
+        modo = os.environ.get("CANAIS_SEPARADOS")
+        os.environ["CANAIS_SEPARADOS"] = "0"
         espelho_cupons.iniciar()
         try:
             return await asyncio.wait_for(corpo(c, servidor), 120)
         finally:
             await drenar()
             await espelho_cupons.encerrar()
+            if modo is None:
+                os.environ.pop("CANAIS_SEPARADOS", None)
+            else:
+                os.environ["CANAIS_SEPARADOS"] = modo
             if antes is None:
                 os.environ.pop("CANAL_CUPONS", None)
             else:

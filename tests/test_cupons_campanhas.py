@@ -155,34 +155,33 @@ def test_01_classificacao(r):
     r.check(fatos == do_nucleo, "01.fatos_exibidos_sao_os_do_nucleo", f"{fatos} {do_nucleo}")
 
 
-def test_02_psp_real_sai_nos_dois_canais(r):
+def test_02_psp_real_sai_so_no_canal_de_cupons(r):
+    """[Canais, decisão do dono 15/12/2026] A campanha (PSP) vive SÓ no canal
+    de cupons: nada no principal."""
     async def corpo(c):
         await pub(psp_19170(), score=8)
     c = cenario(corpo)
     principal = list(c.no_canal(GRUPO_DESTINO).values())
     cupons = list(c.no_canal(CANAL).values())
-    r.check(len(principal) == 1 and len(cupons) == 1, "02.uma_em_cada_canal",
+    r.check(len(principal) == 0 and len(cupons) == 1, "02.so_no_canal_de_cupons",
             f"{len(principal)} {len(cupons)}")
-    if principal and cupons:
-        r.check(cupons[0].message == principal[0].message and "Nivea" in principal[0].message,
-                "02.mesmo_texto", repr(cupons[0].message[:80]))
+    if cupons:
+        r.check("Nivea" in cupons[0].message, "02.o_texto", repr(cupons[0].message[:80]))
 
 
-def test_03_cashback_real_com_foto(r):
+def test_03_cashback_real_com_foto_so_no_canal_de_cupons(r):
     async def corpo(c):
         await pub(foto(cash_19172()), score=4)
     c = cenario(corpo)
     principal = list(c.no_canal(GRUPO_DESTINO).values())
     cupons = list(c.no_canal(CANAL).values())
-    r.check(len(principal) == 1 and len(cupons) == 1, "03.uma_em_cada_canal",
+    r.check(len(principal) == 0 and len(cupons) == 1, "03.so_no_canal_de_cupons",
             f"{c.ops_em(GRUPO_DESTINO)} {c.ops_em(CANAL)}")
-    t_principal, t_copia = c.inicio(GRUPO_DESTINO, "send_file"), c.inicio(CANAL, "send_file")
-    r.check(len(t_principal) == 1 and len(t_copia) == 1 and t_copia[0] >= t_principal[0],
-            "03.copia_depois_do_principal", f"{t_principal} {t_copia}")
-    if principal and cupons:
-        r.check(getattr(cupons[0].media, "tag", None) == getattr(principal[0].media, "tag", 0)
-                and cupons[0].message == principal[0].message,
-                "03.mesma_foto_e_texto")
+    r.check(len(c.inicio(GRUPO_DESTINO, "send_file")) == 0
+            and len(c.inicio(CANAL, "send_file")) == 1, "03.um_envio_de_foto_so_la",
+            f"{c.ops_em(GRUPO_DESTINO)} {c.ops_em(CANAL)}")
+    if cupons:
+        r.check(getattr(cupons[0].media, "tag", None) is not None, "03.com_a_foto")
 
 
 def test_04_produto_nao_vai(r):
@@ -195,7 +194,11 @@ def test_04_produto_nao_vai(r):
             "04.zero_operacao_no_canal_de_cupons", str(c.ops_em(CANAL)))
 
 
-def test_05_campanha_que_passa_a_exibir_produto(r):
+def test_05_post_do_canal_de_cupons_nao_ganha_copia(r):
+    """[Canais] O post da campanha VIVE no canal de cupons (chave negativa): o
+    espelho não cria cópia dele — nem quando a natureza muda e a
+    reconciliação é chamada (a mudança de canal é da publicação:
+    tests/test_canais_separados.py)."""
     out = {}
 
     async def corpo(c):
@@ -203,26 +206,25 @@ def test_05_campanha_que_passa_a_exibir_produto(r):
         await pub(n, score=8)
         await drenar()
         mid = principal_de(c, n)
-        out["antes"] = db_espelho_get(mid)
+        out["mid"] = mid
         with _db() as db:                                  # passa a exibir produto
             db.execute("INSERT INTO post_exibida(msg_id_dest,identity,ts) VALUES(?,?,?)",
                        (mid, "amazon|B0FLRC6T9L", time.time()))
         espelho_cupons.conteudo(mid)
         await drenar()
-        out["saiu"] = db_espelho_get(mid)
         with _db() as db:                                  # volta a ser só campanha
             db.execute("DELETE FROM post_exibida WHERE identity='amazon|B0FLRC6T9L'")
         espelho_cupons.conteudo(mid)
         await drenar()
-        out["voltou"] = db_espelho_get(mid)
+        out["copia"] = db_espelho_get(mid)
     c = cenario(corpo)
-    r.check(out["antes"] is not None, "05.campanha_entrou", str(out))
-    r.check(out["saiu"] is None, "05.com_produto_sai", str(out))
-    r.check(out["voltou"] is not None and len(c.no_canal(CANAL)) == 1,
-            "05.sem_produto_volta", str(out))
+    r.check(out["mid"] is not None and out["mid"] < 0, "05.vive_no_canal_de_cupons", str(out))
+    r.check(out["copia"] is None and len(c.no_canal(CANAL)) == 1
+            and not c.no_canal(GRUPO_DESTINO), "05.sem_copia_nem_no_principal",
+            f"{out} {c.ops_em(CANAL)}")
 
 
-def test_06_reconciliacao_cria_a_copia_da_campanha(r):
+def test_06_reconciliacao_nao_cria_copia(r):
     out = {}
 
     async def corpo(c):
@@ -230,17 +232,13 @@ def test_06_reconciliacao_cria_a_copia_da_campanha(r):
         await pub(n, score=4)
         await drenar()
         mid = principal_de(c, n)
-        esp = db_espelho_get(mid)
-        if esp is not None:                                # some a cópia e o vínculo
-            await c.delete_messages(CANAL, [esp])
-            with _db() as db:
-                db.execute("DELETE FROM espelho_post WHERE msg_id_dest=?", (mid,))
         espelho_cupons.conteudo(mid)
         await drenar()
-        out["recriada"] = db_espelho_get(mid)
+        out["copia"] = db_espelho_get(mid)
     c = cenario(corpo)
-    r.check(out["recriada"] is not None and len(c.no_canal(CANAL)) == 1,
-            "06.reconciliacao_cria", f"{out} {c.ops_em(CANAL)}")
+    r.check(out["copia"] is None and len(c.no_canal(CANAL)) == 1
+            and [op for op, _ in c.ops_em(CANAL)] == ["novo"], "06.nada_alem_do_post",
+            f"{out} {c.ops_em(CANAL)}")
 
 
 # ── A linha da Fada dos Cupons (dono, 30/11/2026) ─────────────────────
@@ -315,8 +313,8 @@ def test_08_ponta_a_ponta_live_e_19000(r):
     async def corpo_cash(c):
         await pub(cash, score=4)
     c = cenario(corpo_cash)
-    r.check(len(c.no_canal(GRUPO_DESTINO)) == 1 and len(c.no_canal(CANAL)) == 1,
-            "08.cashback_19000_nos_dois", str(c.ops_em(CANAL)))
+    r.check(len(c.no_canal(GRUPO_DESTINO)) == 0 and len(c.no_canal(CANAL)) == 1,
+            "08.cashback_19000_so_no_canal_de_cupons", str(c.ops_em(CANAL)))
 
 
 if __name__ == "__main__":
