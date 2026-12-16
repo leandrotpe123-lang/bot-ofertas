@@ -18,13 +18,16 @@ import asyncio
 import hashlib
 import json
 import os
+import random
 import time
-from typing import Optional
+from typing import Optional, Tuple
 from collections import OrderedDict
+from urllib.parse import urljoin, urlsplit
 
 import aiohttp
 
 import config
+import medicao_desempenho
 from logger import log_nrm
 from plataformas.contrato import AUSENTE, Afiliacao
 from utils.cache_links import consultar_link, descartar_link, registrar_link
@@ -173,6 +176,113 @@ def _fixo(canonica: str) -> Optional[Afiliacao]:
         return None
     return Afiliacao(publicada=_LINK_FIXO[pagina], canonica=canonica)
 
+
+# ── PRIMEIRO SALTO do encurtador ──────────────────────────────────
+# O resolvedor genérico (utils.url_resolver.desencurtar) faz HEAD com
+# allow_redirects=True: a biblioteca segue o redirecionamento e requisita
+# também a PÁGINA FINAL do produto. Medido no worker (fluxo de rede da
+# Railway, 09/11 03:22–03:49, 50 links): cada link abria 1 conexão nova ao
+# encurtador (~150 ms) e 1 à página do produto, com UM pedido por host —
+# o primeiro Location JÁ É a URL que vira canônica. A página respondia em
+# ~158 ms ou ~1 s (o bloco lento de 1,0–1,25 s mora inteiro nela). A
+# expansão era 94% do tempo da conversão Shopee.
+#
+# Caminho rápido: UM HEAD sem seguir, prazo _PRAZO_PRIMEIRO_SALTO; o
+# Location vira o destino quando é página final da Shopee (_destino_do_
+# salto). A limpeza, a canônica, a identidade, o cache e a API seguem
+# exatamente o fluxo de sempre — só a requisição à página some.
+#
+#   destino      → usa o Location (1 requisição em vez de 2);
+#   fallback     → houve RESPOSTA, mas sem destino aproveitável (405, 200,
+#                  sem Location, outro encurtador, universal-link, host que
+#                  não é página final da Shopee): o resolvedor genérico,
+#                  como antes;
+#   sem_resposta → timeout ou falha de conexão: AUSENTE, sem repetir a
+#                  tentativa pelo resolvedor (que gastaria mais 10 s de HEAD
+#                  e 20 s de GET), sem API e sem cache — o destino não é
+#                  inventado. O salto observado tem máximo de ~318 ms.
+_PRAZO_PRIMEIRO_SALTO = 3.0
+_REDIRECIONAMENTOS = frozenset({301, 302, 303, 307, 308})
+# Páginas finais aceitas no caminho rápido (comparação exata do host, sem
+# "www."). Qualquer outro host — inclusive outro domínio da Shopee, como
+# flapremios.com.br ou premios.shopee.com.br — vai pelo resolvedor genérico.
+_HOSTS_FINAIS = frozenset({"shopee.com.br", "live.shopee.com.br"})
+SALTO_DESTINO, SALTO_FALLBACK, SALTO_SEM_RESPOSTA = "destino", "fallback", "sem_resposta"
+
+
+def _destino_do_salto(base: str, location: str) -> Optional[str]:
+    """O destino absoluto do Location, quando é página final da Shopee que
+    o caminho rápido pode usar; None em qualquer outro caso. Pura.
+
+    Recusa: Location vazio, com espaço/controle ou barra invertida;
+    esquema que não é http(s); credencial na URL (user@host); porta fora
+    do padrão; host fora de _HOSTS_FINAIS (comparação exata de hostname —
+    "shopee.com.br.externo.com" e "xshopee.com.br" não passam); encurtador;
+    universal-link de shopee.com.br (ainda redireciona)."""
+    loc = (location or "").strip()
+    if not loc or "\\" in loc or any(c.isspace() or ord(c) < 32 for c in loc):
+        return None
+    try:
+        destino = urljoin(base, loc)
+        partes = urlsplit(destino)
+        porta = partes.port
+    except ValueError:
+        return None
+    if partes.scheme not in ("http", "https") or not partes.hostname:
+        return None
+    if partes.username is not None or partes.password is not None:
+        return None
+    if porta not in (None, 80, 443):
+        return None
+    host = _netloc(destino)
+    if host not in _HOSTS_FINAIS or host in _ENCURTADORES:
+        return None
+    if host == "shopee.com.br" and (partes.path or "").lower().startswith("/universal-link"):
+        return None
+    return destino
+
+
+async def _primeiro_salto(url: str, sessao: aiohttp.ClientSession) -> Tuple[str, str]:
+    """UM HEAD ao encurtador, SEM seguir o redirecionamento.
+
+    (SALTO_DESTINO, destino) | (SALTO_FALLBACK, motivo) |
+    (SALTO_SEM_RESPOSTA, motivo de medição). Quem chama segura a vaga do
+    _SEM_HTTP. Exceção de programação (não de rede) sobe."""
+    cabecalhos = {
+        "User-Agent":      random.choice(config.USER_AGENTS),
+        "Accept":          "text/html,application/xhtml+xml,*/*;q=0.9",
+        "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.8",
+    }
+    try:
+        async with sessao.head(
+            url, headers=cabecalhos, allow_redirects=False,
+            timeout=aiohttp.ClientTimeout(total=_PRAZO_PRIMEIRO_SALTO),
+        ) as resposta:
+            status = resposta.status
+            location = resposta.headers.get("Location", "")
+    except asyncio.CancelledError:
+        raise
+    except asyncio.TimeoutError:
+        return SALTO_SEM_RESPOSTA, "timeout_expansao"
+    except (aiohttp.ClientError, OSError):
+        return SALTO_SEM_RESPOSTA, "falha_expansao"
+    if status not in _REDIRECIONAMENTOS:
+        return SALTO_FALLBACK, f"status_{status}"
+    destino = _destino_do_salto(url, location)
+    if destino is None:
+        return SALTO_FALLBACK, "location_inaproveitavel"
+    return SALTO_DESTINO, destino
+
+
+def _rotulo(url: str) -> str:
+    """host + caminho, sem query nem fragmento — para log."""
+    try:
+        partes = urlsplit(url or "")
+        return f"{_netloc(url)}{partes.path[:48]}"
+    except ValueError:
+        return "?"
+
+
 async def _chamar_servico_afiliados(
     url_produto: str, sessao: aiohttp.ClientSession,
 ) -> Optional[str]:
@@ -227,6 +337,8 @@ async def _chamar_servico_afiliados(
                     )
         except Exception as e:
             log_nrm.warning(f"⚠️ SHP t={tentativa}: {e}")
+            if isinstance(e, TimeoutError):
+                medicao_desempenho.motivo("timeout_afiliado")
         if tentativa < _TENTATIVAS_AFILIACAO:
             await asyncio.sleep(tentativa * _ESPERA_ENTRE_TENTATIVAS)
     return None
@@ -302,17 +414,41 @@ async def afilia(url: str, sessao: aiohttp.ClientSession) -> object:
             return cache
         descartar_link(url)
 
-    # Expansão de encurtador próprio, quando aplicável.
+    # Expansão de encurtador próprio, quando aplicável: o PRIMEIRO SALTO
+    # (uma requisição); o resolvedor genérico só quando houve resposta sem
+    # destino aproveitável. Uma vaga do _SEM_HTTP cobre os dois. Medição:
+    # etapa `salto` (caminho rápido) ou `expandir` (resolvedor, como antes).
     url_expandida = url
     if netloc in _ENCURTADORES:
+        t_exp = medicao_desempenho.agora()
+        etapa = "salto"
         try:
             _t = _perf_agora()
             async with config._SEM_HTTP:
-                url_expandida = await desencurtar(url, sessao)
+                via, valor = await _primeiro_salto(url, sessao)
+                if via == SALTO_FALLBACK:
+                    etapa = "expandir"
+                    url_expandida = await desencurtar(url, sessao)
+                elif via == SALTO_DESTINO:
+                    url_expandida = valor
             _perf_marca("expansao", _t)
+            _perf_marca(f"salto_{via}")
         except Exception as e:
             log_nrm.warning(f"⚠️ SHP expansão falhou: {e}")
+            medicao_desempenho.etapa(_IDENTIFICADOR, etapa, t_exp, False)
+            medicao_desempenho.motivo("falha_expansao")
             return AUSENTE
+        # Sem resposta do encurtador (timeout, conexão): não há destino
+        # confiável — ausência, sem repetir pelo resolvedor, sem API e sem
+        # cache.
+        if via == SALTO_SEM_RESPOSTA:
+            log_nrm.warning(
+                f"⚠️ SHP expansão sem resposta ({valor}) — ausente: {_rotulo(url)}")
+            medicao_desempenho.etapa(_IDENTIFICADOR, etapa, t_exp, False)
+            medicao_desempenho.motivo(valor)
+            return AUSENTE
+        medicao_desempenho.etapa(_IDENTIFICADOR, etapa, t_exp,
+                                 _netloc(url_expandida) not in _ENCURTADORES)
         # desencurtar devolve a PRÓPRIA entrada em timeout/falha de rede.
         # Continuar daria à API a URL curta e gravaria no cache uma
         # canônica curta — identidade única por link, nunca o produto.
@@ -321,7 +457,21 @@ async def afilia(url: str, sessao: aiohttp.ClientSession) -> object:
         if _netloc(url_expandida) in _ENCURTADORES:
             log_nrm.warning(
                 f"⚠️ SHP expansão não resolveu o encurtador — ausente: {url[:60]}")
+            medicao_desempenho.motivo("falha_expansao")
             return AUSENTE
+
+    # O destino TEM de ser da Shopee — venha do primeiro salto, do
+    # resolvedor genérico ou da própria entrada. Encurtador da Shopee que
+    # leva a outra loja não vira link Shopee: sem API e sem cache (antes, a
+    # URL de fora ia à API de afiliados). Hostname exato ou subdomínio, pelo
+    # conjunto de domínios da plataforma (links._DOMINIOS) — nunca por
+    # ocorrência de "shopee" no texto. flapremios.com.br segue como antes.
+    if not _bate_dominio(_netloc(url_expandida), _DOMINIOS):
+        log_nrm.warning(
+            f"⚠️ SHP destino rejeitado — fora da Shopee: "
+            f"host={_netloc(url_expandida) or '-'} entrada={_rotulo(url)}")
+        medicao_desempenho.motivo("expansao_fora_do_dominio")
+        return AUSENTE
 
     url_limpa = limpa_url(url_expandida)
     canonica = url_limpa
@@ -350,7 +500,9 @@ async def afilia(url: str, sessao: aiohttp.ClientSession) -> object:
 
     # Chamada ao serviço de afiliados, sobre a URL limpa.
     _t = _perf_agora()
+    t_api = medicao_desempenho.agora()
     link = await _chamar_servico_afiliados(url_limpa, sessao)
+    medicao_desempenho.etapa(_IDENTIFICADOR, "api", t_api, bool(link))
     _perf_marca("api", _t)
     pela_limpa = bool(link)
 
@@ -359,16 +511,20 @@ async def afilia(url: str, sessao: aiohttp.ClientSession) -> object:
         url_canonica = _url_produto_canonica(url_expandida)
         if url_canonica and url_canonica != url_limpa:
             log_nrm.info(f"🔄 SHP recuperação: {url_canonica[:60]}")
+            t_rec = medicao_desempenho.agora()
             link = await _chamar_servico_afiliados(url_canonica, sessao)
+            medicao_desempenho.etapa(_IDENTIFICADOR, "api_recuperacao", t_rec, bool(link))
 
     # Falha legítima: ausência explícita.
     if not link:
         log_nrm.warning(f"⚠️ SHP sem afiliação: {url[:60]}")
+        medicao_desempenho.motivo("falha_afiliado")
         return AUSENTE
 
     # Validação da URL afiliada resultante.
     if "shopee" not in _netloc(link):
         log_nrm.warning(f"⚠️ SHP validação falhou: {link}")
+        medicao_desempenho.motivo("afiliado_invalido")
         return AUSENTE
 
     resultado = Afiliacao(publicada=link, canonica=canonica)

@@ -37,6 +37,7 @@ CONTRATO DE AQUISIÇÃO — uma operação de saída, UMA aquisição:
       editar_por_id               (herdada; mesma família de editar_msg)
       _substituir_post_com_midia
       apagar_post                 ([Frente 8] remoção do post fundido)
+      responder                   ([Comentários] resposta ao post do canal)
 
   INTERNAS (NÃO adquirem; uso EXCLUSIVO de dentro de uma pública):
       _enviar_msg_no_sem
@@ -44,7 +45,7 @@ CONTRATO DE AQUISIÇÃO — uma operação de saída, UMA aquisição:
       _substituir_inner_no_sem
 
   [Cupons] pipeline.espelho_cupons é a ÚNICA outra fronteira: o seu
-  _io (e o upload único de preparar_arquivo) adquire UMA vez e chama
+  _io adquire UMA vez e chama
   _enviar_msg_no_sem / _editar_inner_no_sem com destino= o canal de
   cupons — mesma regra, nunca aninhada, nunca de dentro de uma pública.
 
@@ -62,6 +63,7 @@ from telethon.errors import (FloodWaitError, MessageIdInvalidError,
                              MessageNotModifiedError)
 
 import config
+import medicao_edicao
 from config import GRUPO_DESTINO
 from logger import log_out
 from pipeline import apagados_pelo_worker
@@ -76,6 +78,10 @@ class _Mudo:
 
 
 _SEM_LOG = _Mudo()
+
+# Legenda de mídia no Telegram. Texto maior sai como foto sem legenda e,
+# em seguida, o texto numa mensagem própria (é essa que se devolve).
+LIMITE_LEGENDA = 1024
 
 
 # ── [E4.0] Resultado de uma edição ────────────────────────────────
@@ -116,7 +122,7 @@ async def _enviar_msg_no_sem(texto: str, img, *,
     from client import client
     log = log_out if destino == GRUPO_DESTINO else _SEM_LOG
     if img:
-        if len(texto) <= 1024:
+        if len(texto) <= LIMITE_LEGENDA:
             try:
                 return await client.send_file(destino, img, caption=texto,
                                               parse_mode="md", force_document=False)
@@ -137,6 +143,25 @@ async def _enviar_msg_no_sem(texto: str, img, *,
                 log.warning(f"⚠️ send_file longo: {e}")
     return await client.send_message(destino, texto,
                                      parse_mode="md", link_preview=True)
+
+
+async def responder(msg_id_dest: int, texto: str) -> object:
+    """[Comentários] Responde ao post `msg_id_dest` do canal principal —
+    a mensagem do canal MARCANDO o post, como as fontes fazem ("Precinho"
+    respondendo a Fritadeira). Não é o grupo de discussão vinculado: é o
+    próprio canal, onde o inscrito é notificado.
+
+    Texto PURO (parse_mode=None: o texto da fonte vai como está), sem mídia
+    e sem prévia de link, NÃO silencioso (silent=False: toca para os
+    inscritos). Canal não tem tópico: reply_to é só o id do post.
+
+    PÚBLICA: adquire o _SEM_ENVIO UMA vez. Devolve a Message enviada (o id
+    é a prova do fato) ou levanta."""
+    from client import client
+    async with config._SEM_ENVIO:
+        return await client.send_message(
+            GRUPO_DESTINO, texto, reply_to=int(msg_id_dest), parse_mode=None,
+            link_preview=False, silent=False)
 
 
 async def _enviar_msg(texto: str, img) -> object:
@@ -272,8 +297,10 @@ async def editar_msg(msg_id_dest: int, texto_novo: str,
     semáforo limita o I/O e o retry/FloodWait daquela operação).
 
     Assinatura idêntica à de _editar_inner_no_sem: esta função só
-    acrescenta a aquisição, não interpreta nem altera parâmetro algum."""
+    acrescenta a aquisição, não interpreta nem altera parâmetro algum.
+    A vaga saiu: fim da fila da edição medida em curso (medicao_edicao)."""
     async with config._SEM_ENVIO:
+        medicao_edicao.comecou()
         return await _editar_inner_no_sem(
             msg_id_dest, texto_novo, imagem_nova,
             exigir_imagem=exigir_imagem, trocar_midia=trocar_midia
@@ -290,12 +317,13 @@ async def editar_por_id(msg_id_dest: int, texto_novo: str,
         )
 
 
-def _exclusao_provada(resultado) -> bool:
+def exclusao_provada(resultado) -> bool:
     """[Frente M] Telethon 1.45.0, canal: delete_messages devolve
     [AffectedMessages] (um por bloco de 100); pts_count = quantas o Telegram
     apagou DE FATO. Só pts_count > 0 prova a exclusão. 0 (a mensagem já não
     existia: o dono apagou), lista vazia ou formato desconhecido não provam
-    nada."""
+    nada. Regra ÚNICA de prova de exclusão: a substituição do principal e o
+    canal de cupons (pipeline.espelho_cupons) usam esta."""
     if not isinstance(resultado, (list, tuple)) or not resultado:
         return False
     total = 0
@@ -357,7 +385,7 @@ async def _substituir_inner_no_sem(
         # [Frente M] Reenvio só com a exclusão PROVADA. pts_count 0 = a
         # mensagem já não existia (o dono apagou): reenviar ressuscitaria
         # o post apagado.
-        if not _exclusao_provada(apagou):
+        if not exclusao_provada(apagou):
             return _abortar_substituicao(
                 msg_id_dest_antigo,
                 f"exclusão sem prova (retorno {type(apagou).__name__})")

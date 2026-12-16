@@ -62,10 +62,12 @@ validação de armazenamento é a única adição desde então.
 from __future__ import annotations
 import os
 import sqlite3
+import time
 from contextlib import contextmanager
 from threading import Lock
 from typing import Optional
 
+import medicao_desempenho
 from config import _DB_MONTAGENS_PERSISTENTES, _DB_PATH
 from logger import log_db
 
@@ -258,12 +260,47 @@ def _init_db():
         CREATE TABLE IF NOT EXISTS espelho_post(
             msg_id_dest INTEGER PRIMARY KEY,
             msg_id_espelho INTEGER NOT NULL, ts REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS completude_canal(
+            chat INTEGER PRIMARY KEY, maior INTEGER NOT NULL,
+            pendentes TEXT NOT NULL DEFAULT '[]', ts REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS curadoria_aval(
+            chave TEXT NOT NULL, fonte TEXT NOT NULL, msg_id INTEGER NOT NULL,
+            ts REAL NOT NULL, PRIMARY KEY(chave, fonte, msg_id, ts));
+        CREATE TABLE IF NOT EXISTS curadoria_retida(
+            chat TEXT NOT NULL, msg_id INTEGER NOT NULL,
+            tipo TEXT NOT NULL DEFAULT 'nova', categoria TEXT NOT NULL,
+            ts REAL NOT NULL, ts_ref REAL NOT NULL, estado TEXT NOT NULL,
+            ts_estado REAL NOT NULL, PRIMARY KEY(chat, msg_id));
+        CREATE TABLE IF NOT EXISTS curadoria_chave(
+            chat TEXT NOT NULL, msg_id INTEGER NOT NULL, chave TEXT NOT NULL,
+            ts_entrada REAL NOT NULL, atual INTEGER NOT NULL,
+            PRIMARY KEY(chat, msg_id, chave));
+        CREATE TABLE IF NOT EXISTS curadoria_sinal(
+            chat TEXT NOT NULL, msg_id INTEGER NOT NULL, sinal_id INTEGER NOT NULL,
+            ts_sinal REAL NOT NULL, ts REAL NOT NULL, PRIMARY KEY(chat, msg_id));
+        CREATE TABLE IF NOT EXISTS comentario_repasse(
+            chat TEXT NOT NULL, msg_id INTEGER NOT NULL, dest INTEGER NOT NULL,
+            estado TEXT NOT NULL, resposta INTEGER, texto TEXT NOT NULL,
+            ts REAL NOT NULL, ts_estado REAL NOT NULL,
+            PRIMARY KEY(chat, msg_id));
+        DROP INDEX IF EXISTS idx_crp_dest;
+        CREATE INDEX IF NOT EXISTS idx_crp_dest_n ON comentario_repasse(dest);
+        CREATE TABLE IF NOT EXISTS comentario_dono(
+            dest INTEGER PRIMARY KEY, chat TEXT NOT NULL, msg_id INTEGER NOT NULL,
+            ts REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS comentario_lote(
+            chat TEXT NOT NULL, msg_id INTEGER NOT NULL, dest INTEGER NOT NULL,
+            PRIMARY KEY(chat, msg_id, dest));
+        CREATE INDEX IF NOT EXISTS idx_cl_dest ON comentario_lote(dest, chat);
         CREATE INDEX IF NOT EXISTS idx_lc_plat     ON links_cache(plat);
         CREATE INDEX IF NOT EXISTS idx_lc_ts       ON links_cache(ts);
         CREATE INDEX IF NOT EXISTS idx_sl_code     ON short_links(code);
         CREATE INDEX IF NOT EXISTS idx_oi_dest     ON oferta_index(msg_id_dest);
         CREATE INDEX IF NOT EXISTS idx_ci_lookup   ON cupom_idx(plat,codigo,ts);
         CREATE INDEX IF NOT EXISTS idx_px_identity ON post_exibida(identity);
+        CREATE INDEX IF NOT EXISTS idx_ca_chave    ON curadoria_aval(chave, ts);
+        CREATE INDEX IF NOT EXISTS idx_cr_estado_ref ON curadoria_retida(estado, ts_ref);
+        CREATE INDEX IF NOT EXISTS idx_ck_chave    ON curadoria_chave(chave, atual);
     """)
     for tabela, col, tipo in [
         ("links_cache",   "url_canon",        "TEXT"),
@@ -296,11 +333,22 @@ def _init_db():
 
 @contextmanager
 def _db():
-    with _db_lock:
-        try:
-            yield _db_conn
-        except sqlite3.Error as e:
-            log_db.error(f"❌ DB: {e}"); raise
+    # [P0] Só MEDE: o mesmo mutex, a mesma conexão, a mesma exceção. Acima
+    # de medicao_desempenho.DB_LENTO_MS vira ⏱ [DB_LENTO] — depois de soltar
+    # o mutex, com o nome de quem abriu (nunca SQL, parâmetro ou valor).
+    t0 = time.monotonic()
+    quem = medicao_desempenho.origem_db()
+    t1, ok = None, False
+    try:
+        with _db_lock:
+            t1 = time.monotonic()
+            try:
+                yield _db_conn
+                ok = True
+            except sqlite3.Error as e:
+                log_db.error(f"❌ DB: {e}"); raise
+    finally:
+        medicao_desempenho.db(quem, t0, t1, ok)
 
 
 def _fechar_db() -> None:

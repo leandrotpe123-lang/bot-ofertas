@@ -46,6 +46,8 @@ import globals as g
 from client import client
 import ack_imediato
 import heartbeat_sessao
+import espera_telethon
+import medicao_desempenho
 from pipeline import espelho_cupons
 
 import config
@@ -59,9 +61,12 @@ from globals import _init_globals
 from logger import log_sys, log_hc
 
 from pipeline.orchestrator import processar, _iniciar_orchestrator
+from pipeline.orchestrator_fila import aguardar_lane
 from pipeline.identidade import precarregar_usernames
+from pipeline import comentarios
 from pipeline import completude
 from pipeline import convergencia
+from pipeline import curadoria
 from pipeline import origem_apagada
 from pipeline import post_apagado
 from pipeline import sucessao
@@ -258,6 +263,13 @@ async def _encerrar() -> None:
         log_sys.warning(
             f"⏳ deadline vencido | vivas={len(g._buf)} — teardown abortado; "
             f"terminacao externa decide")
+        # [Comentários] Mesmo sem teardown: fecha a admissão e cancela, com
+        # espera, as tarefas de repasse — nada destrutivo (não fecha HTTP,
+        # Telegram nem banco) e nenhuma tarefa de comentário fica órfã.
+        try:
+            await comentarios.encerrar()
+        except Exception as e:
+            log_sys.error(f"❌ encerrar comentarios: {e}")
         return
 
     log_sys.info("🧹 drain concluido")
@@ -269,6 +281,12 @@ async def _encerrar() -> None:
 
     # [S6.8-A] heartbeat — cancela e aguarda: sem task órfã, sem traceback.
     t = _TASKS_FUNDO.get("heartbeat")
+    if t is not None and not t.done():
+        t.cancel()
+        await asyncio.gather(t, return_exceptions=True)
+
+    # [P0] amostrador do event loop — cancela e aguarda.
+    t = _TASKS_FUNDO.get("loop")
     if t is not None and not t.done():
         t.cancel()
         await asyncio.gather(t, return_exceptions=True)
@@ -286,6 +304,21 @@ async def _encerrar() -> None:
         await post_apagado.encerrar()
     except Exception as e:
         log_sys.error(f"❌ encerrar frente M: {e}")
+
+    # [Comentários] repasses em curso — ANTES da curadoria (o sinal da fonte
+    # solta seguradas por ela), do HTTP, do Telegram e do banco: admissão
+    # fechada, prazo curto, cancelamento aguardado.
+    try:
+        await comentarios.encerrar()
+    except Exception as e:
+        log_sys.error(f"❌ encerrar comentarios: {e}")
+
+    # [Curadoria] varredura do canal de aval e liberações em curso — antes
+    # do canal de cupons, do HTTP, do Telegram e do banco.
+    try:
+        await curadoria.encerrar()
+    except Exception as e:
+        log_sys.error(f"❌ encerrar curadoria: {e}")
 
     # [F1.1] sinal de vida dos eventos — cancela e aguarda. A porta da
     # API privada é solta adiante, depois do web e antes do banco.
@@ -388,6 +421,12 @@ async def _preparar_processo() -> bool:
     if not fontes:
         log_sys.error("❌ Nenhuma fonte de origem resolvida — encerrando.")
         return False
+    # [Curadoria] Canais só de AVAL (config.GRUPOS_AVAL — Nerd Ofertas):
+    # resolvidos pela mesma função, mas NUNCA entram nos handlers das fontes
+    # — nada deles vai ao canal. Sem o canal resolvido, só o aval dele falta.
+    avais = (await precarregar_usernames(client, config.GRUPOS_AVAL)
+             if config.GRUPOS_AVAL else [])
+    fontes = curadoria.fontes_sem_aval(fontes, avais)
 
     # [S6.1] Sonda de ENTREGA — diagnóstico temporário, DESLIGADO por
     # padrão. Sem SONDA_ENTREGA=1 o módulo nem é importado. Registrada
@@ -407,9 +446,14 @@ async def _preparar_processo() -> bool:
     # sem HEARTBEAT_PING_S. Não bloqueia o boot; cancelado em _encerrar.
     _TASKS_FUNDO["heartbeat"] = heartbeat_sessao.iniciar(client)
 
-    # [Cupons] Post de CUPOM sai também no canal de cupons, ao mesmo
-    # tempo — desligado sem CANAL_CUPONS. Não cria task; o canal
-    # principal nunca espera.
+    # [Cupons] Espera automática de FloodWait do Telethon passa a ter UMA
+    # linha no log (⏳ [ESPERA_TELETHON]); o comportamento do Telethon e o
+    # destino dos registros dele não mudam. Ver espera_telethon.py.
+    espera_telethon.instalar()
+
+    # [Cupons] Post de CUPOM sai também no canal de cupons (com mídia, a
+    # cópia logo depois do principal) — desligado sem CANAL_CUPONS. Não
+    # cria task; o canal principal nunca espera.
     espelho_cupons.iniciar()
 
     # [Frente 8] Remoções de posts FUNDIDOS que ficaram pendentes antes
@@ -448,6 +492,24 @@ async def _preparar_processo() -> bool:
         post_apagado.instalar(client, await client.get_entity(GRUPO_DESTINO))
     except Exception as e:
         log_sys.error(f"❌ handler do destino (frente M): {e}")
+    # [Curadoria] Hardware só com aval (Fada Promoções / Nerd Ofertas): o
+    # portão roda no pipeline; aqui liga a leitura do canal de aval e a
+    # liberação das seguradas pelo MESMO ponto de entrada (processar).
+    # UMA varredura por processo; encerrada em _encerrar.
+    try:
+        _TASKS_FUNDO["curadoria"] = curadoria.instalar(client, fontes, avais, processar)
+    except Exception as e:
+        log_sys.error(f"❌ curadoria: {e}")
+    # [Comentários] A resposta da fonte ao próprio post que é SINAL OBJETIVO
+    # ("Precinho", "Esgotado") vira resposta ao nosso post. Handler próprio,
+    # depois dos da casa: só decide e agenda — nunca espera, nunca entra no
+    # pipeline da oferta. A barreira da lane da fonte diz quando o pipeline
+    # terminou os alvos do lote; o sinal positivo solta a curadoria pelo
+    # mesmo ponto de entrada (curadoria.liberar_por_sinal → processar).
+    try:
+        comentarios.instalar(client, fontes, barreira=aguardar_lane)
+    except Exception as e:
+        log_sys.error(f"❌ comentarios: {e}")
 
     # 6. Tarefas de fundo — UMA instância de cada por processo.
     # _iniciar_orchestrator é aguardado, não posto em task: ele apenas
@@ -463,6 +525,9 @@ async def _preparar_processo() -> bool:
     # [Frente M] conferência do canal de destino (cobre o aviso de exclusão
     # perdido) — UMA task por processo, contexto vazio.
     _TASKS_FUNDO["conferencia_destino"] = post_apagado.iniciar_conferencia()
+    # [P0] amostrador do atraso do event loop — UMA task por processo (a
+    # própria corrotina recusa uma segunda instância); encerrada em _encerrar.
+    _TASKS_FUNDO["loop"] = asyncio.create_task(medicao_desempenho.amostrar_loop())
 
     # 7. Sinais — instalados no PROCESSO, onde nascem os recursos que o
     # teardown finaliza (simetria criar/finalizar). add_signal_handler e
