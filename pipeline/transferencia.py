@@ -462,6 +462,13 @@ async def _transferir(antiga: int, alvo: str, identity: str) -> int:
         log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} sem o topo "
                         f"do canal novo a cópia não seria achável — fica")
         return antiga
+    # O post segue VIVO? (sem await daqui até o diário abrir: nenhuma fusão
+    # se intercala). Post fundido ou removido não muda de canal.
+    est = db_get_post(antiga)
+    if not est or est.get("fused_into") or est.get("delete_status"):
+        log_out.warning(f"⚠️ [MUDANCA_DE_CANAL] {_rotulo(identity)}post:{antiga} não está "
+                        f"mais vivo no banco — não muda de canal")
+        return antiga
     t = {"antiga": antiga, "canal": alvo, "nova": None, "fase": PEDIDA, "topo": topo,
          "assinatura": _assinatura(getattr(atual, "message", "")), "ts": time.time(),
          "tentativas": 0}

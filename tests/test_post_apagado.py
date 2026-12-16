@@ -135,6 +135,8 @@ CASOS REAIS (prévia pública e logs da Railway):
       entra na conferência; com 29 dias ainda vale
   44  defesa em profundidade: a linha da intenção se perde no meio do delete
       → o aviso de cópia EM CURSO não conta; a prova grava FEITA mesmo assim
+  45  [Canais] o post que FICARIA tem mudança de canal em aberto: nada muda
+      no banco (nem fusão, nem silêncio); fechada a mudança, funde
 
     python tests/test_post_apagado.py
 """
@@ -2507,6 +2509,41 @@ def test_44_delete_em_curso_nunca_e_do_dono(r):
     r.check(out["res"] == "apagada" and out["feito"] == (1,) and out["depois"] == []
             and out["deletes"] == [] and out["vivo"], "44.a_prova_grava_feita_sem_a_linha",
             f"{out['res']} {out['feito']} {out['depois']} {out['deletes']} {out['vivo']}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# [Canais, 16/12] O post que FICARIA tem mudança de canal em aberto: nada
+# muda (nem fusão, nem silêncio) — a conferência pergunta de novo; fechada
+# a mudança, a decisão de sempre (a fusão do 18/10).
+# ══════════════════════════════════════════════════════════════════
+def test_45_sobrevivente_em_mudanca_de_canal_nao_absorve(r):
+    from database import db_transferencia_abrir, db_transferencia_fechar
+    from pipeline import transferencia
+    out = {}
+
+    async def corpo(c):
+        pa, pb = await _dois_posts(out)()
+        db_transferencia_abrir(pb, "cupons", "x", time.time(), 0)   # pb muda de canal
+        transferencia._EM_CURSO[pb] = {"antiga": pb, "fase": "pedida", "nova": None}
+        try:
+            antes = (db_get_post(pa), db_get_post(pb), db_ofertas_de_post(pa),
+                     db_ofertas_de_post(pb))
+            out["em_mudanca"] = await post_apagado.apagados([pa], "TELEGRAM")
+            out["igual"] = antes == (db_get_post(pa), db_get_post(pb), db_ofertas_de_post(pa),
+                                     db_ofertas_de_post(pb))
+            out["pa"] = (db_get_post(pa) or {}).get("fused_into"), (db_get_post(pa) or {}).get(
+                "delete_status")
+        finally:
+            db_transferencia_fechar(pb)
+            transferencia._fechado(pb)
+        out["fechada"] = await post_apagado.apagados([pa], "CONFERENCIA")
+        out["ids"] = (pa, pb)
+    cenario(corpo)
+    pa, pb = out["ids"]
+    r.check(out["em_mudanca"] == [] and out["igual"] and out["pa"] == (None, None),
+            "45.em_mudanca_nada_muda_no_banco", f"{out['em_mudanca']} {out['pa']}")
+    r.check(out["fechada"] == [(pa, "fundido", pb)], "45.fechada_funde_como_sempre",
+            str(out["fechada"]))
 
 
 if __name__ == "__main__":

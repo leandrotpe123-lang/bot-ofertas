@@ -49,6 +49,15 @@ cupons — não é duplicata do alvo: não funde, não bloqueia e não cobre
 (`_grupo`). Sem o filtro, o post de produto que mostra o cupom X fundiria
 o post do cupom X e o tiraria do canal de cupons.
 
+[Canais, 16/12/2026] Post com MUDANÇA DE CANAL em aberto
+(pipeline.transferencia.pendente: qualquer fase do diário, o desvio
+inclusive) fica FORA da convergência até ela fechar: não funde nem é
+fundido, não bloqueia nem cobre (`_grupo`); escrito em transferência não
+consolida; e, sob os locks, antes de qualquer db_fundir_posts, o plano é
+refeito sem quem ficou pendente na espera (`consolidar`). Nenhuma mutação
+automática do post enquanto a mudança não se resolve; resolvida, a próxima
+escrita converge como sempre.
+
 AUTORIDADE ÚNICA DA PERGUNTA "ISSO CRIA DUPLICIDADE ESTRUTURAL?"
   Sincronização, evolução, mídia, score e identidade PRODUZEM estado;
   só este módulo decide o conflito estrutural, em DOIS pontos fixos do
@@ -76,7 +85,7 @@ from database import (db_composicoes, db_exibida, db_fundir_posts,
                       db_remocoes_pendentes, db_set_delete_status,
                       db_vizinhos)
 from logger import log_out
-from pipeline import canais, espelho_cupons, exclusao, familia, saida
+from pipeline import canais, espelho_cupons, exclusao, familia, saida, transferencia
 
 __all__ = ["avaliar", "auditar_composicao", "consolidar", "Veredito", "agendar_remocao",
            "retomar_remocoes"]
@@ -106,20 +115,26 @@ def _grupo(alvo: int, chaves_alvo, score_alvo: int, excluir: set,
            agora: float):
     """Composição do alvo + vizinhos que exibem as fortes dele, em até
     dois saltos (quem cobre o vizinho sem tocar o alvo). Só leituras
-    indexadas; teto de posts por consulta em database.db_vizinhos."""
+    indexadas; teto de posts por consulta em database.db_vizinhos.
+    [Canais] Vizinho com mudança de canal em aberto não entra (nem leva ao
+    salto seguinte): fica fora da convergência até ela fechar."""
     comps = {alvo: set(chaves_alvo)}
     scores = {alvo: score_alvo or 0}
     fronteira = set(familia.fortes(chaves_alvo))
     vistas = set(fronteira)
     # [Canais] só vizinhos do MESMO canal (a natureza do que exibem)
     canal = espelho_cupons.canal_da_natureza(chaves_alvo)
-    outro_canal = set()
+    outro_canal, em_mudanca = set(), set()
     for _ in range(_SALTOS):
-        viz = db_vizinhos(sorted(fronteira), set(excluir) | set(comps) | outro_canal, agora)
+        viz = db_vizinhos(sorted(fronteira),
+                          set(excluir) | set(comps) | outro_canal | em_mudanca, agora)
         if not viz:
             break
         nova = set()
         for mid, (ch, sc) in viz.items():
+            if transferencia.pendente(mid):
+                em_mudanca.add(mid)
+                continue
             if espelho_cupons.canal_da_natureza(ch) != canal:
                 outro_canal.add(mid)
                 continue
@@ -234,8 +249,16 @@ async def consolidar(escrito: int) -> list:
     Chamada pela publicação com o msg_id EFETIVO (o novo, se houve
     substituição), dentro dos locks de ORIGEM e IDENTIDADE e FORA de
     qualquer lock de post. Nunca levanta: consolidação é auxiliar e não
-    pode derrubar a publicação que já aconteceu."""
+    pode derrubar a publicação que já aconteceu.
+
+    [Canais] Escrito com mudança de canal em aberto não consolida (nem
+    funde, nem agenda remoção); sob os locks isso é conferido de novo, e o
+    plano é refeito sem os vizinhos que ficaram pendentes na espera."""
     try:
+        if transferencia.pendente(escrito):
+            log_out.info(f"🧬 [FUSAO_ADIADA] post:{escrito} tem mudança de canal em aberto — "
+                         f"sem convergência até ela fechar")
+            return []
         agora = time.time()
         base = db_composicoes([escrito], agora)
         if escrito not in base:
@@ -253,8 +276,15 @@ async def consolidar(escrito: int) -> list:
         async with contextlib.AsyncExitStack() as pilha:
             for mid in envolvidos:                   # ordem CRESCENTE
                 await pilha.enter_async_context(await exclusao.lock_post(mid))
+            # ── sob os locks, sem await até o fim das fusões: a mudança de
+            # canal que começou durante a espera tira o post do plano ──
+            if transferencia.pendente(escrito):
+                log_out.info(f"🧬 [FUSAO_ADIADA] post:{escrito} entrou em mudança de canal "
+                             f"durante a espera — nada funde")
+                return []
             agora = time.time()
-            atual = db_composicoes(envolvidos, agora)
+            atual = {m: v for m, v in db_composicoes(envolvidos, agora).items()
+                     if not transferencia.pendente(m)}
             plano = familia.plano_fusao(
                 escrito, {m: c for m, (c, _) in atual.items()},
                 {m: s for m, (_, s) in atual.items()})

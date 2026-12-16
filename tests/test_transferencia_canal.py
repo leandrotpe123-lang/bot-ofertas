@@ -101,6 +101,21 @@ REVISÃO 2 e COMANDO MESTRE (16/12):
   T35  a cópia some antes do pedido de exclusão: o antigo não sai
   T36  a resolução manual só vale para a mudança CONGELADA
 
+CONVERGÊNCIA × MUDANÇA PENDENTE (16/12) — em todas as fases abertas e no
+desvio; cada um com o controle sem a pendência; o BANCO conferido:
+  T37  escrito em mudança: nenhuma fusão, nenhuma mudança no banco, nenhuma
+       remoção agendada
+  T38  vizinho em mudança: não vira perdedor nem sobrevivente
+  T39  a mudança começa enquanto consolidar() espera o lock (do vizinho ou
+       do próprio escrito): a revalidação sob os locks impede a mutação —
+       com o escrito em mudança, nem os vizinhos entre si fundem
+  T40  dois posts normais convergem com um terceiro congelado na região; o
+       congelado fica intocado
+  T41  resolvida a mudança, a convergência volta
+  T42  avaliar(): sem conflito falso e sem permissão que dependa do post em
+       mudança (o veredito é o de um mundo sem ele)
+  T44  o post fundido durante o I/O da mudança não muda de canal
+
     python tests/test_transferencia_canal.py
 """
 import asyncio
@@ -120,6 +135,7 @@ from database import (_init_db, db_get_post, db_mover_post,     # noqa: E402
 from database_conexao import _db, _fechar_db                    # noqa: E402
 from pipeline import (apagados_pelo_worker, canais, convergencia,  # noqa: E402
                       exclusao, origem_apagada, post_apagado, saida, transferencia)
+import time                                                    # noqa: E402
 
 CANAL, PRINCIPAL = E.CANAL, E.GRUPO_DESTINO
 transferencia._CONFIRMAR_S = 0.0
@@ -1782,6 +1798,333 @@ def test_T36_resolucao_manual_so_vale_para_a_congelada(r):
     for fase, out in resultados.items():
         r.check(out["fase"] == (fase, fase) and out["desvios"] == 0 and not out["rota"],
                 f"T36.{fase}.ignorada_fora_da_congelada", f"{out}")
+
+
+# ══════════════════════════════════════════════════════════════════
+# CONVERGÊNCIA × MUDANÇA DE CANAL PENDENTE (revisão de 16/12)
+# Post com mudança em aberto (qualquer fase, o desvio inclusive) fica FORA
+# da convergência: não funde, não é fundido, não bloqueia, não cobre. Cada
+# teste tem o CONTROLE sem a pendência (prova que o cenário fundiria) e
+# confere o BANCO (post_estado, post_exibida, oferta_index).
+# ══════════════════════════════════════════════════════════════════
+from database_posts import db_registrar_conflito  # noqa: E402,F401  (o módulo real)
+from pipeline import convergencia as CV                             # noqa: E402
+
+_FASES_ABERTAS = ("pedida", "copiada", "apagando", "congelada", "desfazer", "apagada",
+                  "so_desvio")
+
+
+def _produto_no_banco(mid, pids, score=5):
+    """Post vivo do principal exibindo os produtos `pids` (âncoras fortes)."""
+    chaves = [f"shopee|{p}" for p in pids]
+    db_registrar_post(mid, chaves, score, f"post {mid}", "shopee", "-1009100000001",
+                      time.time() + 3600, 0, exibidas=chaves)
+    return chaves
+
+
+def _pendente_no_banco(antiga, fase, nova=-77001):
+    """A mudança de canal de `antiga` aberta até `fase` — no diário (banco) e
+    na memória, como o boot (carregar) a deixa."""
+    from database import (db_transferencia_abrir, db_transferencia_apagada,
+                          db_transferencia_apagando, db_transferencia_congelada,
+                          db_transferencia_copiada, db_transferencia_desfazer)
+    if fase == "so_desvio":                      # o desvio ainda não concluído
+        canais.desviar(antiga, nova)
+        return
+    db_transferencia_abrir(antiga, "cupons", "x", time.time(), 0)
+    if fase != "pedida":
+        db_transferencia_copiada(antiga, nova)
+    if fase in ("apagando", "congelada", "apagada"):
+        db_transferencia_apagando(antiga)
+    if fase == "congelada":
+        db_transferencia_congelada(antiga)
+    if fase == "apagada":
+        db_transferencia_apagada(antiga)
+        canais.desviar(antiga, nova)
+    if fase == "desfazer":
+        db_transferencia_desfazer(antiga)
+    transferencia._EM_CURSO[antiga] = db_transferencia(antiga)
+
+
+def _banco(mids, chaves):
+    """O estado lógico: (fused_into, delete_status) e a composição exibida de
+    cada post, e o dono de cada âncora."""
+    with _db() as db:
+        posts = {m: tuple(db.execute("SELECT fused_into, delete_status FROM post_estado"
+                                     " WHERE msg_id_dest=?", (m,)).fetchone() or ())
+                 for m in mids}
+        exib = {m: sorted(r[0] for r in db.execute(
+            "SELECT identity FROM post_exibida WHERE msg_id_dest=?", (m,))) for m in mids}
+        donos = {k: (db.execute("SELECT msg_id_dest FROM oferta_index WHERE identity=?",
+                                (k,)).fetchone() or [None])[0] for k in chaves}
+    return posts, exib, donos
+
+
+def _conflitos(alvo):
+    with _db() as db:
+        return [r[0] for r in db.execute(
+            "SELECT exclusivas FROM conflito_estrutural WHERE alvo=?", (alvo,))]
+
+
+def _consolidar(montar, escrito, pendente=None, fase="congelada"):
+    """Monta os posts, abre (ou não) a mudança, consolida; devolve
+    (fundidos, banco antes, banco depois, remoções agendadas)."""
+    out = {}
+
+    async def corpo(c):
+        mids, chaves = montar()
+        if pendente is not None:
+            _pendente_no_banco(pendente, fase)
+        antes = _banco(mids, chaves)
+        out["fundidos"] = await CV.consolidar(escrito)
+        out["remocoes"] = sorted(CV._EM_CURSO)
+        out["depois"] = _banco(mids, chaves)
+        out["antes"] = antes
+        await _drenar_remocoes()
+    E.cenario(corpo, cli=_cliente())
+    return out
+
+
+# ── T37 ────────────────────────────────────────────────────────────
+def test_T37_escrito_em_mudanca_nao_consolida(r):
+    def montar():
+        return [41001, 41002], (_produto_no_banco(41001, ["37A", "37B"])
+                                + _produto_no_banco(41002, ["37A"]))
+    ctl = _consolidar(montar, 41001)
+    r.check(ctl["fundidos"] == [41002] and ctl["depois"][0][41002][0] == 41001,
+            "T37.controle_funde", str(ctl["fundidos"]))
+    for fase in _FASES_ABERTAS:
+        out = _consolidar(montar, 41001, pendente=41001, fase=fase)
+        r.check(out["fundidos"] == [] and out["depois"] == out["antes"]
+                and out["remocoes"] == [], f"T37.{fase}.nada_muda_no_banco_nem_agenda",
+                f"{out['fundidos']} {out['remocoes']} {out['depois']}")
+    # o escrito em mudança nem disputa os locks dos vizinhos: com o lock do
+    # vizinho preso por outra tarefa, consolidar volta na hora
+    out = {}
+
+    async def corpo(c):
+        montar()
+        _pendente_no_banco(41001, "congelada")
+        trava = await exclusao.lock_post(41002)
+        await trava.acquire()
+        try:
+            out["r"] = await asyncio.wait_for(CV.consolidar(41001), 0.5)
+        except asyncio.TimeoutError:
+            out["r"] = "esperou o lock do vizinho"
+        finally:
+            trava.release()
+    E.cenario(corpo, cli=_cliente())
+    r.check(out["r"] == [], "T37.nem_espera_o_lock_do_vizinho", str(out["r"]))
+
+
+# ── T38 ────────────────────────────────────────────────────────────
+def test_T38_vizinho_em_mudanca_nem_perde_nem_fica(r):
+    def perde():            # 41011 (pendente) contido no escrito 41012 → seria o perdedor
+        return [41011, 41012], (_produto_no_banco(41011, ["38A"])
+                                + _produto_no_banco(41012, ["38A", "38B"]))
+
+    def fica():             # o escrito 41014 contido no 41013 (pendente) → 41013 ficaria
+        return [41013, 41014], (_produto_no_banco(41013, ["38C", "38D"])
+                                + _produto_no_banco(41014, ["38C"]))
+    ctl1, ctl2 = _consolidar(perde, 41012), _consolidar(fica, 41014)
+    r.check(ctl1["fundidos"] == [41011] and ctl2["fundidos"] == [41014]
+            and ctl2["depois"][0][41014][0] == 41013, "T38.controle_funde",
+            f"{ctl1['fundidos']} {ctl2['fundidos']}")
+    for fase in _FASES_ABERTAS:
+        o1 = _consolidar(perde, 41012, pendente=41011, fase=fase)
+        o2 = _consolidar(fica, 41014, pendente=41013, fase=fase)
+        r.check(o1["fundidos"] == [] and o1["depois"] == o1["antes"] and o1["remocoes"] == [],
+                f"T38.{fase}.nao_vira_perdedor", f"{o1['fundidos']} {o1['depois']}")
+        r.check(o2["fundidos"] == [] and o2["depois"] == o2["antes"] and o2["remocoes"] == [],
+                f"T38.{fase}.nao_vira_sobrevivente", f"{o2['fundidos']} {o2['depois']}")
+
+
+# ── T39 ────────────────────────────────────────────────────────────
+def _corrida_no_lock(quem):
+    """consolidar(41022) monta o plano (41021 perderia) e ESPERA o lock do
+    41021; a mudança de canal começa (o diário abre) durante a espera — do
+    vizinho (`quem`='vizinho') ou do próprio escrito ('escrito') — ou não
+    (None, o controle)."""
+    out = {}
+
+    async def corpo(c):
+        chaves = _produto_no_banco(41021, ["39A"]) + _produto_no_banco(41022, ["39A", "39B"])
+        trava = await exclusao.lock_post(41021)
+        await trava.acquire()
+        tarefa = asyncio.get_running_loop().create_task(CV.consolidar(41022))
+        await asyncio.sleep(0.01)                  # plano feito; esperando o lock
+        out["esperando"] = not tarefa.done()
+        if quem == "vizinho":
+            _pendente_no_banco(41021, "pedida")
+        elif quem == "escrito":
+            _pendente_no_banco(41022, "pedida")
+        antes = _banco([41021, 41022], chaves)
+        trava.release()
+        out["fundidos"] = await tarefa
+        out["remocoes"] = sorted(CV._EM_CURSO)
+        out["antes"], out["depois"] = antes, _banco([41021, 41022], chaves)
+        await _drenar_remocoes()
+    E.cenario(corpo, cli=_cliente())
+    return out
+
+
+def _corrida_tres(pendente):
+    """O escrito 41027 {A,B,C} cobriria os dois vizinhos, que também se
+    contêm (41025 {A} ⊂ 41026 {A,B}). Ele entra em mudança enquanto espera
+    o lock: NENHUMA fusão sai — nem entre os vizinhos."""
+    out = {}
+
+    async def corpo(c):
+        chaves = (_produto_no_banco(41025, ["39C"]) + _produto_no_banco(41026, ["39C", "39D"])
+                  + _produto_no_banco(41027, ["39C", "39D", "39E"]))
+        trava = await exclusao.lock_post(41025)
+        await trava.acquire()
+        tarefa = asyncio.get_running_loop().create_task(CV.consolidar(41027))
+        await asyncio.sleep(0.01)
+        if pendente:
+            _pendente_no_banco(41027, "pedida")
+        antes = _banco([41025, 41026, 41027], chaves)
+        trava.release()
+        out["fundidos"] = await tarefa
+        out["antes"], out["depois"] = antes, _banco([41025, 41026, 41027], chaves)
+        out["remocoes"] = sorted(CV._EM_CURSO)
+        await _drenar_remocoes()
+    E.cenario(corpo, cli=_cliente())
+    return out
+
+
+def test_T39_mudanca_que_comeca_na_espera_do_lock_impede_a_fusao(r):
+    ctl = _corrida_no_lock(None)
+    r.check(ctl["esperando"] and ctl["fundidos"] == [41021]
+            and ctl["depois"][0][41021][0] == 41022, "T39.controle_funde", str(ctl["fundidos"]))
+    for quem in ("vizinho", "escrito"):
+        out = _corrida_no_lock(quem)
+        r.check(out["esperando"] and out["fundidos"] == [] and out["depois"] == out["antes"]
+                and out["remocoes"] == [], f"T39.{quem}.revalidado_sob_o_lock_nada_muda",
+                f"{out['fundidos']} {out['remocoes']} {out['depois']}")
+    ctl3, out3 = _corrida_tres(False), _corrida_tres(True)
+    r.check(sorted(ctl3["fundidos"]) == [41025, 41026], "T39.tres.controle_funde_os_dois",
+            str(ctl3["fundidos"]))
+    r.check(out3["fundidos"] == [] and out3["depois"] == out3["antes"] and out3["remocoes"] == [],
+            "T39.tres.escrito_em_mudanca_nem_entre_os_vizinhos_funde",
+            f"{out3['fundidos']} {out3['depois']}")
+
+
+# ── T40 ────────────────────────────────────────────────────────────
+def test_T40_normais_convergem_com_um_terceiro_congelado_na_regiao(r):
+    def montar():
+        return [41031, 41032, 41033], (_produto_no_banco(41031, ["40A", "40B", "40C"])
+                                       + _produto_no_banco(41032, ["40A"])
+                                       + _produto_no_banco(41033, ["40A", "40B"]))
+    ctl = _consolidar(montar, 41033)
+    r.check(sorted(ctl["fundidos"]) == [41032, 41033]
+            and ctl["depois"][0][41032][0] == 41031 and ctl["depois"][0][41033][0] == 41031,
+            "T40.controle_tudo_no_container", str(ctl["fundidos"]))
+    out = _consolidar(montar, 41033, pendente=41031, fase="congelada")
+    posts, exib, _donos = out["depois"]
+    r.check(out["fundidos"] == [41032] and posts[41032][0] == 41033 and posts[41033][0] is None
+            and out["remocoes"] == [41032], "T40.os_normais_convergem",
+            f"{out['fundidos']} {posts} {out['remocoes']}")
+    r.check(posts[41031] == out["antes"][0][41031] and exib[41031] == out["antes"][1][41031],
+            "T40.o_congelado_intocado", f"{posts[41031]} {exib[41031]}")
+
+
+# ── T41 ────────────────────────────────────────────────────────────
+def test_T41_resolvida_a_mudanca_a_convergencia_volta(r):
+    out = {}
+
+    async def corpo(c):
+        chaves = _produto_no_banco(41041, ["41A", "41B"]) + _produto_no_banco(41042, ["41A"])
+        _pendente_no_banco(41041, "congelada")
+        out["pendente"] = await CV.consolidar(41041)
+        from database import db_transferencia_fechar
+        db_transferencia_fechar(41041)             # resolvida (desfeita): a linha fecha
+        transferencia._fechado(41041)
+        out["resolvida"] = await CV.consolidar(41041)
+        out["banco"] = _banco([41041, 41042], chaves)
+        await _drenar_remocoes()
+    E.cenario(corpo, cli=_cliente())
+    posts = out["banco"][0]
+    r.check(out["pendente"] == [] and out["resolvida"] == [41042] and posts[41042][0] == 41041,
+            "T41.depois_de_resolvida_funde", f"{out['pendente']} {out['resolvida']} {posts}")
+
+
+# ── T42 ────────────────────────────────────────────────────────────
+def _avaliar(montar, alvo, exibidas, pendente=None, fase="congelada"):
+    out = {}
+
+    async def corpo(c):
+        montar()
+        if pendente is not None:
+            _pendente_no_banco(pendente, fase)
+        v = CV.avaliar(alvo, [f"shopee|{p}" for p in exibidas], 5, chat="t", msg_id=1)
+        out["v"] = (v.permitido, v.motivo, sorted(v.plano.fusoes))
+        out["conflitos"] = _conflitos(alvo)
+    E.cenario(corpo, cli=_cliente())
+    return out
+
+
+def test_T42_avaliar_nao_ve_o_post_em_mudanca(r):
+    """O post em mudança não cria conflito falso (bloquear a escrita do
+    vizinho por causa dele) nem autoriza por ele (a escrita que só seria
+    resolvida fundindo-o): o veredito é o de um mundo sem ele."""
+    def falso_conflito():   # 41051 (pendente) {A,B} × a escrita de 41052 {A,C}: parcial
+        _produto_no_banco(41051, ["42A", "42B"])
+        _produto_no_banco(41052, ["42A", "42C"])
+    ctl = _avaliar(falso_conflito, 41052, ["42A", "42C"])
+    r.check(ctl["v"][0] is False and ctl["conflitos"], "T42.controle_bloqueia",
+            str(ctl))
+    for fase in _FASES_ABERTAS:
+        out = _avaliar(falso_conflito, 41052, ["42A", "42C"], pendente=41051, fase=fase)
+        r.check(out["v"][0] is True and out["conflitos"] == [],
+                f"T42.{fase}.sem_conflito_falso_nem_registro", str(out))
+
+    def permissao():        # 41061 (pendente) {A,B,C} cobriria a escrita de 41063 {A,B} e o 41062 {B,C}
+        _produto_no_banco(41061, ["43A", "43B", "43C"])
+        _produto_no_banco(41062, ["43B", "43C"])
+        _produto_no_banco(41063, ["43A"])
+    ctl = _avaliar(permissao, 41063, ["43A", "43B"])
+    r.check(ctl["v"][0] is True and any(41061 in f for f in ctl["v"][2]),
+            "T42.controle_permite_porque_o_container_resolve", str(ctl))
+    for fase in _FASES_ABERTAS:
+        out = _avaliar(permissao, 41063, ["43A", "43B"], pendente=41061, fase=fase)
+        # sem o post em mudança, a escrita de 41063 {A,B} × 41062 {B,C} é
+        # parcial: bloqueia pelo conflito LEGÍTIMO entre os dois normais
+        r.check(out["v"][0] is False and not any(41061 in f for f in out["v"][2])
+                and len(out["conflitos"]) == 1 and "shopee|43C" in out["conflitos"][0]
+                and "43A" not in out["conflitos"][0],
+                f"T42.{fase}.sem_permissao_que_dependa_do_post_em_mudanca", str(out))
+
+
+# ── T44 ────────────────────────────────────────────────────────────
+def test_T44_post_fundido_durante_a_mudanca_nao_muda_de_canal(r):
+    """A convergência funde o post enquanto a mudança faz I/O antes de abrir
+    o diário (o caso da substituição, que muda a chave nova sem o lock
+    dela): a mudança confere que o post segue vivo, sem await até o diário
+    abrir, e NÃO começa — nada copiado, nada apagado, diário vazio."""
+    out = {}
+
+    async def corpo(c):
+        _n1_, n2, antiga = await _campanha_no_canal_de_cupons(c)
+        recentes = saida.recentes
+
+        async def funde_no_meio(canal, limite):
+            with _db() as db:                       # a fusão que se intercalou
+                db.execute("UPDATE post_estado SET fused_into=99999 WHERE msg_id_dest=?",
+                           (antiga,))
+            return await recentes(canal, limite)
+        saida.recentes = funde_no_meio
+        ops = len(c.ops)
+        try:
+            out["chave"] = await transferencia.no_canal(antiga, canais.PRINCIPAL)
+        finally:
+            saida.recentes = recentes
+        out["fim"] = (antiga, db_transferencias(), [(cc, op) for _t, cc, op, _i in c.ops[ops:]],
+                      len(c.no_canal(PRINCIPAL)), len(c.no_canal(CANAL)))
+    E.cenario(corpo, cli=_cliente())
+    antiga, diario, ops, np_, nc = out["fim"]
+    r.check(out["chave"] == antiga and diario == [] and ops == [] and np_ == 0 and nc == 1,
+            "T44.post_morto_nao_muda", f"{out['chave']} {diario} {ops} {np_} {nc}")
 
 
 if __name__ == "__main__":

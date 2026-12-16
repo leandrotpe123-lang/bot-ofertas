@@ -381,6 +381,11 @@ async def _um(apagado: int) -> tuple:
                 return "ja_removido", None, ""
             agora = time.time()
             sob2, motivo = _decidir(apagado, est, agora)
+            if sob2 is not None and transferencia.pendente(sob2):
+                # [Canais] o post que ficaria tem mudança de canal em aberto:
+                # nada muda agora (nem fusão, nem silêncio); a conferência
+                # periódica pergunta de novo
+                return "em_transferencia", None, "sobrevivente_em_transferencia"
             if sob2 is not None and sob2 == sob:
                 if db_fundir_posts(sob, [apagado], agora):
                     return "fundido", sob, motivo
