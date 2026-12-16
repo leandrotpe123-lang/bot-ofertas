@@ -6,6 +6,10 @@ MensagemNormalizada, orquestrando a resolução e a afiliação dos
 links contidos na mensagem, e produzindo os metadados derivados
 necessários às camadas seguintes.
 
+O contrato de saída (a classe MensagemNormalizada, só dados) mora em
+pipeline.mensagem_normalizada; este módulo o importa e reexporta o MESMO
+objeto.
+
 AUTORIDADE DE DERIVAÇÃO DE IDENTIDADE:
   A normalização é a autoridade única de derivação de identidade
   semântica. Toda identidade — produto e campanha — é derivada das
@@ -47,16 +51,21 @@ NÃO faz:
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import List, Optional
 
 import medicao_desempenho
 from logger import log_nrm
 from pipeline.ingestao import MensagemBruta
+# o contrato de saída (só dados) mora em pipeline.mensagem_normalizada; a
+# normalização o reexporta com o mesmo objeto — os chamadores não mudam.
+from pipeline.mensagem_normalizada import MensagemNormalizada
 from pipeline.normalizacao_identidade import (
     derivar_ancora_url,
+    derivar_itens_sem_codigo,
+    derivar_pagina_raiz,
     derivar_campanha,
     derivar_produto,
+    derivar_rotulos_link_produto,
     remover_cupons_da_entidade,
 )
 from pipeline.normalizacao_links import (
@@ -75,64 +84,9 @@ __all__ = [
 ]
 
 # ─────────────────────────────────────────────────────────────────
-# CONTRATO DE SAÍDA
+# CONTRATO DE SAÍDA — mora em pipeline/mensagem_normalizada.py
+# (MensagemNormalizada, só dados). Importado e reexportado acima.
 # ─────────────────────────────────────────────────────────────────
-@dataclass
-class MensagemNormalizada:
-    msg_id:            int
-    chat:              str
-    texto_limpo:       str
-    mapa:              Dict[str, str]
-    preservar:         List[str]
-    plat:              str
-    sku:               str
-    tem_midia:         bool
-    media_obj:         object
-    # Projeção de ANÁLISE de texto_limpo, sem marcação de
-    # apresentação. Os detectores semânticos (natureza, assunto)
-    # consomem ESTE campo; a publicação consome texto_limpo.
-    # ATENÇÃO: as posições de caractere NÃO são intercambiáveis entre
-    # os dois campos — nada deve localizar em um o que achou no outro.
-    texto_analise:     str          = "" 
-    ids_globais:       List[str]    = field(default_factory=list)
-    # Vínculo POR LINK que a plataforma entrega via contrato e que a
-    # travessia PRESERVA: (plataforma_do_link, id_produto, tipo_link).
-    # ids_globais é projeção de idents — mesma passada de derivação.
-    idents: List[Tuple[str, str, str]] = field(default_factory=list)
-    # Lista completa de cupons — snapshot derivado UMA vez na normalização
-    # (extrair_todos_cupons sobre texto_limpo). Consumida por identidade e
-    # score. É o ÚNICO fato de cupom do contrato (Cupom-1).
-    cupons:            List[str]    = field(default_factory=list)
-    # ── Identidade de campanha derivada — CONTRATO COM A DEDUPLICAÇÃO.
-    # Derivados das URLs afiliadas LONGAS, antes do encurtamento.
-    # Derivação é responsabilidade EXCLUSIVA da normalização; a
-    # deduplicação os consome e não reextrai identidade do mapa.
-    chave_campanha:    str          = ""
-    chaves_campanha:   List[str]    = field(default_factory=list)
-    tem_host_campanha: bool         = False
-    tem_sinal_cashback: bool        = False
-    # ── Identidades de DESTINO declaradas pelos adaptadores.
-    # Canal SEPARADO de chaves_campanha, e a separação é o ponto:
-    #   chaves_campanha     = marcador genérico inferido de host+caminho
-    #   destinos_declarados = identidade que a plataforma AFIRMA
-    # Cada cadeia é OPACA — a normalização transporta e nunca
-    # interpreta; a semântica pertence ao adaptador que a emitiu.
-    # Lista vazia para toda plataforma que não declara identidade.
-    destinos_declarados: List[str]  = field(default_factory=list)
-    # Identidade de FALLBACK derivada — chave de URL usada quando o post
-    # não tem oferta estruturada. Derivada da URL afiliada LONGA canônica
-    # pela normalização; os consumidores apenas a leem, nunca a recalculam.
-    ancora_url:        str          = ""
-    # Entidades de código (monospace) capturadas na ingestão — insumo que
-    code_entities:     List[str]    = field(default_factory=list)
-    # [E4.0] Chave da mídia de ORIGEM, transportada da ingestão sem
-    # transformação — mesmo trilho de code_entities. Consumida pela
-    # guarda de delta de mídia; "" significa NÃO SEI (legado).
-    midia_key:         str          = ""
-    # ──────────────────────────────────────────────────────────────
-    is_reply:          bool         = False
-    reply_to:          int          = 0
-    is_override:       bool         = False
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -207,8 +161,10 @@ async def normalizar(
     if not converter and not preservar_lst:
         return None
       
+    # O texto limpo acompanha a afiliação: só a plataforma que declarou
+    # `afilia_com_texto` o recebe (destino que serve várias ofertas).
     mapa, canonicas, plats = await resolver_e_afiliar(
-        converter, bruta.msg_id)
+        converter, bruta.msg_id, texto_limpo)
     motivos_zero = medicao_desempenho.tirar_motivos()
 
     if converter and not mapa and not preservar_lst:
@@ -216,7 +172,12 @@ async def normalizar(
         medicao_desempenho.links_zero(bruta.chat, bruta.msg_id, len(converter), motivos_zero)
         return None
 
-    plat_dom = max(set(plats), key=plats.count) if plats else ""
+    # Plataforma dominante: a mais frequente; no EMPATE, a do PRIMEIRO link
+    # (plats segue a ordem dos links no texto). `max(set(...))` sorteava o
+    # empate pela ordem do set, que muda a cada processo (PYTHONHASHSEED):
+    # Promotom 117443 saiu MERCADOLIVRE e 117445–117447, do mesmo modelo
+    # (1 meli.la + 1 s.shopee), saíram SHOPEE (11/12/2026).
+    plat_dom = max(plats, key=plats.count) if plats else ""
     cupons   = extrair_todos_cupons(texto_limpo, getattr(bruta, "code_entities", None))
 
     # ── DERIVAÇÃO DE IDENTIDADE ───────────────────────────────────
@@ -237,6 +198,10 @@ async def normalizar(
         urls_longas, texto_limpo)
 
     ancora_url = derivar_ancora_url(urls_longas)
+    pagina_raiz = derivar_pagina_raiz(urls_longas)
+    # [Shopee] o rótulo padrão do link de PRODUTO, por link (a canônica diz
+    # qual é produto; a plataforma diz o rótulo). A montagem aplica.
+    rotulos_link_produto = derivar_rotulos_link_produto(canonicas)
     # ── ENCURTAMENTO TERMINAL ─────────────────────────────────────
     # ÚLTIMA transformação antes do retorno. Toda a identidade —
     # produto e campanha — já foi derivada acima sobre as URLs
@@ -287,6 +252,9 @@ async def normalizar(
         tem_sinal_cashback=tem_sinal_cashback,
         destinos_declarados=destinos_declarados,
         ancora_url=ancora_url,
+        pagina_raiz=pagina_raiz,
+        itens_sem_codigo=derivar_itens_sem_codigo(texto_limpo, cupons, plat_dom),
+        rotulos_link_produto=rotulos_link_produto,
         code_entities=bruta.code_entities,
         midia_key=getattr(bruta, "midia_key", ""),
         is_reply=bruta.is_reply,

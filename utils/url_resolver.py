@@ -28,7 +28,7 @@ from bs4 import BeautifulSoup
 
 import medicao_desempenho
 from config import USER_AGENTS
-from globals import _get_raw, _set_raw
+from cache_urls import _get_raw, _set_raw
 from logger import log_nrm
 from utils.urls import _netloc, _sanitizar_url
 

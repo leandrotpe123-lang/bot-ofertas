@@ -10,6 +10,8 @@ Camada PURA: não toca Telegram, não toca banco, não loga. Recebe fatos e
 devolve uma Decisao. O chamador registra os logs e executa a ação.
 
 Política (APRENDER ≠ EVOLUIR, ratificada):
+  - mesma fonte manda o mesmo produto de NOVO com conteúdo diferente
+    do que está no ar → post NOVO (MESMA_FONTE_REPOSTOU);
   - score MAIOR → evolui;
   - fora da janela, outro grupo com score <= líder → ignora (LIDER_TRAVADO);
   - teto de edições → ignora SOMENTE o ramo de evolução (Frente 0 §5):
@@ -59,11 +61,12 @@ midia_chat, não os bytes da imagem publicada.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from config import _MAX_EDITS
 from pipeline.midia_politica import PRESERVA_COMPOSICAO, politica_midia
-from pipeline.score import V_LEGADO, score_na_escala
+from pipeline.score_escala import V_LEGADO, score_na_escala
 from pipeline.vida_oferta import viva
 from pipeline.reativacao import eh_reativacao
 
@@ -107,7 +110,10 @@ def decidir(norm, montada, score: int, estado: dict | None,
             destino_candidato: bool | None = None,
             destino_post: bool | None = None,
             composicao: str | None = None,
-            retencao: bool = False) -> Decisao:
+            retencao: bool = False,
+            mesma_fonte: bool | None = None,
+            so_imagem: bool = False,
+            cupom_com_destino: bool = False) -> Decisao:
     """Decide a ação para um candidato: PUBLICAR (sem estado vivo),
     EVOLUIR ou IGNORAR (com estado). Não executa nada.
 
@@ -140,7 +146,30 @@ def decidir(norm, montada, score: int, estado: dict | None,
     OUTRA fonte (pipeline.retencao_cupons). O texto evolui; a imagem
     publicada fica — quem não cobre o post sozinho não fala pela mídia
     dele (a mesma regra do REDUZ/PARCIAL abaixo), e a edição é no lugar,
-    nunca apagar+reenviar. False preserva byte a byte o anterior."""
+    nunca apagar+reenviar. False preserva byte a byte o anterior.
+
+    [Mesma fonte] `mesma_fonte` é FATO do orquestrador: o candidato é
+    produto, é mensagem NOVA, outra mensagem da MESMA fonte já está
+    ligada a este post (esta ainda não) e o texto novo difere do de
+    todas elas. `None`/False preserva byte a byte o comportamento
+    anterior.
+
+    [Fontes] `so_imagem` é FATO do orquestrador: o candidato vem de uma
+    fonte SÓ IMAGEM (config.FONTES_SO_IMAGEM — regra do dono, 12/12/2026).
+    O texto dela nunca entra no post (nem evolução, nem sincronização, nem
+    renascimento): a decisão é IGNORAR, e só a imagem segue a política de
+    mídia, com a trava de composição de [24423]. Ciclo morto não muda
+    (edição → IGNORAR; mensagem nova → PUBLICAR, que o portão de criação
+    da publicação barra). False preserva byte a byte o comportamento
+    anterior.
+
+    [ML lista] `cupom_com_destino` é FATO do orquestrador: o candidato é
+    CUPOM e DECLARA destino (a lista de cada cupom). Só age com `so_imagem`
+    — a ÚNICA exceção à fonte só imagem (decisão do dono, 14/12/2026: "se
+    tiver lista, eu preciso do link da lista"): cupom com destino sobre post
+    que NÃO exibe destino, sem perder o que o post exibe → DESTINO_PREVALECE,
+    a mesma regra de qualquer fonte. False preserva byte a byte o
+    comportamento anterior."""
     if not estado:
         return Decisao(PUBLICAR, "SEM_ESTADO")
 
@@ -207,6 +236,31 @@ def decidir(norm, montada, score: int, estado: dict | None,
         return Decisao(PUBLICAR, "JANELA_ENCERRADA_NOVO_CICLO",
                        na_janela=na_janela, score_atual=score_atual)
 
+    # ══ FONTE SÓ IMAGEM — regra do dono (12/12/2026) ══
+    # O TEXTO dela nunca entra no post: nem evolução, nem sincronização,
+    # nem renascimento. A IMAGEM segue a política, com a mesma trava de
+    # composição de [24423]: quem não representa o que o post exibe não
+    # fala pela mídia dele. Ciclo morto saiu acima, congelado.
+    if so_imagem:
+        if composicao in ("REDUZ", "PARCIAL") or retencao:
+            trocar_midia, motivo_midia = False, PRESERVA_COMPOSICAO
+        # [ML lista] A ÚNICA exceção (dono, 14/12/2026): a LISTA de cupom
+        # que o post ainda não exibe — a mesma regra DESTINO > MECANISMO da
+        # DECISÃO 0 abaixo, nas mesmas travas (composição, teto). Caso real
+        # 14/12 18:00: o post 47326 seguiu com o `/sec/` enquanto as listas
+        # do Samuel 133298 já estavam convertidas. Renascimento,
+        # sincronização, evolução por score: nunca, como antes.
+        if (cupom_com_destino and destino_candidato and destino_post is False
+                and composicao not in ("REDUZ", "PARCIAL")):
+            # fora do teto de edições, como a DECISÃO 0 (dono, 15/12/2026)
+            return _com_midia(Decisao(
+                EVOLUIR, "DESTINO_PREVALECE", novo_score=score,
+                exigir_imagem=fato_midia, permite_substituir=True,
+                na_janela=na_janela, score_atual=score_atual))
+        return _com_midia(Decisao(IGNORAR, "FONTE_SO_IMAGEM",
+                                  na_janela=na_janela,
+                                  score_atual=score_atual))
+
     # ══ RENASCIMENTO — regra de negócio F-R (#1) ══
     # Ciclo vivo + sinal explícito de retorno ("voltou", "restock"...):
     # a oferta voltou a ficar disponível → publica post NOVO (novo ciclo),
@@ -220,6 +274,31 @@ def decidir(norm, montada, score: int, estado: dict | None,
     # mensagem, não uma troca no post antigo. trocar_midia fica False.
     if not is_edit and eh_reativacao(norm.texto_limpo):
         return Decisao(RENASCER, "RENASCIMENTO",
+                       na_janela=na_janela, score_atual=score_atual)
+
+    # ══ MESMA FONTE REPOSTOU — regra do dono (23/11) ══
+    # A fonte não duplica a própria oferta: quando o MESMO grupo manda de
+    # NOVO o mesmo produto (mensagem nova, não edição) com o post vivo, é
+    # um momento novo da oferta — o preço caiu, subiu ou bugou, ou a
+    # própria fonte reforçou ("liberou", "ainda tem"). Sai como post NOVO,
+    # pelo mesmo caminho do renascimento (convergência, família unida, o
+    # post antigo fica no canal como histórico). Medido no corpus
+    # 01/10–21/11: 34 reenvios assim; 14 com preço novo, 6 reforços.
+    #
+    # Sem regra de preço (o centavo muda de grupo para grupo): a única
+    # guarda é "nada mudou", e ela é da FONTE contra ELA MESMA — o fato
+    # `mesma_fonte` só vem verdadeiro quando o texto novo difere (impressao)
+    # de toda mensagem anterior dessa fonte no post (no corpus, ~1 em 5
+    # reenvios é cópia exata). Comparar com o texto NO AR não serve: no ar
+    # pode estar outra fonte (a cadeira do Samuel, 05/10, sob o texto da
+    # fumotom).
+    #
+    # Só com a composição IGUAL (o mesmo produto, nada a mais nem a
+    # menos): lista que cresce ou encolhe segue as regras de composição
+    # abaixo. Outra fonte não entra aqui. Edição não entra: é
+    # sincronização (líder) ou candidata.
+    if not is_edit and mesma_fonte and composicao == "IGUAL":
+        return Decisao(RENASCER, "MESMA_FONTE_REPOSTOU",
                        na_janela=na_janela, score_atual=score_atual)
 
     # ══ SINCRONIZAÇÃO — regra de negócio F-S ══
@@ -301,10 +380,12 @@ def decidir(norm, montada, score: int, estado: dict | None,
                 return _com_midia(Decisao(IGNORAR, "COMPOSICAO_PERDERIA_IDENTIDADE",
                                           na_janela=na_janela,
                                           score_atual=score_atual))
-            if not tem_orcamento:
-                return _com_midia(Decisao(IGNORAR, "EVOLUCAO_LIMITE_ATINGIDO",
-                                          na_janela=na_janela,
-                                          score_atual=score_atual))
+            # [ML lista] FORA do teto de edições (decisão do dono, 15/12/2026:
+            # "se tiver lista, eu preciso do link da lista"): enquanto o post
+            # vive, a lista que ele ainda não exibe sempre entra. Não há vaivém:
+            # depois dela o post exibe destino, e o mecanismo não a substitui
+            # (abaixo). Medido 08–15/12: o teto barrou 2 evoluções, nenhuma de
+            # lista. Score e composição seguem com o teto.
             return _com_midia(Decisao(
                 EVOLUIR, "DESTINO_PREVALECE", novo_score=score,
                 exigir_imagem=fato_midia, permite_substituir=True,
@@ -379,3 +460,14 @@ def decidir(norm, montada, score: int, estado: dict | None,
     return _com_midia(Decisao(IGNORAR, "SCORE_NAO_EVOLUI",
                               na_janela=na_janela, score_atual=score_atual))
               
+
+
+_URL = re.compile(r"https?://\S+")
+
+
+def impressao(texto: str) -> str:
+    """O CONTEÚDO de um texto para dizer se "nada mudou": só letras e
+    números, sem caixa — sem links (o encurtado muda a cada envio),
+    emojis, pontuação e espaços. Diferente de _alma/_sim, o número FICA:
+    "R$ 80" ≠ "R$ 76", "R$ 0" ≠ "R$ 0,01"; "PlayStation 5" = "PlayStation®5"."""
+    return "".join(c for c in _URL.sub(" ", texto or "").casefold() if c.isalnum())

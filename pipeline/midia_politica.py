@@ -1,5 +1,5 @@
 from __future__ import annotations
-from pipeline.score import midia_ruim
+from pipeline.score_escala import midia_ruim
 DESCONHECIDA = None
 SEM_MIDIA = ""
 PRESERVA_SEM_IMAGEM   = "PRESERVA/sem_imagem_nova"

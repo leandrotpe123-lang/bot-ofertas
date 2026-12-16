@@ -64,8 +64,8 @@ from pipeline.enriquecimento import enriquecer                  # noqa: E402
 from pipeline.identidade_oferta import identidades              # noqa: E402
 from pipeline.montagem import montar                            # noqa: E402
 from pipeline.normalizacao import MensagemNormalizada           # noqa: E402
-from pipeline.normalizacao_identidade import (                  # noqa: E402
-    derivar_produto, derivar_campanha, derivar_ancora_url,
+from pipeline.normalizacao_identidade import (derivar_itens_sem_codigo,                   # noqa: E402
+    derivar_produto, derivar_campanha, derivar_ancora_url, derivar_pagina_raiz,
     remover_cupons_da_entidade)
 from pipeline.resolucao_identidade import (                     # noqa: E402
     Evidencias, eh_chave_forte, resolver)
@@ -197,7 +197,9 @@ def msg(chat, texto, urls_longas=(), cupons=(), plat="shopee", msg_id=None):
         tem_host_campanha=c.tem_host_campanha,
         tem_sinal_cashback=c.tem_sinal_cashback,
         destinos_declarados=list(c.destinos_declarados),
-        ancora_url=derivar_ancora_url(urls_longas))
+        ancora_url=derivar_ancora_url(urls_longas),
+        pagina_raiz=derivar_pagina_raiz(urls_longas),
+        itens_sem_codigo=derivar_itens_sem_codigo(texto, cupons, plat))
 
 
 async def publicar(n, score=None):
@@ -357,9 +359,21 @@ def test_04_legado(r):
 def test_05_resolvedor(r):
     tech = chaves("Cupons Shopee Tech\n🎟 R$30 OFF em R$299")
     gen = chaves("Cupons Shopee\n🎟 R$30 OFF em R$299")
-    r.check(tech == ("shopee|cupb|tech",), "05.nomeado_so_nome", str(tech))
+    # [Valor completo, regra do dono 21/11] o nomeado leva também o valor
+    # COMPLETO; ele é a chave comum entre as fontes (antes: "nome e
+    # assinatura não compartilham chave", desenho de 01/10).
+    r.check(tech == ("shopee|cupb|tech", "shopee|cupb|v:30-299"),
+            "05.nomeado_nome_e_valor_completo", str(tech))
     r.check(gen == ("shopee|cupb|v:30-299",), "05.generico_so_assinatura", str(gen))
-    r.check(not set(tech) & set(gen), "05.nome_e_assinatura_sem_chave_comum")
+    r.check(set(tech) & set(gen) == {"shopee|cupb|v:30-299"},
+            "05.valor_completo_e_a_chave_comum", f"{tech} {gen}")
+    # valor de uma ponta só ("50%", "R$ 40") ou lido com dúvida (`?`) nunca
+    # entra ao lado do nome: "50%" serve a campanhas diferentes.
+    for rot, t in (("pct_sozinho", "Cupons Shopee Tech\n🎟 50% OFF"),
+                   ("reais_sozinho", "Cupons Shopee Tech\n🎟 R$ 40 OFF"),
+                   ("com_duvida", "Cupons Shopee Tech\n🎟 20% OFF\nlimie R$ 300")):
+        r.check(chaves(t) == ("shopee|cupb|tech",), f"05.nomeado_sem_valor_completo.{rot}",
+                str(chaves(t)))
     cod = resolver(Evidencias(
         plataforma="shopee", entidade_cupom=True, codigos=("MODA15SHO",),
         tema_campanha="geral", assinaturas_beneficio=("v:15-89",)))
@@ -424,16 +438,27 @@ def test_07_A_igual_B_mesma_assinatura_mesma_familia(r):
 
 
 def test_08_tech_x_generico_mesma_assinatura(r):
+    # [Valor completo, regra do dono 21/11] o MESMO valor completo é o mesmo
+    # cupom quando o nome está de um lado só: 1 post, nas duas ordens. Antes
+    # eram 2 ("nome e assinatura não compartilham chave", desenho de 01/10;
+    # o par era hipotético — no 01/10 real o Tech era R$100/999).
     cli, of = _dois(
         "🔥 Cupons Shopee Tech\n\n🎟 R$30 OFF em R$299\nhttps://s.shopee.com.br/t",
         "🔥 Cupons Shopee\n\n🎟 R$30 OFF em R$299\nhttps://s.shopee.com.br/g")
-    r.check(of[0] == ["shopee|cupb|tech"] and of[1] == ["shopee|cupb|v:30-299"],
-            "08.chaves", str(of))
-    r.check(cli.novos == 2, "08.dois_posts", f"novos={cli.novos}")
+    r.check(of[0] == ["shopee|cupb|tech", "shopee|cupb|v:30-299"]
+            and of[1] == ["shopee|cupb|v:30-299"], "08.chaves", str(of))
+    r.check(cli.novos == 1, "08.um_post", f"novos={cli.novos}")
     cli2, _ = _dois(
         "🔥 Cupons Shopee\n\n🎟 R$30 OFF em R$299\nhttps://s.shopee.com.br/g2",
         "🔥 Cupons Shopee Tech\n\n🎟 R$30 OFF em R$299\nhttps://s.shopee.com.br/t2")
-    r.check(cli2.novos == 2, "08.dois_posts_ordem_inversa", f"novos={cli2.novos}")
+    r.check(cli2.novos == 1, "08.um_post_ordem_inversa", f"novos={cli2.novos}")
+    # categorias DIFERENTES com o mesmo valor: os nomes brigam → 2 posts
+    for t1, t2 in (("Tech", "Moda"), ("Moda", "Tech")):
+        cli3, of3 = _dois(
+            f"🔥 Cupons Shopee {t1}\n\n🎟 R$30 OFF em R$299\nhttps://s.shopee.com.br/a",
+            f"🔥 Cupons Shopee {t2}\n\n🎟 R$30 OFF em R$299\nhttps://s.shopee.com.br/b")
+        r.check(cli3.novos == 2, f"08.categorias_diferentes.{t1}_{t2}",
+                f"novos={cli3.novos} {of3}")
 
 
 def test_09_nomes_parecidos_nao_colapsam(r):
@@ -536,7 +561,14 @@ REPLAY = [
 
 
 def test_12_replay_01_10(r):
-    msgs = [(rot, msg(chat, txt, urls, msg_id=mid), chave)
+    # [Adoção por página] As URLs do REPLAY são as EXPANDIDAS (com o
+    # afiliado de cada fonte: mmp_pid/utm). A normalização recebe a
+    # CANÔNICA que a Shopee entrega — limpa_url(expandida), que só guarda
+    # shopid/itemid/smtt (plataformas/shopee/afiliacao.py). É ela que vira
+    # a página exibida: o link 1 do Promotom e o link da Fada são a MESMA
+    # página, /m/cupom-de-desconto.
+    from plataformas.shopee.links import limpa_url
+    msgs = [(rot, msg(chat, txt, [limpa_url(u) for u in urls], msg_id=mid), chave)
             for rot, chat, mid, txt, urls, chave in REPLAY]
     for rot, n, chave in msgs:
         r.check(chave in identidades(n), f"12.chave.{rot}", str(identidades(n)))
@@ -568,14 +600,22 @@ def test_12_replay_01_10(r):
     of = db_ofertas_de_post(prom) if prom else []
     r.check({"shopee|cupb|geral", "shopee|cupb|v:30-299", "shopee|cupb|v:90-899"}
             <= set(of), "12.familia_do_promotom_cresce", str(of))
-    # nome nunca entra na família do genérico/assinatura
-    for rot, chave in (("FADA 17524", "shopee|cupb|fidelidade"),
-                       ("FADA 17526", "shopee|cupb|tech")):
+    # nome nunca entra na família do genérico/assinatura da rodada: a do
+    # Tech guarda só o PRÓPRIO valor completo (R$100/999 — valor completo,
+    # regra do dono 21/11); a do Fidelidade, que não declara valor, nenhum.
+    alheias = {"shopee|cupb|geral", "shopee|cupb|v:30-299", "shopee|cupb|v:90-899"}
+    for rot, chave, proprios in (("FADA 17524", "shopee|cupb|fidelidade", set()),
+                                 ("FADA 17526", "shopee|cupb|tech",
+                                  {"shopee|cupb|v:100-999"})):
         dest = posts.get(rot)
         of = db_ofertas_de_post(dest) if dest else []
-        r.check(chave in of and not any(":" in k or k.endswith("|geral") for k in of),
+        r.check(chave in of and not (set(of) & alheias)
+                and {k for k in of if ":" in k} == proprios,
                 f"12.familia_propria.{rot}", str(of))
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom', 'SamuelF3lipePromo',), texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "CUPOM SEM CÓDIGO · nome › legado › assinatura › geral"))

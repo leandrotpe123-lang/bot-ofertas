@@ -25,7 +25,7 @@ registrada pela task que a executa, então a linha ⏳ ganha o cid, o destino
 e a op de QUEM esperou — ou cid=- quando nenhuma edição medida está em curso
 naquela task (publicação, GetMessages fora de edição...). Sem ContextVar: as
 tarefas do canal de cupons nascem num contexto vazio de propósito
-(tests/test_eventos_tarefas.py).
+(tests/test_tarefas_de_fundo.py).
 """
 from __future__ import annotations
 

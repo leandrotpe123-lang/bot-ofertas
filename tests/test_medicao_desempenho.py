@@ -650,10 +650,20 @@ def test_12_fila_ordem_e_espera(r):
         for mid in (1, 2, 3):
             await orchestrator_fila._enfileirar(_Evento(-100777, mid), False)
         await asyncio.sleep(0)
-        while g._buf:
+        # Com prazo: os três pipelines levam ~0,15 s. Se a task terminada não
+        # sair de g._buf (o callback de _enfileirar), o laço girava para
+        # sempre — sem prazo, o arquivo travava até o timeout de 600 s do CI
+        # (medição da !28, regra 11); com prazo, é a falha 12.fila_esvazia.
+        loop = asyncio.get_running_loop()
+        limite = loop.time() + 10.0
+        while g._buf and loop.time() < limite:
             await asyncio.gather(*list(g._buf), return_exceptions=True)
+        sobra.append(len(g._buf))
+        g._buf.clear()                  # não contamina os testes seguintes
+    sobra = []
     with _Troca((orchestrator_fila, "_pipeline", pipeline_falso)), _Captura() as cap:
         _rodar(corpo)
+    r.check(sobra == [0], "12.fila_esvazia", sobra)
     linhas = [_campos(l) for l in cap.de("FILA_MS")]
     r.check(feitos == [1, 2, 3], "12.ordem_por_chat", feitos)
     r.check([c.get("id") for c in linhas] == ["1", "2", "3"], "12.uma_linha_por_evento", linhas)

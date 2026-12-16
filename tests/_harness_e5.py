@@ -246,6 +246,27 @@ def preparar() -> str:
     return RAIZ
 
 
+def regra_fontes_anterior(*, cupom_sem_codigo=(), texto=()) -> None:
+    """[Fontes] Reabre, SÓ para as fontes nomeadas (chaves de
+    config.GRUPO_ID), a regra de quem cria post de ANTES de 12/12/2026.
+
+    A regra do dono (config.CRIADORES_CUPOM_SEM_CODIGO e
+    config.FONTES_SO_IMAGEM) é testada em tests/test_regra_fontes.py. Os
+    arquivos que reproduzem casos reais anteriores a ela — Promotom,
+    Fumotom etc. criando post de cupom sem código; o Samuel criando,
+    evoluindo ou sucedendo post — chamam isto no `__main__`, antes de
+    rodar, para que o caso continue sendo o caso real. Nenhuma asserção
+    muda; quem não chama roda com a regra de produção.
+      · cupom_sem_codigo: fontes que voltam a CRIAR post de cupom sem código;
+      · texto: fontes que deixam de ser SÓ IMAGEM (criam, trocam o texto e
+        assumem o post como antes)."""
+    import config
+    ids = lambda nomes: {str(config.GRUPO_ID[n]) for n in nomes}   # noqa: E731
+    config.CRIADORES_CUPOM_SEM_CODIGO = (config.CRIADORES_CUPOM_SEM_CODIGO
+                                         | ids(cupom_sem_codigo))
+    config.FONTES_SO_IMAGEM = config.FONTES_SO_IMAGEM - ids(texto)
+
+
 def caminho(rel: str) -> str:
     """Caminho absoluto de um arquivo DA ARVORE REAL."""
     return os.path.join(RAIZ, rel)

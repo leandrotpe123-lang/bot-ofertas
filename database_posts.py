@@ -79,6 +79,23 @@ def db_get_post(msg_id_dest: int) -> Optional[dict]:
         log_db.error(f"❌ db_get_post: {e}")
     return None
 
+def db_post_vivo(msg_id_dest: int, agora: float) -> bool:
+    """[Canais] O post segue VIVO para ser OPERADO: a régua de toda leitura
+    de post vivo deste módulo (_VIVO_SQL: janela aberta e não fundido) e sem
+    remoção marcada (delete_status) — a mesma de db_posts_vivos_recentes e
+    db_transferir_lideranca. False também quando o banco falha: quem
+    pergunta não age sobre o que não provou. Uso: pipeline.transferencia
+    (post expirado, fundido ou removido não muda de canal)."""
+    try:
+        with _db() as db:
+            return db.execute(
+                f"SELECT 1 FROM post_estado WHERE msg_id_dest=? AND {_VIVO_SQL}"
+                " AND delete_status IS NULL", (int(msg_id_dest), agora)).fetchone() is not None
+    except Exception as e:
+        log_db.error(f"❌ db_post_vivo: {e}")
+        return False
+
+
 def db_overlap_posts(ofertas: list[str]) -> list[tuple[int, int]]:
     """Posts VIVOS que compartilham >=1 oferta com a lista dada, como
     (msg_id_dest, n_sobreposicao), ordenados por sobreposicao desc.
@@ -144,6 +161,42 @@ def db_posts_vivos_com_prefixo(prefixo: str) -> list[int]:
         return []
 
 
+def db_textos_que_exibem(identity: str, limite: int = 12) -> list[tuple]:
+    """[(msg_id_dest, texto, encerrado, lider)] dos posts VÁLIDOS — vivos ou
+    encerrados, enquanto o banco os retém — que EXIBEM `identity`
+    (post_exibida), do mais recente ao mais antigo (pela janela), no máximo
+    `limite`. UMA consulta (idx_px_identity + a chave de post_estado), só
+    leitura.
+
+    Só a EXIBIÇÃO liga o texto à página. post_exibida é a composição do
+    conteúdo no ar e é trocada junto com post_estado.texto (publicação,
+    evolução, sincronização); oferta_index é a MEMÓRIA de posse e preserva
+    âncoras antigas quando o conteúdo muda — juntar as duas associaria uma
+    página antiga ao texto NOVO do mesmo post (evidência histórica falsa).
+
+    VÁLIDO: não fundido (o conteúdo vive no sobrevivente) e não apagado
+    pelo dono (delete_status). `encerrado`: o ciclo do post acabou — uma
+    ocasião PASSADA. `lider`: o chat da mensagem líder (a fonte da ocasião;
+    "" no legado). Uso: familia.classe_da_pagina."""
+    if not identity or limite <= 0:
+        return []
+    try:
+        with _db() as db:
+            rows = db.execute(
+                "SELECT pe.msg_id_dest, pe.texto, (pe.janela_fim <= ?),"
+                "       COALESCE(pe.lider, '')"
+                "  FROM post_exibida px"
+                "  JOIN post_estado pe ON pe.msg_id_dest = px.msg_id_dest"
+                " WHERE px.identity = ?"
+                "   AND pe.fused_into IS NULL AND pe.delete_status IS NULL"
+                " ORDER BY pe.janela_fim DESC, pe.msg_id_dest DESC LIMIT ?",
+                (time.time(), identity, int(limite))).fetchall()
+        return [(r[0], r[1] or "", bool(r[2]), str(r[3] or "")) for r in rows]
+    except Exception as e:
+        log_db.error(f"❌ db_textos_que_exibem: {e}")
+        return []
+
+
 def db_ofertas_de_post(msg_id_dest: int) -> list[str]:
     """Todas as ofertas que compõem um post (caminho inverso, via
     idx_oi_dest). Usado para calcular ofertas novas na evolução e
@@ -158,7 +211,8 @@ def db_ofertas_de_post(msg_id_dest: int) -> list[str]:
         log_db.error(f"❌ db_ofertas_de_post: {e}")
         return []
 
-def db_absorver_ofertas(msg_id_dest: int, ofertas: list[str]) -> int:
+def db_absorver_ofertas(msg_id_dest: int, ofertas: list[str],
+                        herdar_de_morto: bool = False) -> int:
     """Aponta ofertas para um post SEM tocar em post_estado.
 
     Escreve EXCLUSIVAMENTE em oferta_index. Nenhuma coluna de
@@ -168,11 +222,23 @@ def db_absorver_ofertas(msg_id_dest: int, ofertas: list[str]) -> int:
     jamais altere o vencedor textual, o orçamento de edição, a vida do
     ciclo ou a mídia publicada.
 
-    NÃO REAPONTA âncora de outro post. `identity` é PRIMARY KEY de
+    NÃO REAPONTA âncora de outro post VIVO. `identity` é PRIMARY KEY de
     oferta_index: um INSERT OR REPLACE cego roubaria a âncora do post
     a que ela já pertence. Absorção é APRENDIZADO, não evolução — só
-    entram âncoras órfãs (ou já deste post). Reapontar é privilégio de
-    db_registrar_post, no caminho de evolução/renascimento.
+    entram âncoras órfãs (ou já deste post). Reapontar âncora de post
+    vivo é privilégio de db_registrar_post, no caminho de
+    evolução/renascimento.
+
+    [Destino comum] `herdar_de_morto`: dono MORTO conta como órfão — a
+    mesma régua de db_overlap_posts (janela aberta e não fundido). Só
+    quem chama com prova forte de que a mensagem é a do post (o encontro
+    por destino: mesma página, benefício provado igual, um candidato)
+    pede a herança. Caso do replay de 14/11: a âncora `amazon|cupb|v:20-60`
+    ainda pertencia ao post de 13/11, de ciclo encerrado; o post VIVO do
+    mesmo cupom não a aprendia, e a fonte seguinte, só com ela, abria um
+    post duplicado. Sem o parâmetro, nada muda: herdar em todo caminho
+    faria a família por chave atravessar as janelas da Frente M (medido
+    no replay da semana: ML a 55 min, "renovados" da mesma fonte).
 
     Idempotente. Devolve quantas âncoras foram efetivamente
     aprendidas; reexecutar com o mesmo conjunto devolve 0.
@@ -185,10 +251,23 @@ def db_absorver_ofertas(msg_id_dest: int, ofertas: list[str]) -> int:
             aprendidas = 0
             for oferta in ofertas:
                 row = db.execute(
-                    "SELECT msg_id_dest FROM oferta_index WHERE identity=?",
-                    (oferta,)).fetchone()
+                    "SELECT oi.msg_id_dest, pe.janela_fim, pe.fused_into"
+                    "  FROM oferta_index oi LEFT JOIN post_estado pe"
+                    "    ON pe.msg_id_dest = oi.msg_id_dest"
+                    " WHERE oi.identity=?", (oferta,)).fetchone()
                 if row is not None:
-                    continue          # já tem dono — nunca rouba
+                    dono, fim, fundido = row
+                    if dono == msg_id_dest:
+                        continue      # já é deste post
+                    if not herdar_de_morto:
+                        continue      # já tem dono — nunca rouba
+                    if fim is not None and fim > agora and fundido is None:
+                        continue      # dono VIVO — nunca rouba
+                    db.execute(       # dono morto: âncora órfã
+                        "UPDATE oferta_index SET msg_id_dest=?, ts=?"
+                        " WHERE identity=?", (msg_id_dest, agora, oferta))
+                    aprendidas += 1
+                    continue
                 db.execute(
                     "INSERT INTO oferta_index(identity,msg_id_dest,ts)"
                     " VALUES(?,?,?)",
@@ -533,6 +612,242 @@ def db_transferir_lideranca(dest: int, chat: str, msg_id: int,
         return False
 
 
+def db_mover_post(antiga: int, nova: int) -> bool:
+    """[Canais] O post mudou de canal (pipeline.canais): a chave dele passa de
+    `antiga` a `nova` em TODO lugar que aponta para ele — estado, índice de
+    ofertas, composição exibida, origens, os fundidos nele, a cópia antiga e
+    os comentários — e a transferência (post_transferencia) FECHA, numa
+    transação só. Nada é recalculado: é o mesmo post.
+
+    IDEMPOTENTE (a retomada pode repetir): True = não resta post sob
+    `antiga` — movido agora, já movido antes, ou o post saiu do banco no
+    meio (substituição, retenção) — e a transferência está fechada. False =
+    nada mudou: as DUAS chaves têm post (conflito: ninguém escolhe), ou o
+    banco falhou. A decisão é toda lida dentro da transação."""
+    try:
+        antiga, nova = int(antiga), int(nova)
+        with _db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                tem_antiga = db.execute("SELECT 1 FROM post_estado WHERE msg_id_dest=?",
+                                        (antiga,)).fetchone() is not None
+                tem_nova = db.execute("SELECT 1 FROM post_estado WHERE msg_id_dest=?",
+                                      (nova,)).fetchone() is not None
+                if tem_antiga and tem_nova:
+                    db.execute("ROLLBACK")
+                    return False
+                if tem_antiga:
+                    for sql in (
+                            "UPDATE post_estado SET msg_id_dest=? WHERE msg_id_dest=?",
+                            "UPDATE post_estado SET fused_into=? WHERE fused_into=?",
+                            "UPDATE oferta_index SET msg_id_dest=? WHERE msg_id_dest=?",
+                            "UPDATE post_exibida SET msg_id_dest=? WHERE msg_id_dest=?",
+                            "UPDATE origem_post SET dest=? WHERE dest=?",
+                            "UPDATE espelho_post SET msg_id_dest=? WHERE msg_id_dest=?",
+                            "UPDATE comentario_repasse SET dest=? WHERE dest=?",
+                            "UPDATE comentario_dono SET dest=? WHERE dest=?",
+                            "UPDATE comentario_lote SET dest=? WHERE dest=?",
+                            "UPDATE conflito_estrutural SET alvo=? WHERE alvo=?"):
+                        db.execute(sql, (nova, antiga))
+                db.execute("DELETE FROM post_transferencia WHERE antiga=?", (antiga,))
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+        return True
+    except Exception as e:
+        log_db.error(f"❌ db_mover_post {antiga}→{nova}: {e}")
+        return False
+
+
+# ─────────────────────────────────────────────────────────────────
+# [Canais] TRANSFERÊNCIA — o diário da mudança de canal
+# (pipeline.transferencia). Uma linha por post EM mudança, escrita ANTES de
+# cada passo no Telegram; some quando a mudança termina (db_mover_post, na
+# mesma transação da troca de chave) ou é desfeita (db_transferencia_fechar).
+#   pedida   — gravada antes da cópia (a cópia pode ou não ter saído); `topo`
+#              é o maior id do canal novo ANTES dela: a cópia, se saiu, está
+#              acima dele;
+#   copiada  — a cópia `nova` existe; o worker AINDA NÃO pediu a exclusão do
+#              antigo (se o antigo sumiu, não foi o worker);
+#   apagando — gravada ANTES de pedir a exclusão do antigo;
+#   apagada  — o antigo saiu com prova (ou o dono adotou a cópia da
+#              congelada); falta só a troca de chave;
+#   desfazer — a mudança não acontece; falta só a cópia sair;
+#   congelada — o antigo sumiu sem a prova de que foi o worker e a cópia
+#              está no ar: espera a resolução manual (pipeline.transferencia).
+# Cada escritor devolve False sem gravar (nunca levanta): sem o registro,
+# quem chama não dá o passo seguinte no Telegram.
+# ─────────────────────────────────────────────────────────────────
+_COLS_TRANSFERENCIA = "antiga, canal, nova, fase, assinatura, ts, tentativas, topo"
+
+
+def _transferencia_dict(row) -> dict:
+    return {"antiga": row[0], "canal": row[1], "nova": row[2], "fase": row[3],
+            "assinatura": row[4], "ts": row[5], "tentativas": row[6], "topo": row[7]}
+
+
+def db_transferencia_abrir(antiga: int, canal: str, assinatura: str, ts: float,
+                           topo: Optional[int] = None) -> bool:
+    """Grava a mudança PEDIDA. False: já há uma mudança deste post em
+    aberto, ou o banco falhou."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "INSERT OR IGNORE INTO post_transferencia(antiga, canal, nova, fase,"
+                " assinatura, ts, topo) VALUES(?,?,NULL,'pedida',?,?,?)",
+                (int(antiga), str(canal), str(assinatura), float(ts),
+                 None if topo is None else int(topo)))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_abrir {antiga}: {e}")
+        return False
+
+
+def db_transferencia_copiada(antiga: int, nova: int) -> bool:
+    """A cópia existe: `nova` é a chave dela. Só a partir de 'pedida'."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "UPDATE post_transferencia SET fase='copiada', nova=?"
+                " WHERE antiga=? AND fase='pedida'", (int(nova), int(antiga)))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_copiada {antiga}→{nova}: {e}")
+        return False
+
+
+def db_transferencia_apagando(antiga: int) -> bool:
+    """O worker VAI pedir a exclusão do antigo (gravado antes do pedido).
+    Só a partir de 'copiada'."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "UPDATE post_transferencia SET fase='apagando'"
+                " WHERE antiga=? AND fase='copiada'", (int(antiga),))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_apagando {antiga}: {e}")
+        return False
+
+
+def db_transferencia_congelada(antiga: int) -> bool:
+    """O antigo sumiu sem a prova de que foi o worker, com a cópia no ar:
+    nada automático até a resolução manual. Só a partir de 'apagando'."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "UPDATE post_transferencia SET fase='congelada'"
+                " WHERE antiga=? AND fase='apagando'", (int(antiga),))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_congelada {antiga}: {e}")
+        return False
+
+
+def db_transferencia_apagada(antiga: int) -> bool:
+    """O antigo saiu com prova (a partir de 'apagando'), ou o dono adotou a
+    cópia da mudança congelada (a partir de 'congelada')."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "UPDATE post_transferencia SET fase='apagada'"
+                " WHERE antiga=? AND fase IN ('apagando','congelada')", (int(antiga),))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_apagada {antiga}: {e}")
+        return False
+
+
+def db_transferencia_desfazer(antiga: int) -> bool:
+    """Decidido que a mudança não acontece (antes de a cópia sair). Só a
+    partir de 'pedida' ou 'copiada' — a 'apagada' só conclui."""
+    try:
+        with _db() as db:
+            cur = db.execute(
+                "UPDATE post_transferencia SET fase='desfazer'"
+                " WHERE antiga=? AND fase IN ('pedida','copiada','apagando','desfazer',"
+                "'congelada')", (int(antiga),))
+        return cur.rowcount == 1
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_desfazer {antiga}: {e}")
+        return False
+
+
+def db_transferencia_fechar(antiga: int) -> bool:
+    """A mudança foi DESFEITA (ou não havia o que trocar): a linha sai."""
+    try:
+        with _db() as db:
+            db.execute("DELETE FROM post_transferencia WHERE antiga=?", (int(antiga),))
+        return True
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_fechar {antiga}: {e}")
+        return False
+
+
+def db_transferencia_tentou(antiga: int) -> None:
+    """Uma retomada que não fechou a mudança (para o log)."""
+    try:
+        with _db() as db:
+            db.execute("UPDATE post_transferencia SET tentativas=tentativas+1"
+                       " WHERE antiga=?", (int(antiga),))
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia_tentou {antiga}: {e}")
+
+
+def db_transferencia(antiga: int) -> Optional[dict]:
+    """A mudança em aberto do post `antiga` (ou None)."""
+    try:
+        with _db() as db:
+            row = db.execute(f"SELECT {_COLS_TRANSFERENCIA} FROM post_transferencia"
+                             " WHERE antiga=?", (int(antiga),)).fetchone()
+        return _transferencia_dict(row) if row else None
+    except Exception as e:
+        log_db.error(f"❌ db_transferencia {antiga}: {e}")
+        return None
+
+
+def db_chaves_ocupadas(chaves) -> Optional[set]:
+    """Entre `chaves`, as que o banco CONHECE: post (vivo ou não), cópia
+    nova de uma mudança em aberto, ou — chave negativa — a cópia antiga de
+    um post no canal de cupons (espelho_post). None: o banco falhou, e quem
+    chama não decide nada com isso."""
+    try:
+        ks = sorted({int(k) for k in chaves})
+        if not ks:
+            return set()
+        marcas = ",".join("?" * len(ks))
+        with _db() as db:
+            ocupadas = {r[0] for r in db.execute(
+                f"SELECT msg_id_dest FROM post_estado WHERE msg_id_dest IN ({marcas})", ks)}
+            ocupadas |= {r[0] for r in db.execute(
+                f"SELECT nova FROM post_transferencia WHERE nova IN ({marcas})", ks)}
+            negativas = [-k for k in ks if k < 0]
+            if negativas:
+                m2 = ",".join("?" * len(negativas))
+                ocupadas |= {-r[0] for r in db.execute(
+                    f"SELECT msg_id_espelho FROM espelho_post WHERE msg_id_espelho IN ({m2})",
+                    negativas)}
+        return ocupadas
+    except Exception as e:
+        log_db.error(f"❌ db_chaves_ocupadas: {e}")
+        return None
+
+
+def db_transferencias() -> list:
+    """Todas as mudanças em aberto, as mais antigas primeiro. LEVANTA na
+    falha: diário ilegível não se confunde com diário vazio (o boot não
+    sobe sem ele — pipeline.transferencia.carregar)."""
+    try:
+        with _db() as db:
+            rows = db.execute(f"SELECT {_COLS_TRANSFERENCIA} FROM post_transferencia"
+                              " ORDER BY ts, antiga").fetchall()
+        return [_transferencia_dict(r) for r in rows]
+    except Exception as e:
+        log_db.error(f"❌ db_transferencias: {e}")
+        raise
+
+
 def db_remover_post(msg_id_dest: int):
     """Apaga o post e TODAS as suas ofertas do índice. Uso restrito ao
     fallback de SUBSTITUIÇÃO (msg antiga apagada no Telegram, nova criada),
@@ -572,7 +887,9 @@ def db_exibida(msg_id_dest: int) -> set:
 def db_composicoes(ids, agora: float) -> dict:
     """{msg_id: (chaves exibidas, score)} de cada post da lista que está
     VIVO e não fundido. Releitura sob os locks da consolidação."""
-    ids = [i for i in ids if i is not None and i >= 0]
+    # -1 é o post HIPOTÉTICO da auditoria (convergencia.auditar_composicao);
+    # a chave negativa de verdade é o post do canal de cupons (pipeline.canais)
+    ids = [i for i in ids if i is not None and i != -1]
     if not ids:
         return {}
     try:

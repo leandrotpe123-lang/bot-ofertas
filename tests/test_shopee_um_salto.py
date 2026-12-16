@@ -12,7 +12,7 @@ Servidor HTTP LOCAL de verdade (aiohttp) com resolvedor de DNS próprio:
 s.shopee.com.br, shopee.com.br, live.shopee.com.br, shope.ee,
 flapremios.com.br, a API de afiliados e os hosts de fora vão para
 127.0.0.1 — nenhuma rede externa. A sessão tem a configuração de produção
-(globals._get_session: TCPConnector(limit=50, ttl_dns_cache=300,
+(cliente_http._get_session: TCPConnector(limit=50, ttl_dns_cache=300,
 ssl=False)). O servidor CONTA cada requisição (host, método, caminho).
 "Caminho antigo" = primeiro salto forçado a "sem destino aproveitável":
 o resolvedor genérico, exatamente como era antes.
@@ -61,6 +61,7 @@ preparar()
 
 import config                                                   # noqa: E402
 import globals as g                                             # noqa: E402
+import cache_urls                                               # noqa: E402
 import medicao_desempenho as md                                 # noqa: E402
 import plataformas                                              # noqa: E402
 from database import _init_db                                   # noqa: E402
@@ -184,7 +185,7 @@ class _Resolver(AbstractResolver):
 
 
 def _sessao(porta):
-    """A configuração de produção (globals._get_session) + o resolvedor."""
+    """A configuração de produção (cliente_http._get_session) + o resolvedor."""
     conn = aiohttp.TCPConnector(limit=50, ttl_dns_cache=300, ssl=False,
                                 resolver=_Resolver(porta))
     return aiohttp.ClientSession(connector=conn,
@@ -212,9 +213,9 @@ class _SemContado(asyncio.Semaphore):
 
 
 def _limpar():
-    with g._cache_lock:
-        g._final_cache.clear()
-        g._raw_cache.clear()
+    with cache_urls._cache_lock:
+        cache_urls._final_cache.clear()
+        cache_urls._raw_cache.clear()
     with _db() as db:
         db.execute("DELETE FROM links_cache")
 
@@ -447,9 +448,9 @@ def test_08_cache_e_concorrencia(r):
         s["frio"] = (srv.conta("s.shopee.com.br"), len(srv.api))
         await _converter(sessao, a)
         s["quente"] = (srv.conta("s.shopee.com.br"), len(srv.api))
-        with g._cache_lock:
-            g._final_cache.clear()
-            g._raw_cache.clear()                                   # reinício
+        with cache_urls._cache_lock:
+            cache_urls._final_cache.clear()
+            cache_urls._raw_cache.clear()                          # reinício
         await _converter(sessao, a)
         s["reinicio"] = (srv.conta("s.shopee.com.br"), len(srv.api))
         b = await _converter(sessao, S + "MESMO_C")                 # outro link, MESMO destino
@@ -460,8 +461,8 @@ def test_08_cache_e_concorrencia(r):
         s["outro_slug"] = (srv.conta("s.shopee.com.br"), len(srv.api), _resumo(b2)[2])
         # envenenada: canônica ainda é o encurtador
         registrar_link(S + "P303", Afiliacao("https://s.shopee.com.br/VELHO", S + "P303"), "shopee")
-        with g._cache_lock:
-            g._final_cache.clear()
+        with cache_urls._cache_lock:
+            cache_urls._final_cache.clear()
         n0 = srv.conta("s.shopee.com.br")
         c = await _converter(sessao, S + "P303")
         s["veneno"] = (srv.conta("s.shopee.com.br") - n0, _resumo(c)[1],

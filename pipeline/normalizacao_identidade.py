@@ -17,10 +17,11 @@ comportamento.
 from __future__ import annotations
 
 import re
-from typing import List, NamedTuple, Optional, Tuple
+from typing import Dict, List, NamedTuple, Optional, Tuple
 
 from plataformas import registry
-from plataformas.contrato import AUSENTE
+from plataformas.contrato import AUSENTE, TipoLink
+from urllib.parse import urlparse
 from utils.urls import _cache_key, _netloc, host_canonico_campanha, chaves_canonicas_campanha
 
 __all__ = [
@@ -56,6 +57,25 @@ def _identidade_de(url: str) -> Optional[Tuple[str, str, str]]:
         return None
     return (plataforma.identificador, str(ident.id_produto),
             ident.tipo_link.value)
+
+
+def derivar_rotulos_link_produto(canonicas: Dict[str, str]) -> Dict[str, str]:
+    """
+    {link original: rótulo} para cada link cuja canônica é um PRODUTO
+    individual (_identidade_de) de uma plataforma que declara
+    `rotulo_link_produto`. A apresentação é da plataforma; a normalização
+    só diz, por link, o que ela declarou.
+    """
+    rotulos: Dict[str, str] = {}
+    for original, canonica in (canonicas or {}).items():
+        trio = _identidade_de(canonica)
+        if not trio or trio[2] != TipoLink.PRODUTO.value:
+            continue
+        plataforma = registry.resolver(canonica)
+        rotulo = getattr(plataforma, "rotulo_link_produto", None)
+        if rotulo:
+            rotulos[original] = rotulo
+    return rotulos
 
 
 def _eh_host_de_campanha(url: str) -> bool:
@@ -230,6 +250,29 @@ def derivar_campanha(
         tem_sinal_cashback, declarados,
     )
 
+def derivar_itens_sem_codigo(texto_limpo: str, cupons, plat: str) -> List[tuple]:
+    """[Mista] (plataforma, texto) de cada item SEM código de uma mensagem
+    COM código — os itens que a fazem mista (pipeline.itens_cupom, a mesma
+    análise do portão de fontes). Item cujo link não é de plataforma
+    conhecida não entra: a plataforma errada daria a chave de OUTRA
+    oferta. Vazio sem código ou fora da mista."""
+    if not cupons:
+        return []
+    from pipeline.itens_cupom import itens_sem_codigo
+    from pipeline.normalizacao_texto import sem_marcacao
+    def plataforma_de(url: str):
+        p = registry.resolver(url)
+        return p.identificador if p is not None else None
+
+    out = []
+    for texto_item, url in itens_sem_codigo(texto_limpo, cupons, {plat},
+                                            sem_marcacao, plataforma_de):
+        p = plataforma_de(url)
+        if p is not None:
+            out.append((p, texto_item))
+    return out
+
+
 def derivar_ancora_url(urls_longas: List[str]) -> str:
     """
     Identidade de FALLBACK: a chave de URL que ancora o post quando
@@ -248,7 +291,46 @@ def derivar_ancora_url(urls_longas: List[str]) -> str:
     Cadeia vazia quando não há URL: o consumidor cai no terminal de
     texto, exatamente como antes.
     """
+    # [Destino comum] A RAIZ de um domínio (a página inicial) nunca é a
+    # página de uma campanha: ela serve todas — é VITRINE. Caso real
+    # (13/11): Fada 18591 "Caça ao Tesouro Prime" e Samuel 127770 "Nova
+    # Roleta Amazon (procure o banner na página inicial)" — campanhas
+    # diferentes — tinham a MESMA âncora `amazon|url|https://www.amazon.com.br?tag=…`
+    # e a Roleta sumiu dentro do post da Caça ao Tesouro.
+    # A seleção continua POSICIONAL: o primeiro link é o destino da
+    # mensagem. Primeiro link na raiz → sem âncora (derivar_pagina_raiz a
+    # expõe só como ponto de encontro). Nunca se pula para o link seguinte:
+    # em "COMEÇOU! Black Friday Amazon ⏎ <home> ⏎ Ganhe 30 dias de Prime:
+    # <prime>" (Fada 18712, 19/11) o segundo link é anúncio, outra vitrine.
     primeira = next(iter(urls_longas), "")
-    return _cache_key(primeira) if primeira else ""
+    if not primeira or eh_pagina_raiz(primeira):
+        return ""
+    return _cache_key(primeira)
+
+
+def derivar_pagina_raiz(urls_longas: List[str]) -> str:
+    """[Destino comum] A página INICIAL (vitrine) que a mensagem exibe,
+    quando o PRIMEIRO link — o destino dela — leva à raiz do domínio
+    ("procure o banner na página inicial"). NÃO é identidade
+    (derivar_ancora_url a exclui): a raiz serve todas as campanhas. É só
+    o ponto de encontro de familia.encontro_por_destino, que exige prova
+    além dela: benefício PROVADO igual (cupom × evento) ou o mesmo título
+    (evento × evento, a régua do container da live), outra fonte e um
+    único candidato. Cadeia vazia quando o destino não é a raiz."""
+    primeira = next(iter(urls_longas or ()), "")
+    if not primeira or not eh_pagina_raiz(primeira):
+        return ""
+    return _cache_key(primeira)
+
+
+def eh_pagina_raiz(url: str) -> bool:
+    """A URL é a página inicial do domínio (caminho vazio ou "/") — a
+    VITRINE, que serve todas as campanhas? Decisão única: a normalização
+    (âncora e página raiz) e a ponte (familia.encontro_por_destino)
+    consultam esta função."""
+    try:
+        return urlparse(url).path in ("", "/")
+    except Exception:
+        return False
 
 

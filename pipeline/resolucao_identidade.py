@@ -41,8 +41,11 @@ e regressão — nunca dentro de uma extração.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import List, Tuple
+
+from utils.hashes import _fp4
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -98,6 +101,26 @@ def eh_chave_assinatura(chave: str) -> bool:
     partes = (chave or "").split("|", 2)
     return (len(partes) == 3 and partes[1] == _SEGMENTO_CUPOM_SEM_CODIGO
             and ":" in partes[2])
+
+
+# [Valor completo] O benefício lido POR INTEIRO, com as duas pontas:
+#   `v:<desconto>-<mínimo>` .. "R$ 20 em R$ 60", "R$ 30 OFF em R$ 299"
+#   `p:<pct>-<limite>` ....... "50% OFF, limite de R$ 20"
+# Fora: valor de uma ponta só (`v:40`, `p:50` — "50%" serve a campanhas
+# diferentes ao mesmo tempo) e a leitura com dúvida (sufixo `?`, E4).
+_RE_VALOR_COMPLETO = re.compile(r"^[vp]:\d+(?:\.\d+)?-\d+(?:\.\d+)?$")
+
+
+def eh_valor_completo(assinatura: str) -> bool:
+    """A assinatura (`v:…`/`p:…`, sem a plataforma) é valor completo?"""
+    return bool(_RE_VALOR_COMPLETO.match(assinatura or ""))
+
+
+def valores_completos(chaves) -> frozenset:
+    """Os valores completos (`<plat>|cupb|<assinatura>`) entre as chaves."""
+    return frozenset(
+        k for k in chaves or ()
+        if eh_chave_assinatura(k) and eh_valor_completo(k.split("|", 2)[2]))
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -175,6 +198,11 @@ class Evidencias:
     # (assunto_oferta.assinatura_do_beneficio). OPACAS: o resolvedor
     # não sabe o que "v:30-299" significa; só as usa como chave.
     assinaturas_beneficio: Tuple[str, ...] = ()
+    # [Mista] os itens SEM código de uma mensagem COM código
+    # (pipeline.itens_cupom.itens_sem_codigo), cada um como chegaria
+    # SOZINHO: (plataforma do link do item, tema, assinaturas). Vazio
+    # quando a mensagem não é mista.
+    itens_sem_codigo: Tuple[Tuple[str, str, Tuple[str, ...]], ...] = ()
     # produtos identificados pelos adaptadores: (plataforma, id, tipo)
     produtos:        Tuple[Tuple[str, str, str], ...] = ()
     # o post tem produto identificado? (espelha ids_globais)
@@ -284,6 +312,17 @@ def resolver(ev: Evidencias) -> List[Entidade]:
             # campanha é responsabilidade do Motor de Estado, Fase 3).
             for cod in ev.codigos:
                 _add("cupom", f"{plat}|cup|{cod.upper()}")
+            # [Mista] O item SEM código da mesma mensagem leva a âncora
+            # que ele teria SOZINHO (as mesmas regras do ramo sem código
+            # abaixo), na plataforma do link dele — nunca a genérica
+            # "geral": item sem nome nem benefício não ancora. Sem isto,
+            # a mesma oferta, depois, sozinha, abria outro post (revisão
+            # independente de 14/12/2026: Ofertas Convertidas com a mista
+            # × Fada dos Cupons com o item, nos dois sentidos).
+            for plat_item, tema, assinaturas in ev.itens_sem_codigo:
+                for chave in _chaves_sem_codigo(plat_item, tema, assinaturas,
+                                                com_geral=False):
+                    _add("cupom-beneficio", chave)
         elif ev.natureza_cash and ev.percentual and not ev.tem_produto:
             # [INV-E2 REFINADO] Cashback SEM código e SEM produto: não
             # existe identificador mais forte, e o TEMA é instável.
@@ -321,21 +360,30 @@ def resolver(ev: Evidencias) -> List[Entidade]:
             # construção, pois o efeito de cupom só roda sobre os
             # códigos, aqui vazios.
             #
-            # [Cupom sem código] Níveis EXCLUSIVOS por mensagem:
-            #   tema (nome declarado ou legado) → UMA chave;
+            # [Cupom sem código] Níveis por mensagem:
+            #   tema (nome declarado ou legado) → a chave do nome, mais
+            #     uma por valor COMPLETO declarado (abaixo);
             #   sem tema e com assinatura de benefício → UMA chave por
             #     cupom declarado (como um código por chave);
             #   nada disso → "geral".
-            # A mensagem nomeada nunca recebe assinatura: nome e
-            # assinatura não compartilham chave. Toda chave aqui segue
-            # `cupb` — ÂNCORA FRACA, mesma semântica de sempre.
-            if ev.tema_campanha == TEMA_GERAL and ev.assinaturas_beneficio:
-                for a in ev.assinaturas_beneficio:
-                    _add("cupom-beneficio",
-                         f"{prefixo_cupom_sem_codigo(plat)}{a}")
-            else:
-                _add("cupom-beneficio",
-                     f"{prefixo_cupom_sem_codigo(plat)}{ev.tema_campanha}")
+            # Toda chave aqui segue `cupb` — ÂNCORA FRACA, mesma semântica
+            # de sempre.
+            #
+            # [Valor completo] A mensagem NOMEADA também leva o seu valor
+            # COMPLETO (eh_valor_completo) como chave. O nome é o texto da
+            # fonte e cada fonte escreve o seu; o valor completo é o mesmo
+            # em todas. Caso real (16/11 11:59): "CUPONS RENOVADOS! SHOPEE
+            # OFICIAL" (Fada 18649, `oficial`) e "Cupons Renovados! Shopee"
+            # (Samuel 128093, `v:100-999`), os dois com R$ 100 OFF em
+            # R$ 999, saíram em dois posts. O valor de uma ponta só ("50%",
+            # "R$ 40") NÃO vira chave ao lado do nome: "50%" serve a
+            # campanhas diferentes na mesma hora. O outro lado da regra — o
+            # valor completo DIFERENTE separa, mesmo com o mesmo nome — mora
+            # na família (familia._filtrar_valor).
+            for chave in _chaves_sem_codigo(plat, ev.tema_campanha,
+                                            ev.assinaturas_beneficio,
+                                            com_geral=True):
+                _add("cupom-beneficio", chave)
         return saida
 
     # C3 — quando o CUPOM é o assunto, o produto no link é VEÍCULO e não
@@ -403,5 +451,33 @@ def resolver(ev: Evidencias) -> List[Entidade]:
     # canônica; esta camada apenas a pesa.
     if ev.link_canonico:
         return [Entidade("fallback", f"{plat}|url|{ev.link_canonico}")]
-    return [Entidade("fallback", f"{plat}|txt|{ev.fingerprint}")]
+    return [Entidade("fallback", f"{plat}|txt|{_fp_do_texto(ev)}")]
+
+
+def _chaves_sem_codigo(plat: str, tema: str, assinaturas, com_geral: bool) -> List[str]:
+    """As chaves `cupb` de um cupom SEM código (ver o ramo F-C4 em
+    resolver): o tema e os valores COMPLETOS; sem tema, uma por
+    assinatura; sem nada, "geral" — só se `com_geral` (a mensagem
+    inteira; o item de uma mista nunca leva a genérica)."""
+    prefixo = prefixo_cupom_sem_codigo(plat)
+    if tema == TEMA_GERAL and assinaturas:
+        return [f"{prefixo}{a}" for a in assinaturas]
+    if tema == TEMA_GERAL and not com_geral:
+        return []
+    return [f"{prefixo}{tema}"] + [f"{prefixo}{a}" for a in assinaturas
+                                    if eh_valor_completo(a)]
+
+
+def _fp_do_texto(ev: Evidencias) -> str:
+    """Impressão digital do texto como identidade. A do snapshot ignora
+    valores (utils.textos._alma: R$ → VALOR, % → PCT) — certo para medir
+    semelhança, errado para IDENTIDADE quando o texto DECLARA um benefício:
+    "Caça ao Tesouro … cupom R$20 OFF em R$60" e "… R$50 OFF em R$250", de
+    fontes diferentes, ganhavam a MESMA chave e a segunda sumia como
+    DUP_SILENCIOSO (fusão que esconde promoção diferente). Com benefício
+    declarado, a assinatura (assunto_oferta.assinatura_do_beneficio) entra
+    na chave; sem benefício, a chave é a de sempre, byte a byte."""
+    if not ev.assinaturas_beneficio:
+        return ev.fingerprint
+    return _fp4(ev.fingerprint + "|" + ",".join(sorted(ev.assinaturas_beneficio)))
   

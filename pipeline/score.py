@@ -7,12 +7,14 @@ score; não decide o que fazer com ele.
 
 Superfície pública (estável):
   - calcular_score(norm) -> int
+  - midia_ruim, V_LEGADO, V_CONTEUDO, score_na_escala: reexportados de
+    pipeline.score_escala (contrato anterior; os mesmos objetos)
 
 O QUE CONSOME:
   Campos já derivados pela normalização (texto_limpo, mapa, cupom, sku,
-  tem_midia, chat, code_entities) e a política de mídia por grupo de
-  origem (config._GRUPOS_IMG_RUIM), hoje só para a política de mídia e
-  para a projeção de escala v1. Não conhece detalhes
+  tem_midia, chat, code_entities). Não lê o grupo de origem: a política
+  de mídia por grupo e a projeção de escala v1 estão em
+  pipeline.score_escala (S3). Não conhece detalhes
   internos de nenhuma plataforma.
 
 O QUE NÃO FAZ:
@@ -26,14 +28,20 @@ NOTAS (histórico de extração):
   A quantificação foi extraída em 2.1; o predicado de mídia foi unificado
   em midia_ruim (2.2); a contagem de cupons passou a consumir norm.cupons
   em vez de re-derivar (Cupom-1). Aqui o score é consumidor puro de norm.
+  A política de mídia por grupo e a escala v1 → v2 saíram para
+  pipeline.score_escala (S3): não têm nenhum nome em comum com o
+  cálculo, e quem as usa (decisao, midia_politica, aplicadores)
+  deixa de depender dele.
 """
 from __future__ import annotations
 
 import re
 
-import config
-from pipeline.normalizacao import MensagemNormalizada
-from pipeline.identidade import username_de
+from pipeline.mensagem_normalizada import MensagemNormalizada
+# Reexportação (S3): a escala e a mídia por grupo de origem moram em
+# pipeline.score_escala. Os mesmos objetos seguem valendo por aqui.
+from pipeline.score_escala import (  # noqa: F401
+    V_CONTEUDO, V_LEGADO, midia_ruim, score_na_escala)
 
 
 # ── Bônus de QUANTIDADE (riqueza) no score — D3 ──────────────────
@@ -109,11 +117,14 @@ def _n_ofertas(norm: MensagemNormalizada) -> int:
     return max(len(norm.cupons), n_campanhas)
 
 
-def midia_ruim(chat: str) -> bool:
-    """True se o grupo de origem tem mídia de baixa qualidade
-    (config._GRUPOS_IMG_RUIM). Ponto único da regra — consumido por
-    calcular_score (peso de mídia) e por decisao.decidir (troca de imagem)."""
-    return username_de(chat) in config._GRUPOS_IMG_RUIM
+def _assunto_cupom(norm: MensagemNormalizada) -> bool:
+    """O cupom é o assunto da mensagem? A decisão é a ÚNICA de natureza
+    (pipeline.natureza); o score só pergunta."""
+    from pipeline.natureza import eh_entidade_cupom   # sem ciclo no import
+    try:
+        return eh_entidade_cupom(norm)
+    except Exception:
+        return False
 
 
 def calcular_score(norm: MensagemNormalizada) -> int:
@@ -147,7 +158,19 @@ def calcular_score(norm: MensagemNormalizada) -> int:
         score += 1
     if re.search(r'frete\s+gr[aá]t', texto, re.I):
         score += 1
-    if norm.sku:
+    # [Destino comum] DESTINO IDENTIFICADO soma 1 — o mesmo peso que o SKU
+    # sempre teve, agora para todo destino que identifica a oferta:
+    #   · produto (o SKU), quando o produto é o assunto;
+    #   · a PÁGINA (campanha, lista, evento) — âncora sem produto;
+    #   · nunca o produto-VEÍCULO de um cupom (natureza.eh_entidade_cupom).
+    # Caso real, 17/11: BLACKPRIME15 — Promotom (link-veículo B0CNKVYLF5) e
+    # Samuel ("Teste aqui" → notebook) somavam o SKU e venciam a Fada, que
+    # trazia a LISTA (PSP) dos produtos elegíveis. Evento e cupom da mesma
+    # página ficam no mesmo patamar entre si, como antes.
+    if norm.ids_globais:
+        if norm.sku and not _assunto_cupom(norm):
+            score += 1
+    elif norm.sku or getattr(norm, "ancora_url", ""):
         score += 1
 
     # ── Quantidade (riqueza): ofertas ALÉM da primeira somam, com teto.
@@ -177,38 +200,3 @@ def calcular_score(norm: MensagemNormalizada) -> int:
     # por pipeline.midia_politica; o score representa SOMENTE conteudo.
 
     return score
-
-
-# ── Escala de score — transicao v1 → v2 ───────────────────────────
-# v1 (legado): score = conteudo + peso de midia (comportamento antigo)
-# v2 (atual):  score = conteudo puro
-#
-# Posts anteriores ao deploy tem score na escala v1 e NAO sao
-# decomponiveis: post_estado nao registra se o post tem midia, e `lider`
-# diverge do dono da imagem no caminho "evolucao textual sem imagem".
-# Por isso NAO reconstruimos o legado — projetamos o CANDIDATO na escala
-# do post. O candidato e o unico lado de que sabemos tudo (chat,
-# tem_midia), entao a projecao e exata, sem inferencia.
-V_LEGADO = 1
-V_CONTEUDO = 2
-
-
-def _peso_midia(chat: str, tem_midia: bool) -> int:
-    """Peso que a escala v1 dava a midia. Codigo de TRANSICAO: some
-    quando nao houver mais post v1 vivo (<=_VIDA_OFERTA_S apos o deploy)."""
-    if not tem_midia:
-        return 0
-    return (config._SCORE_MIDIA_RUIM if midia_ruim(chat)
-            else config._SCORE_MIDIA_NORMAL)
-
-
-def score_na_escala(score_conteudo: int, chat: str, tem_midia: bool,
-                    versao: int) -> int:
-    """Projeta o score do CANDIDATO na escala do POST comparado.
-
-    Nunca decompoe o score do post. Garante que toda comparacao
-    acontece dentro de uma unica escala."""
-    if versao == V_LEGADO:
-        return score_conteudo + _peso_midia(chat, tem_midia)
-    return score_conteudo
-      

@@ -33,6 +33,14 @@ caso da regra. Quem decide o texto é o score de sempre.
   N  a mesma corrida com a ordem de chegada ao lock invertida
   O  contrato direto de adocao_obsoleta (revalidação sob o lock)
 
+[Adoção por página] A adoção exige que os dois lados EXIBAM a mesma
+página (test_adocao_por_pagina). Aqui todas as mensagens exibem a página
+REAL da rodada — `/m/cupom-de-desconto`, a do link 1 do Promotom e a do
+link da Fada nos logs de 01/10 (test_cupom_sem_codigo.REPLAY), já limpa
+como a Shopee a entrega (limpa_url) — para que cada teste continue
+provando a SUA guarda (nome, código, plataforma, morto, ambiguidade…),
+e não a página.
+
     python tests/test_cupom_adocao.py
 """
 import asyncio
@@ -60,9 +68,19 @@ TECH = ("🔥 Novo Cupom Shopee Tech\n\n🎟 R$100 OFF em R$999\n"
         "https://s.shopee.com.br/40YmMTfcfQ")
 
 
+PAGINA = {"shopee": "https://shopee.com.br/m/cupom-de-desconto",
+          "amazon": "https://www.amazon.com.br/promocoes"}
+LINK_RODADA = familia.chave_link("shopee", PAGINA["shopee"])
+
+
+def m(chat, txt, plat="shopee", **k):
+    """A mensagem com a página real da rodada (ver o cabeçalho)."""
+    return msg(chat, txt, urls_longas=[PAGINA[plat]], plat=plat, **k)
+
+
 def _rodar(passos):
     """passos: [(chat, texto, score|None, plat)] → (cliente, posts, motivos)."""
-    msgs = [msg(chat, txt, plat=plat) for chat, txt, _s, plat in passos]
+    msgs = [m(chat, txt, plat=plat) for chat, txt, _s, plat in passos]
     posts, motivos = [], []
 
     async def corpo(c):
@@ -136,10 +154,10 @@ def test_E_nome_nunca_adota_nem_e_adotado(r):
 def test_F_cupom_com_codigo_nao_adota(r):
     com_codigo = ("🔥 Cupom Shopee\n\n🎟 R$20 OFF em R$60: V4M0S4PR0V3IT4R\n"
                   "✅ Resgate aqui:\nhttps://s.shopee.com.br/1qU7Zs67MB")
-    n = msg(FADA, com_codigo, cupons=["V4M0S4PR0V3IT4R"])
+    n = m(FADA, com_codigo, cupons=["V4M0S4PR0V3IT4R"])
     r.check(identidades(n) == ["shopee|cup|V4M0S4PR0V3IT4R"], "F.chave_codigo",
             str(identidades(n)))
-    seco = msg(PROMOTOM, SECO)
+    seco = m(PROMOTOM, SECO)
     out = {}
 
     async def corpo(c):
@@ -159,7 +177,7 @@ def test_G_plataforma_diferente_nao_adota(r):
 
 
 def test_H_post_morto_nao_e_adotado(r):
-    seco, rico = msg(PROMOTOM, SECO), msg(FADA, RICO_30_90)
+    seco, rico = m(PROMOTOM, SECO), m(FADA, RICO_30_90)
     out = {}
 
     async def corpo(c):
@@ -178,20 +196,26 @@ def test_H_post_morto_nao_e_adotado(r):
 
 def test_K_contrato_post_da_familia(r):
     """Direto na família: destino declarado ou vínculo de origem tiram o
-    candidato da adoção; sem eles, o único só-genérico vivo é a família."""
-    seco = msg(PROMOTOM, SECO)
+    candidato da adoção; sem eles, o único só-genérico vivo é a família —
+    se exibir a MESMA página (`link`)."""
+    seco = m(PROMOTOM, SECO)
     out = {}
 
     async def corpo(c):
         await publicar(seco, score=3)
         g = c.ids[-1]
         ass = ["shopee|cupb|v:30-299"]
-        out["sem_nada"] = familia.post_da_familia(ass) == g
+        out["sem_nada"] = familia.post_da_familia(ass, link=LINK_RODADA) == g
+        out["sem_pagina"] = familia.post_da_familia(ass)
+        out["outra_pagina"] = familia.post_da_familia(
+            ass, link=familia.chave_link("shopee", "https://shopee.com.br/m/outra"))
         out["com_destino"] = familia.post_da_familia(ass, destinos=("lista:x",))
         out["misturado"] = familia.post_da_familia(ass + ["shopee|cupb|tech"])
         out["prefixo_outro"] = db_posts_vivos_com_prefixo("amazon|cupb|")
     cenario(corpo)
     r.check(out["sem_nada"], "K.adota_o_unico", str(out))
+    r.check(out["sem_pagina"] is None, "K.sem_pagina_nao_adota", str(out))
+    r.check(out["outra_pagina"] is None, "K.outra_pagina_nao_adota", str(out))
     r.check(out["com_destino"] is None, "K.destino_nao_adota", str(out))
     r.check(out["misturado"] is None, "K.nome_junto_nao_adota", str(out))
     r.check(out["prefixo_outro"] == [], "K.prefixo_isola_plataforma", str(out))
@@ -225,9 +249,9 @@ def test_L_container_live_nao_adota(r):
     r.check(identidades(live) == ["shopee|cupb|v:10-50"]
             and familia.eh_chave_container(f"shopee|url|{live.ancora_url}"),
             "L.cupb_com_container", f"{identidades(live)} {live.ancora_url}")
-    for nome, ordem in (("seco_depois_live", (msg(PROMOTOM, SECO), live)),
+    for nome, ordem in (("seco_depois_live", (m(PROMOTOM, SECO), live)),
                         ("live_depois_seco", (msg(SAMUEL, CUPOM_LIVE, [LIVE]),
-                                              msg(PROMOTOM, SECO)))):
+                                              m(PROMOTOM, SECO)))):
         out = {}
 
         async def corpo(c, ordem=ordem):
@@ -237,11 +261,11 @@ def test_L_container_live_nao_adota(r):
         cenario(corpo)
         r.check(out["n"] == 2 and not out["edits"], f"L.{nome}", str(out))
     # o mesmo cupom SEM live continua sendo adotado (a guarda é só do container)
-    sem_live = msg(SAMUEL, CUPOM_LIVE)
+    sem_live = m(SAMUEL, CUPOM_LIVE)
     out = {}
 
     async def corpo2(c):
-        await publicar(msg(PROMOTOM, SECO), score=3)
+        await publicar(m(PROMOTOM, SECO), score=3)
         await publicar(sem_live, score=10)
         out["n"] = c.novos
     cenario(corpo2)
@@ -268,8 +292,8 @@ def _corrida(atrasos):
         await asyncio.sleep(atrasos[i] if i < len(atrasos) else 0)
         return await real(mid)
 
-    seco = msg(PROMOTOM, SECO)
-    a, b = msg(FADA, RICO_30_90), msg(SAMUEL, RICO_10_119)
+    seco = m(PROMOTOM, SECO)
+    a, b = m(FADA, RICO_30_90), m(SAMUEL, RICO_10_119)
     out = {}
 
     async def corpo(c):
@@ -322,18 +346,23 @@ def test_O_contrato_adocao_obsoleta(r):
 
     async def corpo(c):
         # cenário ambíguo (D): dois só-assinatura vivos → o seco fica só
-        await publicar(msg(FADA, RICO_10_119), score=10)
+        await publicar(m(FADA, RICO_10_119), score=10)
         s_ = c.ids[-1]                      # 10/119: post só-assinatura
-        await publicar(msg(SAMUEL, RICO_30_90), score=10)
-        await publicar(msg(PROMOTOM, SECO), score=3)
+        await publicar(m(SAMUEL, RICO_30_90), score=10)
+        await publicar(m(PROMOTOM, SECO), score=3)
         g = c.ids[-1]                       # seco: post só-genérico
         v30, v10 = ["shopee|cupb|v:30-299"], ["shopee|cupb|v:10-119"]
-        out["geral_complementar"] = familia.adocao_obsoleta(g, v30)
-        out["assinatura_x_assinatura"] = familia.adocao_obsoleta(s_, v30)
+        L = LINK_RODADA
+        out["geral_complementar"] = familia.adocao_obsoleta(g, v30, L)
+        out["assinatura_x_assinatura"] = familia.adocao_obsoleta(s_, v30, L)
         out["geral_x_assinatura"] = familia.adocao_obsoleta(
-            s_, ["shopee|cupb|geral"])
-        out["overlap"] = familia.adocao_obsoleta(s_, v10)
-        out["nome"] = familia.adocao_obsoleta(g, ["shopee|cupb|tech"])
+            s_, ["shopee|cupb|geral"], L)
+        out["overlap"] = familia.adocao_obsoleta(s_, v10, L)
+        out["nome"] = familia.adocao_obsoleta(g, ["shopee|cupb|tech"], L)
+        # [Adoção por página] complementar, mas a página não prova mais
+        out["complementar_outra_pagina"] = familia.adocao_obsoleta(
+            g, v30, familia.chave_link("shopee", "https://shopee.com.br/m/outra"))
+        out["complementar_sem_pagina"] = familia.adocao_obsoleta(g, v30)
         out["s_eh_proprio"] = c.novos == 3
     cenario(corpo)
     r.check(out["s_eh_proprio"], "O.tres_posts_puros", str(out))
@@ -343,7 +372,14 @@ def test_O_contrato_adocao_obsoleta(r):
     r.check(out["geral_x_assinatura"] is False, "O.geral_x_assinatura_vale", str(out))
     r.check(out["overlap"] is False, "O.overlap_nao_e_adocao", str(out))
     r.check(out["nome"] is False, "O.nome_fora_da_regra", str(out))
+    r.check(out["complementar_outra_pagina"] is True,
+            "O.outra_pagina_e_obsoleta", str(out))
+    r.check(out["complementar_sem_pagina"] is True,
+            "O.sem_pagina_e_obsoleta", str(out))
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom', 'ofertasconvertidas', 'SamuelF3lipePromo',), texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "CUPOM SEM NOME · adoção genérico × assinatura"))

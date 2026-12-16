@@ -27,11 +27,13 @@ import time
 from dataclasses import replace
 from typing import Optional
 
+import config
 import globals as g
 import medicao_desempenho
 
-from database import db_exibida, db_get_post
+from database import db_exibida, db_get_post, db_origens_do_post
 from logger import log_out
+from pipeline.decisao import impressao
 from pipeline.decisao import (EVOLUIR, IGNORAR, RENASCER, SINCRONIZAR,
                               decidir)
 from pipeline import convergencia
@@ -40,8 +42,11 @@ from pipeline import familia
 from pipeline import origem
 from pipeline import origem_apagada
 from pipeline import retencao_cupons
+from pipeline.natureza import natureza
+from pipeline.resolucao_identidade import (eh_chave_destino, eh_chave_produto,
+                                           eh_identidade_cupom)
 from pipeline.montagem import MensagemMontada, materializar_imagem
-from pipeline.normalizacao import MensagemNormalizada
+from pipeline.mensagem_normalizada import MensagemNormalizada
 from pipeline.enriquecimento import MensagemEnriquecida
 from pipeline.publicacao_aplicadores import (
     _aplicar_evolucao,
@@ -51,6 +56,60 @@ from pipeline.publicacao_aplicadores import (
 )
 from pipeline.publicacao_estado import destino_vivo_de_origem
 from pipeline.publicacao_log import _log_decisao
+
+
+def _cupom_com_destino(ofertas) -> bool:
+    """[ML lista] FATO: o candidato é CUPOM (âncora de cupom, nenhuma de
+    produto) e DECLARA destino — a lista de cada cupom."""
+    ofertas = list(ofertas or ())
+    return eh_identidade_cupom(ofertas) and any(eh_chave_destino(k) for k in ofertas)
+
+
+def _criacao_reservada(montada, norm, ofertas) -> bool:
+    """[Fontes] Regra do dono (12/12/2026): a fonte SÓ IMAGEM
+    (config.FONTES_SO_IMAGEM) nunca cria post. Vale para as duas rotas de
+    post novo (novo envio e renascimento). Reservada: registra no log e
+    nada publica. O cupom sem código de fora da Fada dos Cupons nem chega
+    aqui: é descartado na entrada (pipeline.fontes)."""
+    if norm is None:
+        return False
+    chat = str(getattr(norm, "chat", "") or "")
+    if chat not in config.FONTES_SO_IMAGEM:
+        return False
+    log_out.info(
+        f"🚫 [CRIACAO_RESERVADA] id={montada.msg_id} chat={chat} "
+        f"motivo=FONTE_SO_IMAGEM — esta fonte não cria post; nada publicado")
+    if _cupom_com_destino(ofertas):
+        # [ML lista] Chegou ANTES de quem cria, com a lista de cupom: ela
+        # vale quando o post nascer (decisao, exceção da fonte só imagem).
+        # UMA nova passagem pelo ponto de entrada (pipeline.reinjecao), que
+        # entra como edição e acha o post — o mesmo caminho da conversão
+        # transitória, nunca um segundo caminho de escrita.
+        from pipeline import reinjecao
+        reinjecao.agendar(chat, int(getattr(norm, "msg_id", 0) or 0), "so_imagem_lista")
+    return True
+
+
+def _mesma_fonte_repostou(norm, msg_id_rel: int, ofertas) -> bool:
+    """[Mesma fonte] O candidato é PRODUTO, a mesma fonte já está ligada
+    ao post, e o texto desta mensagem difere (decisao.impressao) do de
+    TODAS as mensagens dessa fonte ligadas ao post. A própria mensagem,
+    se já ligada (a recuperada, a reentregue), está entre elas e é igual
+    a si mesma: nunca é reenvio. Sem a impressão de alguma (reinício do
+    processo): False — o comportamento anterior. Só leitura; quem decide
+    é decisao.decidir."""
+    if not any(eh_chave_produto(k) for k in (ofertas or ())):
+        return False
+    chat = str(getattr(norm, "chat", "") or "")
+    msg_id = getattr(norm, "msg_id", None)
+    if not chat or msg_id is None:
+        return False
+    ligadas = {(str(o), int(m)) for o, m in db_origens_do_post(msg_id_rel)}
+    anteriores = [g.texto_origem_get(chat, m) for o, m in ligadas if o == chat]
+    nova = impressao(getattr(norm, "texto_limpo", "") or "")
+    if not anteriores or not nova or not all(anteriores):
+        return False
+    return all(a != nova for a in anteriores)
 
 
 async def enviar(montada: MensagemMontada,
@@ -75,6 +134,12 @@ async def enviar(montada: MensagemMontada,
     """
     ofertas: list = enr.ofertas
     score:   int  = enr.score
+    if norm is not None:
+        # [Mesma fonte] o que esta mensagem DIZ, para a próxima da mesma
+        # fonte saber se "nada mudou" (_mesma_fonte_repostou). Na edição,
+        # atualiza. Só memória.
+        g.texto_origem_set(norm.chat, norm.msg_id,
+                           impressao(getattr(norm, "texto_limpo", "") or ""))
     # Destinos declarados do candidato — prontos do enriquecimento,
     # consumidos pela família e pela decisão. Vazio = comportamento
     # de antes.
@@ -85,7 +150,8 @@ async def enviar(montada: MensagemMontada,
     # mutexes só serializam: nunca entram em `ofertas` (família, banco,
     # decisão). Ver familia.mutexes_de_adocao.
     travas = sorted(set(ofertas) | set(familia.mutexes_de_adocao(
-        ofertas, destinos, _container_de(norm, ofertas))))
+        ofertas, destinos, _container_de(norm, ofertas),
+        ancora=_pagina_exibida(norm))))
 
 # ── Camada 0: ORIGEM (Fase 1 do MB) — lock mais externo (I6) ──
     if norm is not None:
@@ -187,6 +253,27 @@ async def _enviar_resolvido(montada: MensagemMontada,
             await convergencia.consolidar(escrito)
 
 
+def _natureza_preservada(norm, exibida) -> bool:
+    """O post EXIBE um produto e a mensagem não é de produto? Então ela não
+    substitui o post (pipeline.natureza é a decisão única de natureza)."""
+    if norm is None or not any(eh_chave_produto(k) for k in (exibida or ())):
+        return False
+    return natureza(norm) != "produto"
+
+
+def _pagina_exibida(norm) -> str:
+    """[Destino comum] A página que a mensagem exibe, para o encontro por
+    destino: a âncora de URL — vazia quando o link é de um PRODUTO (o
+    produto-veículo de um cupom nunca é a página da campanha). Sem página
+    própria, a raiz do domínio quando ela é o 1º link (a vitrine): ponto de
+    encontro, nunca identidade (a ponte exige prova além dela —
+    familia.encontro_por_destino)."""
+    if norm is None or getattr(norm, "ids_globais", None):
+        return ""
+    return (getattr(norm, "ancora_url", "") or getattr(norm, "pagina_raiz", "")
+            or "")
+
+
 def _container_de(norm: Optional[MensagemNormalizada], ofertas: list) -> str:
     """[Container] a chave da live da mensagem, quando a identidade dela
     é outra (forte): só serve para ADOTAR o post da mesma live com
@@ -236,24 +323,72 @@ async def _enviar_inner(montada: MensagemMontada,
         # Alvo FIXADO pelo vínculo de Origem (I2): edit de origem
         # vinculada nunca re-casa por conteúdo em outro post.
         container = _container_de(norm, ofertas)
+        ancora = _pagina_exibida(norm)
         # O texto publicado traz o link da live: a composição EXIBIDA
         # inclui a chave do container (fraca — não conta como estrutura),
         # para que mensagens só-live do mesmo produto continuem achando o
         # post depois que um forte virou a referência dele.
-        exibidas_msg = list(ofertas) + ([container] if container else [])
+        # [Encontro por destino] O cupom sem código exibe, do mesmo jeito,
+        # o fato da página que publica (familia.link_exibido).
+        link = familia.link_exibido(ofertas, ancora, destinos, container)
+        # [Código declarado] o código ESCRITO sem crase, em posição de item
+        # de cupom, também é fato exibido (nunca âncora).
+        escritos = familia.codigos_no_texto(
+            ofertas, getattr(norm, "texto_analise", "") or "",
+            getattr(norm, "cupons", ()) or ())
+        exibidas_msg = (list(ofertas) + ([container] if container else [])
+                        + ([link] if link else []) + escritos)
         msg_id_rel = familia.post_da_familia(ofertas, dest_fix, destinos,
                                              titulo=montada.texto,
-                                             container=container)
+                                             container=container,
+                                             link=link)
         # [CUPOM SEM CÓDIGO] lançamento × liberação — só mensagem NOVA de
         # cupom sem código. Em SOMBRA (padrão) a família é a mesma de
         # sempre: só registra. Em ATIVO, a família escolhida pela regra
         # nova não passa pela revalidação da ADOÇÃO (que a recusaria e
         # refaria a busca em laço).
         via_lancamento = False
+        via_destino = False
+        via_codigo = False
+        via_numero = False
+        prova_destino = ""
         if not dest_fix and not is_edit:
             msg_id_rel, via_lancamento = familia.lancamento_cupom(
                 ofertas, norm.texto_analise, norm.chat, norm.msg_id,
                 msg_id_rel, destinos=destinos, container=container)
+            if msg_id_rel is None:
+                # [Encontro por destino] cupom sem código × evento da mesma
+                # página e do mesmo lançamento. Só sem família. A NOVA da
+                # Frente M diz que a mensagem não é o lançamento do post que
+                # ELA julgou (cupom × cupom); não diz nada do post do outro
+                # lado da página, que esta regra julga com a mesma régua.
+                achado = familia.encontro_por_destino(
+                    ofertas, ancora, norm.texto_analise, norm.chat,
+                    norm.msg_id, destinos=destinos, container=container)
+                msg_id_rel, prova_destino = achado or (None, "")
+                via_destino = msg_id_rel is not None
+            if msg_id_rel is None:
+                # [Código declarado] cupom sem crase × o mesmo código que
+                # outra fonte declarou, com o mesmo benefício. Só sem
+                # família, depois das outras pontes.
+                msg_id_rel = familia.encontro_por_codigo(
+                    ofertas, escritos, norm.texto_analise, norm.chat,
+                    norm.msg_id, destinos=destinos, container=container)
+                via_codigo = msg_id_rel is not None
+            if msg_id_rel is None:
+                # [Identidade numérica] o mesmo cupom sem código em outro
+                # nível de detalhe ("R$ 20 OFF" × "R$ 20 OFF em R$ 60"), sem
+                # chave em comum: números compatíveis + prova (condição
+                # declarada igual, ou a mesma página única). Só sem família,
+                # e fora da Frente M (que é a autoridade do tempo no ML e na
+                # Shopee). Depois do código: o mesmo código prova mais, e o
+                # código mencionado diferente nunca junta pelo número.
+                achado = familia.encontro_numerico(
+                    ofertas, norm.texto_analise, norm.chat, norm.msg_id,
+                    link=link, destinos=destinos, container=container,
+                    fatos_texto=escritos)
+                msg_id_rel = achado[0] if achado else None
+                via_numero = msg_id_rel is not None
         if msg_id_rel is not None:
             alvo_existente = True
             post_lock = await exclusao.lock_post(msg_id_rel)
@@ -274,8 +409,10 @@ async def _enviar_inner(montada: MensagemMontada,
                         f"({getattr(norm, 'chat', '')},{getattr(norm, 'msg_id', '')})"
                         f"→post:{msg_id_rel} — apagado pelo dono; nada vai ao canal")
                     return True
-                if (not dest_fix and not via_lancamento
-                        and familia.adocao_obsoleta(msg_id_rel, ofertas)):
+                if (not dest_fix and not via_lancamento and not via_destino
+                        and not via_codigo and not via_numero
+                        and familia.adocao_obsoleta(msg_id_rel, ofertas,
+                                                    link)):
                     # [Cupom sem nome] adoção revalidada sob o lock: o
                     # alvo deixou de ser complementar → nova busca.
                     raise _AdocaoObsoleta()
@@ -299,7 +436,21 @@ async def _enviar_inner(montada: MensagemMontada,
                 # (nunca o que ele só aprendeu, nunca a imagem).
                 exibida_rel = db_exibida(msg_id_rel)
                 composicao = familia.relacao_composicao(ofertas, exibida_rel)
-                if (composicao is None and familia.so_container(ofertas)
+                preservada = _natureza_preservada(norm, exibida_rel)
+                if preservada:
+                    # [Destino comum] Post de PRODUTO nunca vira texto de
+                    # outra natureza (cupom, evento): caso real 17/11, o
+                    # cupom BLACKPRIME15 do Samuel ("Teste aqui" → o
+                    # notebook) EVOLUIU o post 38370 do Notebook ASUS e o
+                    # título e o preço sumiram. Como todo REDUZ, não troca
+                    # texto nem imagem. A edição do LÍDER segue a própria
+                    # fonte (SINCRONIZAR, na decisão, antes deste fato).
+                    log_out.info(
+                        f"🛡 [NATUREZA_PRESERVADA] post:{msg_id_rel} exibe produto;"
+                        f" ({getattr(norm, 'chat', '')},{getattr(norm, 'msg_id', '')})"
+                        f" não é produto — não substitui")
+                    composicao = familia.REDUZ
+                elif (composicao is None and familia.so_container(ofertas)
                         and familia.fortes(exibida_rel)):
                     # [Container] o título casou, mas a mensagem só tem a
                     # live e o post já exibe identidade FORTE: substituir
@@ -316,7 +467,9 @@ async def _enviar_inner(montada: MensagemMontada,
                 # nada muda: a edição segue bloqueada. O texto composto só
                 # vai ao ar se a decisão for EVOLUIR (ver abaixo).
                 composta = None
-                if (destino_candidato and not destino_post
+                # Nunca para a natureza preservada: o texto composto
+                # ainda seria o do cupom/evento no lugar do produto.
+                if (destino_candidato and not destino_post and not preservada
                         and composicao in (familia.REDUZ, familia.PARCIAL)):
                     composta = retencao_cupons.reter(
                         montada.texto, estado.get("texto") or "",
@@ -326,13 +479,27 @@ async def _enviar_inner(montada: MensagemMontada,
                         composicao = familia.relacao_composicao(
                             list(ofertas) + list(composta.retidas),
                             exibida_rel)
+                # [Mesma fonte] FATO de origem, lido sob o lock e
+                # CONGELADO como os outros: a mesma fonte já está ligada
+                # ao post por OUTRA mensagem. A regra é da decisão.
+                mesma_fonte = (not is_edit
+                               and _mesma_fonte_repostou(norm, msg_id_rel,
+                                                         ofertas))
+                # [Fontes] FATO de origem, congelado como os outros: a fonte
+                # é SÓ IMAGEM (config.FONTES_SO_IMAGEM). A regra é da decisão.
+                so_imagem = str(norm.chat) in config.FONTES_SO_IMAGEM
+                # [ML lista] FATO, congelado como os outros: cupom com destino.
+                cupom_com_destino = _cupom_com_destino(ofertas)
                 d = decidir(norm, montada, score, estado, agora, is_edit,
                             midia_key_aceita=chave_aceita,
                             midia_candidata=norm.tem_midia,
                             destino_candidato=destino_candidato,
                             destino_post=destino_post,
                             composicao=composicao,
-                            retencao=composta is not None)
+                            retencao=composta is not None,
+                            mesma_fonte=mesma_fonte,
+                            so_imagem=so_imagem,
+                            cupom_com_destino=cupom_com_destino)
 
                 # ══ [E5.0] PORTÃO A — MATERIALIZAÇÃO SOB DEMANDA ══
                 # Só quando a política AUTORIZOU tocar a imagem
@@ -359,7 +526,10 @@ async def _enviar_inner(montada: MensagemMontada,
                                     destino_candidato=destino_candidato,
                                     destino_post=destino_post,
                                     composicao=composicao,
-                                    retencao=composta is not None)
+                                    retencao=composta is not None,
+                                    mesma_fonte=mesma_fonte,
+                                    so_imagem=so_imagem,
+                                    cupom_com_destino=cupom_com_destino)
 
                 # [ML lista] Só a EVOLUÇÃO leva o texto composto. Na
                 # SINCRONIZAÇÃO o líder espelha a PRÓPRIA mensagem e o
@@ -428,7 +598,15 @@ async def _enviar_inner(montada: MensagemMontada,
                         # post duplicado.
                         # A guarda `na_janela` é obrigatória: post
                         # com ciclo encerrado não absorve nada.
-                        familia.absorver(msg_id_rel, ofertas)
+                        # [Destino comum] Só quem entrou pelo encontro por
+                        # destino com a prova FORTE — página + benefício
+                        # provado igual — herda também a âncora de dono
+                        # morto. A prova por título (vitrine) relaciona os
+                        # anúncios, mas não herda; os outros caminhos, não.
+                        familia.absorver(
+                            msg_id_rel, ofertas,
+                            herdar_de_morto=(prova_destino
+                                             == familia.PROVA_BENEFICIO))
 
                     
                     if d.acao == "IGNORAR" and d.trocar_midia:
@@ -439,6 +617,8 @@ async def _enviar_inner(montada: MensagemMontada,
                             identity)
 
                     if d.acao == "RENASCER":
+                        if _criacao_reservada(montada, norm, ofertas):
+                            return True
                         # Reativação em ciclo vivo → post NOVO. Absorve a
                         # UNIÃO (família antiga + candidato) para que o
                         # INSERT OR REPLACE em oferta_index reaponte TODAS
@@ -448,7 +628,7 @@ async def _enviar_inner(montada: MensagemMontada,
                         ofertas_renasce = familia.unir(msg_id_rel, ofertas)
                         log_out.info(
                             f"🐣 TL | id={montada.msg_id} chat={norm.chat} | "
-                            f"RENASCIMENTO | supersede={msg_id_rel}")
+                            f"{d.motivo} | supersede={msg_id_rel}")
                         # ══ [E5.0] PORTÃO B — RENASCER ══
                         # RENASCER é PUBLICAÇÃO NOVA e NÃO passa por
                         # _com_midia: chega aqui com trocar_midia=False.
@@ -515,6 +695,8 @@ async def _enviar_inner(montada: MensagemMontada,
     # passou pelo Portão A (todas chegam com trocar_midia=False ou sem
     # decisão nenhuma), então não há dupla materialização. A fachada
     # tolera norm=None e devolve None sem tocar a rede.
+    if _criacao_reservada(montada, norm, ofertas):
+        return True
     montada = replace(montada, imagem=await materializar_imagem(norm))
     return await _aplicar_novo_envio(
         montada, norm, ofertas, score, identity,

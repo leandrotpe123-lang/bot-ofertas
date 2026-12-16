@@ -188,6 +188,33 @@ def linha_e_item_de_cupom(linha: str) -> bool:
     return bool(_codigos_por_recorte(linha, (_RE_ITEM_CUPOM,)))
 
 
+# ── Código ESCRITO sem crase — RECONHECIMENTO, nunca cupom ────────
+# Caso real (20/11 22:22 BRT): o Promotom escreveu "50% OFF em R$ 80,
+# limite de R$ 50 OFF: TORCIDA50" SEM crase (só pôs a crase 1h04m
+# depois); o Samuel e a Fada declararam `TORCIDA50` com crase (T0). Os
+# dois posts nunca se encontraram e o cupom saiu duplicado.
+#
+# A doutrina continua de pé: sem crase NÃO há cupom — esta função NÃO
+# alimenta `cupons`, identidade nem montagem. Ela devolve os tokens que
+# ocupam a POSIÇÃO de código de um item de cupom (o mesmo recorte do
+# gate linha_e_item_de_cupom: valor antes, código depois dos dois-
+# pontos) para que a FAMÍLIA possa RECONHECER um código que OUTRA fonte
+# declarou (pipeline.familia.encontro_por_codigo). Sozinho, um token
+# daqui não prova nada: "Modelo: AGON32" não tem valor antes, e uma
+# palavra solta ("modelo mais recente") nem está em posição de código.
+def codigos_em_posicao_de_item(texto: str, declarados=()) -> List[str]:
+    """Tokens em posição de código de item de cupom, SEM crase (os
+    `declarados` — T0 desta mensagem — ficam de fora), na ordem do
+    texto. Nunca é cupom: só candidato a reconhecimento."""
+    dec = {str(c).upper() for c in (declarados or ())}
+    achados: List[str] = []
+    for linha in (texto or "").splitlines():
+        for c in _codigos_por_recorte(linha, (_RE_ITEM_CUPOM,)):
+            if c not in dec and c not in achados:
+                achados.append(c)
+    return achados
+
+
 # ── Extração ──────────────────────────────────────────────────────
 def extrair_todos_cupons(texto: str, code_entities: list = None) -> List[str]:
     """

@@ -92,6 +92,7 @@ async def rodar() -> int:
 
     try:
         import globals as g
+        import cliente_http
         import plataformas
         from plataformas.contrato import AUSENTE, Afiliacao
         from plataformas.mercadolivre import afiliacao, cliente, descoberta
@@ -103,7 +104,7 @@ async def rodar() -> int:
 
     plataformas.inicializar()
     g._init_globals()
-    sessao_http = await g._get_session()
+    sessao_http = await cliente_http._get_session()
 
     log(f"credencial presente : {sessao.disponivel()}")
     log(f"tag configurada     : {bool(os.environ.get('ML_TAG'))}")

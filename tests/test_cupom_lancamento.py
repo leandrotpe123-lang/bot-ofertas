@@ -599,8 +599,21 @@ def test_11_sombra_registra_a_decisao(r):
         got = _marcas(_cena(DISTINTOS[nome], "SOMBRA")["linhas"])
         r.check(not any(m == "CUPOM_ENCONTRO_SOMBRA" for m, _ in got),
                 f"11.distinto_nunca_encontra.{nome}", str(got))
+    # [Chamada não é nome] F30 ("Ainda ativo! Cupom Shopee VIP" × "Cupom
+    # 50% OFF Shopee VIP ainda Ativo!!") não precisa mais da regra: sem a
+    # chamada, as duas mensagens têm a MESMA chave `shopee|cupb|vip` e a
+    # família de hoje já junta — como no F22, a regra fica em silêncio. A
+    # prova muda de lugar, não de força: UM post também em SOMBRA (antes,
+    # `ainda-vip` × `vip-ainda`: dois posts sem a Frente M).
+    pela_chave = {"F30"}
     for nome in JUNTAM:
-        got = _marcas(_cena(JUNTAM[nome], "SOMBRA")["linhas"])
+        cena = _cena(JUNTAM[nome], "SOMBRA")
+        got = _marcas(cena["linhas"])
+        if nome in pela_chave:
+            r.check(got == [] and cena["foto"]["posts"] == [0, 0],
+                    f"11.junta_pela_chave.{nome}",
+                    f"{got} {cena['foto']['posts']}")
+            continue
         r.check(("CUPOM_ENCONTRO_SOMBRA", "mesmo_lancamento") in got,
                 f"11.junta_registrado.{nome}", str(got))
     linha = _cena(CASO1, "SOMBRA")["linhas"][0]
@@ -740,10 +753,11 @@ def test_13_regra_recebe_o_mesmo_escopo_da_familia(r):
 def _escopos(passos, extra, orig_fam, orig_regra):
     vistos = {"familia": [], "regra": []}
 
-    def fam(ofertas, dest_fix=None, destinos=(), titulo="", container=""):
+    def fam(ofertas, dest_fix=None, destinos=(), titulo="", container="",
+            link=""):
         vistos["familia"].append((tuple(destinos), container))
         return orig_fam(ofertas, dest_fix, destinos, titulo=titulo,
-                        container=container)
+                        container=container, link=link)
 
     def regra(*a, destinos=None, container=None, **k):
         vistos["regra"].append((tuple(destinos) if destinos is not None
@@ -831,7 +845,14 @@ def test_29_ativo_preserva_os_testes_fechados(r):
     tech = "🔥 Novo Cupom Shopee Tech\n\n🎟 R$100 OFF em R$999"
     tE1 = [("e1", seco, PROMOTOM), ("e2", tech, FADA)]
     tE2 = [("e3", tech, PROMOTOM), ("e4", seco, FADA)]
-    for nome, passos in (("08", t08), ("10.nome_x_assinatura", t10a),
+    # [Valor completo, regra do dono 21/11] o 08 (Tech × genérico com o
+    # MESMO R$30/299) passou a ser 1 post — test_cupom_sem_codigo.08. As
+    # categorias diferentes com o mesmo valor continuam 2.
+    t08c = [("t08c", "🔥 Cupons Shopee Tech\n\n🎟 R$30 OFF em R$299", FADA),
+            ("t08d", "🔥 Cupons Shopee Moda\n\n🎟 R$30 OFF em R$299", SAMUEL)]
+    esperado = {"08": 1}
+    for nome, passos in (("08", t08), ("08.categorias", t08c),
+                         ("10.nome_x_assinatura", t10a),
                          ("10.nome_x_geral", t10b), ("E.seco_tech", tE1),
                          ("E.tech_seco", tE2)):
         for k, t, _c in passos:
@@ -849,7 +870,9 @@ def test_29_ativo_preserva_os_testes_fechados(r):
             f = _cena(cena, "ATIVO")["foto"]
         finally:
             globals()["_norm"] = orig
-        r.check(f["novos"] == 2, f"29.{nome}.dois_posts", f"novos={f['novos']}")
+        n = esperado.get(nome, 2)
+        r.check(f["novos"] == n, f"29.{nome}.{'um_post' if n == 1 else 'dois_posts'}",
+                f"novos={f['novos']}")
 
 
 def test_30_ativo_corrida_mesmo_lancamento_um_post(r):
@@ -961,11 +984,16 @@ def test_34_p1_faixa_mesmo_beneficio_outro_grupo_1910(r):
     # SOMBRA: os dois posts da noite (30101 e 30102) estão na faixa com o
     # mesmo benefício → INCERTO ambiguo (decisão de hoje, nada muda). ATIVO:
     # a Fada já entrou no 30101 pela rajada; sobra um post na faixa → JUNTA.
+    # [Valor completo, regra do dono 21/11] Promotom (`proximo-use` +
+    # `v:60-499`) e Samuel (`v:60-499`) declaram o MESMO valor completo: a
+    # família os junta pela chave, antes da régua. SOMBRA: 2 posts (a Fada,
+    # "R$60 OFF" sem mínimo, à parte — antes 3); ATIVO: 1, como antes — a
+    # régua só registra a dúvida da faixa sobre a família que a chave já deu.
     esperado = {
-        "SOMBRA": (3, [0, 1, 2], [("CUPOM_ENCONTRO_SOMBRA", "mesmo_lancamento"),
-                                   ("CUPOM_INCERTO", "ambiguo")]),
+        "SOMBRA": (2, [0, 1, 0], [("CUPOM_ENCONTRO_SOMBRA", "mesmo_lancamento"),
+                                   ("CUPOM_INCERTO", "faixa_cinzenta")]),
         "ATIVO": (1, [0, 0, 0], [("CUPOM_ENCONTRO", "mesmo_lancamento"),
-                                  ("CUPOM_ENCONTRO", "mesmo_beneficio_na_faixa")]),
+                                  ("CUPOM_INCERTO", "faixa_cinzenta")]),
     }
     for modo, (novos, posts, linhas) in esperado.items():
         cena = _cena(P1_1910, modo)
@@ -974,13 +1002,17 @@ def test_34_p1_faixa_mesmo_beneficio_outro_grupo_1910(r):
                 f"novos={f['novos']} posts={f['posts']}")
         got = _marcas(cena["linhas"])
         r.check(got == linhas, f"34.{modo}.linhas", str(got))
+        # a Samuel (3ª) está no post da Promotom (1ª): o valor completo comum
+        r.check(f["posts"][2] == f["posts"][0], f"34.{modo}.samuel_no_post_da_promotom",
+                str(f["posts"]))
     # Pipeline real (publicacao.enviar → familia.lancamento_cupom, banco da
     # bancada) em ATIVO, contando os posts no destino: com a regra do (a) —
-    # a cópia congelada de classificar no lugar da atual — são 2; com o (b),
-    # 1. Em SOMBRA nada muda (3 posts nos dois).
+    # a cópia congelada de classificar no lugar da atual — eram 2; com o (b),
+    # 1. [Valor completo] Agora a chave do valor já junta a Samuel à Promotom
+    # antes da régua: 1 post com qualquer das duas.
     com_a = _cena(P1_1910, "ATIVO", [(_CL(), "classificar", _classificar_a)])["foto"]
     com_b = _cena(P1_1910, "ATIVO")["foto"]
-    r.check((com_a["novos"], com_b["novos"]) == (2, 1), "34.destino_a_2_ab_1",
+    r.check((com_a["novos"], com_b["novos"]) == (1, 1), "34.destino_a_1_ab_1",
             f"(a)={com_a['novos']} (a+b)={com_b['novos']}")
 
 
@@ -1174,4 +1206,7 @@ def test_37_diferencial_b_contra_a_so_incerto_vira_junta(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom', 'SamuelF3lipePromo',), texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "CUPOM SEM CÓDIGO · lançamento × liberação"))

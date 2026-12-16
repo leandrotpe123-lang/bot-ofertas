@@ -147,7 +147,7 @@ def test_04_bloco_sem_link_e_auxiliar(r):
 def test_05_ponta_a_ponta_normalizacao_e_montagem(r):
     """normalizar() (afiliação simulada, sem rede) + montar_texto(): o
     post sai com os dois rótulos, os dois links AFILIADOS e o cupom."""
-    async def falso_resolver(converter, msg_id=0):
+    async def falso_resolver(converter, msg_id=0, texto=""):
         mapa = {u: AFF[u] for u in converter if u in AFF}
         return mapa, dict(mapa), ["shopee"] * len(mapa)
 

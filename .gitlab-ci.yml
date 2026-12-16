@@ -1,0 +1,145 @@
+# CI do FOGUETÃO no GitLab — portão da main (job obrigatório: "testes") e
+# deploy da main para a Railway (job "deploy", no fim do arquivo) quando o
+# commit muda o que vai para a produção (.caminhos, logo antes do deploy).
+#
+# Mesmo critério do .github/workflows/ci.yml (o CI do GitHub, parado desde a
+# suspensão da conta): a suíte REAL — cada tests/test_*.py como programa
+# standalone — pelo mesmo script usado localmente (scripts/testes.sh).
+# pytest NÃO é critério.
+#
+#   merge request → valida o MR antes do merge;
+#   push na main  → valida o commit que vai para produção;
+#   manual (web)  → botão "Run pipeline".
+# Push em branch sem MR não roda pipeline: economiza a cota mensal de minutos.
+#
+# Este arquivo é GOVERNANÇA: mudar eventos, nome do job, Python ou o script
+# é MR próprio, revisado pelo dono — nunca junto de uma correção.
+
+workflow:
+  rules:
+    # MR: um pipeline mais novo cancela o anterior do mesmo MR.
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      auto_cancel:
+        on_new_commit: interruptible
+    # main: cada commit tem o próprio resultado — nunca é cancelado.
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      auto_cancel:
+        on_new_commit: none
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+testes:
+  # Mesma versão do Python da produção: o .python-version, que o Railpack da
+  # Railway lê (via mise). tests/test_versao_python.py exige as duas iguais.
+  # Imagem completa, não a slim: traz o git, que tests/test_heartbeat_sessao.py usa.
+  image: python:3.13.18
+  interruptible: true
+  timeout: 30 minutes
+  variables:
+    PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    PYTHONUNBUFFERED: "1"
+    PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  cache:
+    key:
+      files: [requirements.txt]
+    paths: [.cache/pip]
+  script:
+    - python --version
+    # Dependências de produção (requirements.txt)
+    - python -m pip install -r requirements.txt
+    # Versões efetivamente instaladas
+    - python -m pip freeze
+    # Compilação do código de produção
+    - python -m compileall -q -x '(^|/)(\.git|\.cache|\.venv|venv|tests|testes_ml)(/|$)' .
+    # Suíte standalone (tests/test_*.py)
+    - PYTHON=python bash scripts/testes.sh
+
+# O que vai para a produção. O deploy só sai quando o push na main muda
+# algum caminho de PRODUCAO: o que a Railway constrói e roda — o código que o
+# worker importa, as dependências e os arquivos que o Railpack e o
+# `railway up` leem (Procfile, versões do Python, .gitignore, que decide o
+# que sobe). FORA_DA_PRODUCAO é o resto: testes, documentação e governança;
+# mudar só isso não reinicia o worker.
+# Todo arquivo rastreado pelo git cai em EXATAMENTE uma das duas listas:
+# tests/test_ci_caminhos_deploy.py falha se aparecer um arquivo sem
+# classificação — a dúvida vira CI vermelho no MR, nunca deploy esquecido.
+# Padrões no formato do rules:changes (File.fnmatch do Ruby, com
+# FNM_PATHNAME: "*" não atravessa "/"; "dir/**/*" pega tudo dentro de dir/).
+# Só "*" e "/**/" — o teste recusa outros curingas.
+.caminhos:
+  producao: &producao
+    - "*.py"
+    - "pipeline/**/*"
+    - "plataformas/**/*"
+    - "utils/**/*"
+    - "web/**/*"
+    - "diagnostico/**/*"
+    - "requirements.txt"
+    - "Procfile"
+    - "railway.toml"
+    - "railway.json"
+    - ".python-version"
+    - "runtime.txt"
+    - ".tool-versions"
+    - "mise.toml"
+    - "Pipfile"
+    - "Pipfile.lock"
+    - "pyproject.toml"
+    - "railpack.json"
+    - "Dockerfile"
+    - ".dockerignore"
+    - ".railwayignore"
+    - ".gitignore"
+  fora_da_producao:
+    - "tests/**/*"
+    - "testes_ml/**/*"
+    - "docs/**/*"
+    - "scripts/testes.sh"
+    - ".claude/**/*"
+    - ".github/**/*"
+    - ".gitlab-ci.yml"
+    - "CLAUDE.md"
+    - "README.md"
+    - "pytest.ini"
+    - "requirements-dev.txt"
+
+# Deploy do worker na Railway — substitui o "Wait for CI" do GitHub.
+#   · só no pipeline da main, só depois do job "testes" verde (needs);
+#   · AUTOMÁTICO quando o push muda a produção (rules:changes com a lista
+#     .caminhos.producao): o merge do MR é a aprovação do dono, e o deploy sai
+#     sozinho quando o "testes" passa. Se o deploy falhar, o pipeline da main
+#     fica vermelho. Push só fora da produção: o job nem nasce, e o worker
+#     segue no ar sem reinício;
+#   · pipeline da main VERMELHO: Retry nele antes do próximo merge. Um merge
+#     seguinte só de testes ou docs não leva junto a produção que ficou para
+#     trás (o rules:changes compara com o commit anterior da main, não com o
+#     último deploy);
+#   · RAILWAY_TOKEN (token de PROJETO da Railway, ambiente de produção) em
+#     variável PROTEGIDA, MASCARADA e com escopo de ambiente "producao": só
+#     este job a enxerga — nem o job "testes" da main, nem pipeline de MR;
+#   · resource_group: um deploy por vez, na ordem dos commits.
+# Nunca apontar este job para outro serviço ou ambiente: seria um segundo
+# worker com a sessão de produção (CLAUDE.md §7).
+deploy:
+  stage: deploy
+  image:
+    # Railway CLI 5.70.0 (16/10/2026), fixada por digest.
+    name: ghcr.io/railwayapp/cli:5.70.0@sha256:9ffb93e814f3c1e7d54c7ce9c923e635ab19046ec2377c27fccedb29e4ec9d5c
+    entrypoint: [""]
+  needs: [testes]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: *producao
+      when: on_success
+  environment:
+    name: producao
+    deployment_tier: production
+  allow_failure: false
+  interruptible: false
+  resource_group: producao
+  timeout: 30 minutes
+  variables:
+    RAILWAY_SERVICE_ID: ec1b8e14-b3fd-4149-a373-2b0237b7e291   # worker
+  script:
+    - '[ -n "$RAILWAY_TOKEN" ] || { echo "RAILWAY_TOKEN ausente: variável protegida, mascarada, escopo producao"; exit 1; }'
+    - railway --version
+    - railway up --service "$RAILWAY_SERVICE_ID" --ci

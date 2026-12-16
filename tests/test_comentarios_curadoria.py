@@ -51,6 +51,15 @@ A regra (Léo, 09/11/2026), uma por teste:
       não segura a resposta
   20  falhas: banco fora na leitura da curadoria é PENDENTE (nunca "não
       publicado"); curadoria DESLIGADA ou encerrada não solta nada pelo sinal
+  21  o "Precinho" do SAMUEL é AVAL (Léo, 14/12/2026): solta a segurada do
+      mesmo produto do Promotom e do Fumotom → UM post, com o texto de quem
+      cria; a mensagem do Samuel chega DEPOIS e acha o post; vale para a que
+      chegar até 300 s depois; a mensagem do Samuel SEM comentário não solta
+      nada; outro produto e fora da janela ficam
+  22  ordem da soltura (casos reais 08/12 e 12/12: Nerd soltou Samuel +
+      Promotom juntos e o Samuel, primeiro pela ordem do banco, criava o
+      post): a fonte só imagem sai depois, acha o post de quem cria e se liga
+      a ele — nunca CRIACAO_RESERVADA
 
     python3 tests/test_comentarios_curadoria.py
 """
@@ -59,6 +68,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import datetime as dt
+import logging
 import os
 import sys
 import threading
@@ -177,7 +187,8 @@ def cenario(corpo, prazo=3.0, passos=(0.0, 0.02), modo="ATIVO"):
         config.CURADORIA_MODO = modo
         comentarios.ESPERA_LOTE_S, comentarios.PASSOS_S = prazo, passos
         try:
-            curadoria.instalar(mundo, tc.FONTES, tc.AVAIS, orchestrator.processar)
+            curadoria.instalar(mundo, tc.FONTES, tc.AVAIS, orchestrator.processar,
+                               barreira=orchestrator_fila.aguardar_lane)
             comentarios.instalar(mundo, tc.FONTES, barreira=orchestrator_fila.aguardar_lane)
             await corpo(mundo)
             await drenar()
@@ -927,7 +938,7 @@ def test_16_main(r):
     def idx(trecho):
         return next(i for i, c in enumerate(txt) if trecho in c and "if " not in c[:3])
     r.check(idx("comentarios.encerrar") < idx("curadoria.encerrar")
-            < idx("g._http_session.close") < idx("client.disconnect") < idx("_fechar_db"),
+            < idx("cliente_http._http_session.close") < idx("client.disconnect") < idx("_fechar_db"),
             "16.encerra_antes_dos_recursos")
     # drain que não converge: o ramo que retorna cedo também encerra os comentários
     ramo = next(n for n in enc.body if isinstance(n, ast.If)
@@ -1072,6 +1083,121 @@ def test_20_banco_fora_e_curadoria_desligada(r):
     r.check(s2["desligada"] == ("retida", {}), "20.desligada_nao_solta", str(s2["desligada"]))
     r.check(s2["encerrada"] == ("retida", {}) and s2["posts"] == [] and s2["resp"] == [],
             "20.encerrada_nao_solta", str(s2))
+
+
+# ══════════════════════════════════════════════════════════════════
+# 21–22  SAMUEL: o sinal é aval; a soltura da fonte só imagem vem depois
+# ══════════════════════════════════════════════════════════════════
+GPU_SAMUEL = tc.GPU + "\n\n⭐️ Ative por aqui para ajudar o grupo"
+
+
+def _reservadas(chat):
+    """Os ids da fonte que bateram no portão de criação (só imagem)."""
+    return sorted(int(t.split("id=")[1].split()[0]) for t in LINHAS_ENVIO
+                  if "[CRIACAO_RESERVADA]" in t and f"chat={chat}" in t)
+
+
+class _Linhas(logging.Handler):
+    def emit(self, rec):
+        LINHAS_ENVIO.append(rec.getMessage())
+
+
+LINHAS_ENVIO: list = []
+logging.getLogger("ENVIO").addHandler(_Linhas())
+
+
+def test_21_precinho_do_samuel_e_aval(r):
+    """Decisão do Léo (14/12/2026): o Samuel é só imagem — a mensagem dele
+    nunca vira post. O comentário positivo dele vira AVAL do produto (como o
+    post do Nerd): solta a segurada do MESMO produto de quem cria. Sem
+    comentário, nada: 215 das 309 seguradas do Promotom/Fumotom de 07–14/12
+    tinham o mesmo produto no Samuel (ser aval por mensagem desmontaria a
+    curadoria)."""
+    s = {}
+    LINHAS_ENVIO.clear()
+
+    async def corpo(mundo):
+        gpu = "B0SAMU0001"
+        p = await tc.chega(mundo, "promotom", tc.GPU, tc.amz(gpu))
+        f = await tc.chega(mundo, "fumotom", tc.GPU, tc.amz(gpu))
+        outro = await tc.chega(mundo, "promotom", tc.GPU, tc.amz("B0SAMU0009"))
+        velha = await tc.chega(mundo, "promotom", tc.GPU, tc.amz("B0SAMU0005"))
+        tc.envelhecer(mundo, "promotom", velha, 400)
+        sv = await tc.chega(mundo, "SamuelF3lipePromo", GPU_SAMUEL, tc.amz("B0SAMU0005"))
+        sa = await tc.chega(mundo, "SamuelF3lipePromo", GPU_SAMUEL, tc.amz(gpu))
+        # a mensagem do Samuel, sem comentário, não é aval de ninguém
+        s["sem_comentario"] = (tc.retida("promotom", p), tc.retida("fumotom", f),
+                               tc.retida("SamuelF3lipePromo", sa), tc.posts(mundo), n_avais())
+        c, s["res"] = await comenta(mundo, "SamuelF3lipePromo", "Precinho", alvo=sa)
+        c2, _ = await comenta(mundo, "SamuelF3lipePromo", "Precinho", alvo=sv)
+        await drenar()
+        post = tc.posts(mundo)
+        s.update(posts=post, textos=[t for _, t in mundo.criados],
+                 est=(tc.retida("promotom", p), tc.retida("fumotom", f),
+                      tc.retida("SamuelF3lipePromo", sa)),
+                 vinc=(vinculo("promotom", p), vinculo("fumotom", f),
+                       vinculo("SamuelF3lipePromo", sa)),
+                 ficam=(tc.retida("promotom", outro), tc.retida("promotom", velha)),
+                 resp=list(mundo.respostas), avais=n_avais(),
+                 reservadas=_reservadas(CHAT["SamuelF3lipePromo"]), sa=sa)
+        # o aval vale para a que chegar DEPOIS, dentro da janela (como o do Nerd)
+        f2 = await tc.chega(mundo, "fumotom", tc.GPU + "\n\nNo Pix", tc.amz(gpu))
+        s["depois"] = tc.retida("fumotom", f2)
+    cenario(corpo)
+    r.check(s["sem_comentario"] == ("retida", "retida", "retida", [], 0),
+            "21.mensagem_do_samuel_sozinha_nao_e_aval", str(s["sem_comentario"]))
+    r.check(s["res"] == "agendado" and s["est"] == ("liberada", "liberada", "liberada"),
+            "21.precinho_solta_promotom_fumotom_e_samuel", str((s["res"], s["est"])))
+    post = (s["posts"][:1] or [None])[0]
+    r.check(len(s["posts"]) == 1 and s["vinc"] == (post,) * 3,
+            "21.um_post_e_o_samuel_ligado_a_ele", str((s["posts"], s["vinc"])))
+    r.check(s["textos"] and "Ative por aqui" not in s["textos"][0],
+            "21.o_texto_e_de_quem_cria_nunca_do_samuel", str(s["textos"]))
+    r.check(s["sa"] not in s["reservadas"], "21.samuel_nao_bateu_no_portao_de_criacao",
+            str(s["reservadas"]))
+    r.check(s["ficam"] == ("retida", "retida"), "21.outro_produto_e_fora_da_janela_ficam",
+            str(s["ficam"]))
+    r.check(s["avais"] >= 1 and s["depois"] == "liberada",
+            "21.vale_para_a_que_chega_depois_na_janela", str((s["avais"], s["depois"])))
+    r.check(post is not None and s["resp"] == [(post, "Precinho")],
+            "21.comentario_responde_o_post",
+            str(s["resp"]))
+
+
+def test_22_fonte_so_imagem_sai_depois_de_quem_cria(r):
+    """Casos reais: 08/12 15:47 UTC (Nerd 158995 soltou Samuel 132338 +
+    Promotom 117139) e 12/12 03:12 UTC (Nerd 159556: Samuel 132902 +
+    Promotom 117477). O banco devolve as soltas pelo id do chat — o Samuel
+    antes do Promotom e do Fumotom —, ele chegava primeiro e criava o post;
+    com a regra de fontes (o Samuel só imagem), batia no portão de criação e
+    a imagem dele se perdia. Agora sai depois e acha o post."""
+    s = {}
+    LINHAS_ENVIO.clear()
+
+    async def corpo(mundo):
+        gpu, gpu2 = "B0ORDE0001", "B0ORDE0002"
+        sa = await tc.chega(mundo, "SamuelF3lipePromo", GPU_SAMUEL, tc.amz(gpu))
+        p = await tc.chega(mundo, "promotom", tc.GPU, tc.amz(gpu))
+        await tc.nerd(mundo, tc.GPU_NERD, tc.amz(gpu))
+        sm = await tc.chega(mundo, "SamuelF3lipePromo", GPU_SAMUEL, tc.amz(gpu2))
+        f = await tc.chega(mundo, "fumotom", tc.GPU, tc.amz(gpu2))
+        await tc.nerd(mundo, tc.GPU_NERD, tc.amz(gpu2))
+        await drenar()
+        s.update(posts=tc.posts(mundo),
+                 gpu=(vinculo("promotom", p), vinculo("SamuelF3lipePromo", sa)),
+                 gpu2=(vinculo("fumotom", f), vinculo("SamuelF3lipePromo", sm)),
+                 est=(tc.retida("promotom", p), tc.retida("SamuelF3lipePromo", sa),
+                      tc.retida("fumotom", f), tc.retida("SamuelF3lipePromo", sm)),
+                 reservadas=_reservadas(CHAT["SamuelF3lipePromo"]), ids=(sa, sm))
+    cenario(corpo)
+    r.check(s["est"] == ("liberada",) * 4, "22.o_nerd_solta_as_quatro", str(s["est"]))
+    r.check(len(s["posts"]) == 2, "22.dois_posts_de_quem_cria", str(s["posts"]))
+    r.check(s["gpu"][0] and s["gpu"][1] == s["gpu"][0], "22.samuel_acha_o_post_do_promotom",
+            str(s["gpu"]))
+    r.check(s["gpu2"][0] and s["gpu2"][1] == s["gpu2"][0], "22.samuel_acha_o_post_do_fumotom",
+            str(s["gpu2"]))
+    r.check(not set(s["ids"]) & set(s["reservadas"]), "22.nunca_criacao_reservada",
+            str(s["reservadas"]))
 
 
 if __name__ == "__main__":

@@ -56,6 +56,7 @@ import aiohttp
 
 import config
 import medicao_desempenho
+import transitorio
 from logger import log_nrm
 from plataformas.contrato import AUSENTE, Afiliacao, IdentidadeProduto, TipoLink
 from utils import url_resolver
@@ -63,7 +64,21 @@ from utils.cache_links import consultar_link, registrar_link
 from utils.url_resolver import desencurtar
 from utils.urls import _sanitizar_url
 
-from . import afiliado, cliente, descoberta, links, sessao
+from . import afiliado, cliente, descoberta, links, lista_propria, sessao
+
+
+def _sem_item() -> None:
+    """A vitrine caiu na lista GERAL do perfil: o `ref` não resolve AGORA —
+    link recém-criado que o Mercado Livre ainda não reflete (produção
+    14/12/2026: Fada 19521 às 18:00:05; o mesmo link abria a lista horas
+    depois), ou expirado. AUSENTE nesta passagem, sem NADA no cache de
+    resolução (gravar a lista geral prendia toda passagem seguinte nela até
+    o processo reiniciar) e com pedido TRANSITÓRIO: a mensagem ganha uma
+    nova passagem (pipeline.reinjecao), que busca de novo."""
+    medicao_desempenho.motivo("vitrine_sem_item")
+    transitorio.pedir("vitrine_sem_item")
+    log_nrm.info(f"🛒 ML {descoberta.RAZAO_SEM_ITEM}: o link não abre o item agora "
+                 f"(recém-criado ou expirado) → ausente nesta passagem, nova passagem")
 
 
 # Uma tentativa extra apenas para falha transitória de rede ou
@@ -138,8 +153,10 @@ async def _busca_unica(
     Devolve o alvo (str), None ou _SEGUIR. Nunca levanta.
     """
     chave = _sanitizar_url(url)
-    if url_resolver._get_raw(chave):
+    em_cache = url_resolver._get_raw(chave)
+    if em_cache and not links.eh_lista_geral_do_perfil(em_cache):
         return _SEGUIR
+    # (a lista geral do perfil no cache não é expansão: busca de novo e se cura)
     t_busca = medicao_desempenho.agora()
     busca = await descoberta.buscar(chave, sessao_http)
     final = busca.final
@@ -160,6 +177,9 @@ async def _busca_unica(
 
     if final == chave or url_resolver._eh_intermediario(final):
         return _SEGUIR
+    if links.eh_lista_geral_do_perfil(final):
+        _sem_item()                       # nada no cache: a próxima passagem busca de novo
+        return None
     url_resolver._set_raw(chave, final)
     if busca.destino is None:
         if busca.razao:
@@ -193,6 +213,9 @@ async def _resolver_alvo(
         medicao_desempenho.etapa(afiliado.IDENTIFICADOR, "expandir", t_exp, expandida is not None)
         if expandida is None:
             medicao_desempenho.motivo("falha_expansao")
+            return None
+        if links.eh_lista_geral_do_perfil(expandida):
+            _sem_item()
             return None
         alvo = expandida
 
@@ -360,12 +383,27 @@ async def identifica(url: str, sessao_http: aiohttp.ClientSession) -> Identidade
         return IdentidadeProduto(tipo_link=TipoLink.INVALIDO, id_produto=AUSENTE)
 
 
-async def afilia(url: str, sessao_http: aiohttp.ClientSession) -> object:
+async def _produto_da_lista(url: str, sessao_http: aiohttp.ClientSession) -> object:
+    """O ÚNICO produto de uma lista de terceiro, convertido como qualquer
+    link de produto (lista de 1 produto não pode ser pública no Mercado
+    Livre — lista_propria). Só endereço que NÃO é lista: nunca volta ao
+    ramo da lista."""
+    if links.lista_de(url) is not None:
+        return AUSENTE
+    return await afilia(url, sessao_http)
+
+
+async def afilia(url: str, sessao_http: aiohttp.ClientSession,
+                 texto: str = "") -> object:
     """
     Converte uma URL do Mercado Livre em afiliação própria.
 
     Devolve Afiliacao quando gera link validado, ou AUSENTE em
     qualquer outro caso. Nunca levanta exceção.
+
+    `texto` (capacidade `afilia_com_texto`) só é lido no ramo da lista
+    de afiliado: diz QUAL produto da lista a mensagem anuncia, e com
+    isso a identidade do post. Todo o resto ignora o texto.
     """
     url = _sanitizar_url(url)
     if not url or not links.reconhece(url):
@@ -395,6 +433,18 @@ async def afilia(url: str, sessao_http: aiohttp.ClientSession) -> object:
     alvo = await _resolver_alvo(url, sessao_http)
     if alvo is None:
         return AUSENTE
+
+    # ── Lista de afiliado de terceiro: lista PRÓPRIA ──────────────
+    # O createLink a recusa (error_code 111). Com a chave ligada, a
+    # lista vira uma lista NOSSA com os mesmos itens (lista_propria).
+    # Desligada, segue para a elegibilidade e termina em AUSENTE, como
+    # sempre. Não passa pelo cache de links: a lista de origem cresce
+    # e cada passagem acrescenta os itens novos à nossa.
+    if (links.cenario_de(alvo) == links.CENARIO_LISTA_AFILIADO
+            and lista_propria.ativo()):
+        return await lista_propria.converter(
+            alvo, texto, sessao_http,
+            produto=lambda endereco: _produto_da_lista(endereco, sessao_http))
 
     # ── `/sec/` de terceiro: substituição pelo nosso ──────────────
     # O `/sec/` alheio não converte — medido contra o gerador

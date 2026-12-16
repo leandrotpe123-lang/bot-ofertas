@@ -142,6 +142,7 @@ async def rodar() -> int:
     log("Importando módulos de produção...")
     try:
         import globals as g
+        import cliente_http
         from utils.url_resolver import (
             _PROFUNDIDADE_MAX,
             _TIMEOUT_GET,
@@ -196,7 +197,7 @@ async def rodar() -> int:
     log(f"Links: {len(links)} (origem: {origem})")
     log()
 
-    sessao = await g._get_session()
+    sessao = await cliente_http._get_session()
     linhas = []
 
     for n, link in enumerate(links, 1):

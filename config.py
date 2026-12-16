@@ -84,16 +84,8 @@ _DB_PATH         = os.environ.get("DB_PATH", "foguetao.db")
 _DB_MONTAGENS_PERSISTENTES = tuple(dict.fromkeys(
     p for p in (os.environ.get("RAILWAY_VOLUME_MOUNT_PATH", ""), "/data") if p
 ))
-# Link convertido sem uso há 30 dias sai do cache (cada uso renova o
-# prazo). Medido: 100 mil links = 22 MB e 0,03 ms por consulta.
-TTL_LINK_INATIVO = 30 * 86400
-
-# ── Pillow ────────────────────────────────────────────────────────
-try:
-    from PIL import Image  # noqa: F401
-    _PIL_OK = True
-except ImportError:
-    _PIL_OK = False
+# Link convertido (links_cache) NÃO expira: fica no banco até o dono
+# limpar (29/11/2026). Ver database_manutencao.
 
 # ── Constantes de publicação (usadas pelo orchestrator e publicacao) ─
 _MAX_EDITS = 2   # duas evoluções por ciclo; sync/renascimento não contam
@@ -119,32 +111,6 @@ _MAX_IDADE_NOVA_S = 120.0
 # Protege workers de travar infinito se Telegram engasgar
 _TIMEOUT_DOWNLOAD_MIDIA = 15.0
 
-
-# ── [F1.1] Proveniência — API privada do worker (somente leitura) ──
-# Sem API_PRIVADA_PORTA E API_PRIVADA_SEGREDO válidos nada liga:
-# eventos.emitir() fica no-op e nenhuma porta abre (ver main e
-# eventos/). Valor inválido NUNCA derruba o boot: cai no padrão
-# (desligado / limites padrão).
-def _int_env(nome: str, padrao: int, minimo: int, maximo: int) -> int:
-    """Inteiro de variável de ambiente dentro de [minimo, maximo];
-    ausente, inválido ou fora da faixa → `padrao`."""
-    bruto = os.environ.get(nome, "")
-    try:
-        valor = int(bruto) if bruto.strip() else padrao
-    except ValueError:
-        return padrao
-    return valor if minimo <= valor <= maximo else padrao
-
-
-_PORTA_PUBLICA         = _int_env("PORT", 8080, 1, 65535)
-# Porta interna de um proxy TCP PÚBLICO da Railway, se existir (variável
-# fornecida pela própria Railway). A API privada nunca liga nela.
-_PORTA_TCP_PUBLICA     = _int_env("RAILWAY_TCP_APPLICATION_PORT", 0, 1, 65535)
-API_PRIVADA_PORTA      = _int_env("API_PRIVADA_PORTA", 0, 1025, 65535)   # 0 = desligada
-API_PRIVADA_SEGREDO    = os.environ.get("API_PRIVADA_SEGREDO", "")
-EVENTOS_ANEL_MAX       = _int_env("EVENTOS_ANEL_MAX", 20_000, 1_000, 100_000)
-EVENTOS_ANEL_MAX_BYTES = _int_env("EVENTOS_ANEL_MAX_BYTES", 32 << 20,
-                                  1 << 20, 256 << 20)
 
 # ── CUPOM SEM CÓDIGO: lançamento × liberação (pipeline/cupom_lancamento) ──
 # Constantes de CÓDIGO, de propósito sem variável de ambiente: mudar qualquer
@@ -223,4 +189,28 @@ CURADORIA_ISENTOS = frozenset({
 CURADORIA_AVALISTAS_FONTE = frozenset({GRUPO_ID["fadapromos"]})
 # Lojas em que o aval vale: só onde a identidade de produto é exata.
 CURADORIA_LOJAS_AVAL = frozenset({"amazon", "mercadolivre", "shopee"})
+
+# ── FONTES: quem CRIA post (decisão do Léo, 12/12/2026) ────────────
+# Pelo ID REAL do chat (GRUPO_ID), em texto: é como norm.chat e o vínculo
+# de origem guardam o chat. Cupom SEM código (toda âncora `<plat>|cupb|…`)
+# só entra pela Fada dos Cupons: de outra fonte é descartado na entrada
+# (pipeline.fontes), assim como a mensagem MISTA — cupom com código e, junto,
+# cupom sem código. Campanha, cupom com código e produto: quem mandar primeiro.
+# Ofertas Convertidas (grupo de TESTE do Léo, decisão de 14/12/2026): tudo o
+# que ele publica lá passa por este portão — cupom sem código e mista
+# inclusive. Só o portão: link, identidade, deduplicação contra as outras
+# fontes e filtros seguem iguais para ela (não é atalho do pipeline).
+CRIADORES_CUPOM_SEM_CODIGO = frozenset({str(GRUPO_ID["fadadoscupons"]),
+                                        str(GRUPO_ID["ofertasconvertidas"])})
+# Fonte SÓ IMAGEM: nunca cria post, nunca troca o texto e nunca assume o
+# post quando a chefe apaga — só a imagem, pela política de mídia.
+FONTES_SO_IMAGEM = frozenset({str(GRUPO_ID["SamuelF3lipePromo"])})
+# [Curadoria] Fonte cujo SINAL de preço bom — o comentário positivo dela na
+# própria mensagem (pipeline.comentario_sinal.positivo) — é AVAL do produto,
+# como o post do Fada/Nerd: solta a segurada do MESMO produto de OUTRA fonte
+# (Promotom, Fumotom) e vale para a que chegar até a janela depois (decisão do
+# Léo, 14/12/2026). O Samuel é só imagem: a mensagem dele nunca vira post,
+# então o sinal dele precisa soltar a de quem cria. Sem comentário, nada
+# muda: a mensagem do Samuel sozinha NÃO é aval.
+CURADORIA_SINAL_E_AVAL = frozenset({str(GRUPO_ID["SamuelF3lipePromo"])})
 

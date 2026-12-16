@@ -1,2 +1,7 @@
-[variables]
-PYTHON_VERSION = "3.13.13"
+# A versão do Python NÃO é configurada aqui. A Railway constrói o worker com
+# o Railpack, que a lê do .python-version (via mise). Este arquivo tinha
+# [variables] PYTHON_VERSION, que o Railpack não lê: o build de 01/12/2026
+# saiu com "python 3.13.18 — railpack default (3.13)", e o serviço não tem
+# variável PYTHON_VERSION. tests/test_versao_python.py impede a volta dela.
+# O arquivo fica, sem configuração nenhuma, para não mudar como a Railway
+# trata o serviço (Config as Code).
