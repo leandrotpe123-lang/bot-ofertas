@@ -64,6 +64,17 @@ RICO_118699 = ("🔥 Novos Cupons Shopee\n\n🎟 R$ 30 OFF em R$ 299\n🎟 R$ 90
 RICO_17511 = ("🔥 Novo Cupom Shopee\n\n🎟 R$10 OFF em R$119\n\n✅ Resgate aqui:\n"
               "https://s.shopee.com.br/5q8RSLqxsS")
 
+# [Adoção por página] a rodada exibe a página REAL `/m/cupom-de-desconto`
+# (link 1 do Promotom e link da Fada nos logs de 01/10 — test_cupom_sem_
+# codigo.REPLAY), já limpa como a Shopee a entrega (limpa_url): a adoção
+# exige a mesma página dos dois lados (test_adocao_por_pagina).
+PAGINA_RODADA = "https://shopee.com.br/m/cupom-de-desconto"
+
+
+def rodada(chat, texto):
+    return msg(chat, texto, urls_longas=[PAGINA_RODADA])
+
+
 # ── live 7199917, 30/09 21:51 BRT (textos reais) ──────────────────
 LIVE_7199917 = ("https://live.shopee.com.br/universal-link/share?from=live"
                 "&session=7199917&utm_medium=affiliates",)
@@ -141,7 +152,7 @@ def _juntos(pares):
 # cupom sem nome — genérico × assinatura
 # ══════════════════════════════════════════════════════════════════
 def test_01_seco_e_rico_juntos_um_post(r):
-    seco, rico = msg(PROMOTOM, SECO_110370), msg(FADA, RICO_17525)
+    seco, rico = rodada(PROMOTOM, SECO_110370), rodada(FADA, RICO_17525)
     cli, out = _juntos([(seco, 3), (rico, 10)])
     r.check(cli.novos == 1, "01.um_post", f"novos={cli.novos} dest={out['dest']}")
     r.check(len(set(out["dest"])) == 1, "01.mesma_origem_mesmo_post", str(out["dest"]))
@@ -150,7 +161,7 @@ def test_01_seco_e_rico_juntos_um_post(r):
 
 
 def test_02_rico_e_seco_ordem_inversa_um_post(r):
-    rico, seco = msg(SAMUEL, RICO_118699), msg(PROMOTOM, SECO_110370)
+    rico, seco = rodada(SAMUEL, RICO_118699), rodada(PROMOTOM, SECO_110370)
     cli, out = _juntos([(rico, 10), (seco, 3)])
     r.check(cli.novos == 1, "02.um_post", f"novos={cli.novos} dest={out['dest']}")
     r.check(all("R$ 30 OFF em R$ 299" in t for t in out["texto"].values()),
@@ -160,13 +171,13 @@ def test_02_rico_e_seco_ordem_inversa_um_post(r):
 
 
 def test_03_dois_ricos_diferentes_nao_colapsam(r):
-    a, b = msg(FADA, RICO_17525), msg(SAMUEL, RICO_17511)
+    a, b = rodada(FADA, RICO_17525), rodada(SAMUEL, RICO_17511)
     cli, out = _juntos([(a, 10), (b, 10)])
     r.check(cli.novos == 2 and out["dest"][0] != out["dest"][1],
             "03.dois_ricos_dois_posts", f"novos={cli.novos} {out['dest']}")
     # a rodada inteira junta: o seco vai para UM dos dois ricos
-    seco = msg(PROMOTOM, SECO_110370)
-    a, b = msg(FADA, RICO_17525), msg(SAMUEL, RICO_17511)
+    seco = rodada(PROMOTOM, SECO_110370)
+    a, b = rodada(FADA, RICO_17525), rodada(SAMUEL, RICO_17511)
     cli, out = _juntos([(seco, 3), (a, 10), (b, 10)])
     d_seco, d_a, d_b = out["dest"]
     r.check(cli.novos == 2 and d_a != d_b and d_seco in (d_a, d_b),
@@ -305,7 +316,7 @@ def test_08_mutex_nunca_vira_ancora(r):
                     for k in sinteticas), "08.mutex_nao_e_chave_real", str(sinteticas))
 
     # depois de toda a bateria acima, nenhuma tabela tem o mutex
-    seco, rico = msg(PROMOTOM, SECO_110370), msg(FADA, RICO_17525)
+    seco, rico = rodada(PROMOTOM, SECO_110370), rodada(FADA, RICO_17525)
     out = {}
 
     async def corpo(c):
@@ -334,4 +345,7 @@ def test_08_mutex_nunca_vira_ancora(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom', 'SamuelF3lipePromo',), texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "CORRIDA DE ADOÇÃO · mutex sintético cupb/LIVE"))

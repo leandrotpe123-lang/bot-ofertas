@@ -2,31 +2,16 @@
 #
 # Implementação: pipeline.montagem_texto (renderização do texto) e
 # pipeline.montagem_imagem (obtenção da imagem). Este arquivo retém o
-# CONTRATO de saída e o ORQUESTRADOR, e reexporta montar_texto e
-# preparar_imagem_tg para preservar a acessibilidade que já existia.
+# ORQUESTRADOR, e reexporta montar_texto e preparar_imagem_tg para
+# preservar a acessibilidade que já existia. O CONTRATO de saída
+# (MensagemMontada) mora em pipeline.mensagem_montada (S4) e segue
+# acessível por aqui: é o mesmo objeto.
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Dict
-
-from pipeline.normalizacao import MensagemNormalizada
+from pipeline.mensagem_normalizada import MensagemNormalizada
+from pipeline.mensagem_montada import MensagemMontada
 from pipeline.montagem_imagem import _resolver_imagem, preparar_imagem_tg
 from pipeline.montagem_texto import montar_texto
-
-# ─────────────────────────────────────────────────────────────────
-# Dataclass de saída
-# ─────────────────────────────────────────────────────────────────
-
-@dataclass
-class MensagemMontada:
-    msg_id:        int
-    chat:          str
-    plat:          str
-    sku:           str
-    texto:         str
-    imagem:        object
-    mapa:          Dict[str, str]
-    msg_id_origem: int
 
 
 # ─────────────────────────────────────────────────────────────────

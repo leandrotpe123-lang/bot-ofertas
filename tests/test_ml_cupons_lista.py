@@ -33,7 +33,10 @@ CORPUS REAL (t.me/s, texto e códigos monoespaçados fiéis): Promotom
       união; canal de cupons igual
   05  ordem inversa (lista antes): UM post, o mecanismo não substitui
   06  real de 01/10: Promotom 110373 → Samuel 118773 dentro da janela:
-      UM post, editado, nada some (antes: BLOQUEADO)
+      UM post, editado para as LISTAS do Samuel, nada some. O Samuel é só
+      imagem (12/12/2026), com UMA exceção (decisão do dono, 14/12/2026:
+      "se tiver lista, eu preciso do link da lista"): cupom com lista sobre
+      post que não exibe lista
   07  sincronização do líder (fonte da lista edita): o bloco retido
       fica; código retido que o líder passa a trazer sai do bloco
   08  o líder tira o PRÓPRIO código: some do post (não é retido)
@@ -46,6 +49,20 @@ CORPUS REAL (t.me/s, texto e códigos monoespaçados fiéis): Promotom
   12  lista COM foto sobre post SEM foto: edição de TEXTO no lugar — sem
       apagar+reenviar, a foto da lista não sobe (quem só cobre o post com
       os cupons de outra fonte não fala pela mídia dele)
+  13  reais de 14/12/2026: Promotom 117698 (MELICY + MELIASC12, `/sec/`)
+      → a Fada 19521 não converte nada (lista ainda não abria) → Samuel
+      133298 com as duas listas: o post vira as listas; e Promotom 117697
+      (KITSDEPRESENTE, `/sec/`) → Samuel 133297 com a lista: idem
+  14  o resto do Samuel continua só imagem: lista sobre post que JÁ exibe
+      lista (Fada 19520 → Samuel 133296, A9MELI) não troca o texto; o
+      `/sec/` dele ("Ative por aqui para ajudar o grupo", 133277) não entra
+  15  o Samuel ANTES do post (cupom com lista): não cria, pede UMA nova
+      passagem; a Promotom cria com o `/sec/`; a passagem nova (edição)
+      põe as listas. Samuel antes com produto ou `/sec/`: sem nova passagem
+  16  o FATO cupom_com_destino (publicacao): cupom (com ou sem código) E
+      destino; nunca só cupom, só destino, ou produto com cupom e destino
+  17  a lista do Samuel COM foto sobre o post sem foto, e a foto não baixa
+      (Portão A redecide sem mídia): as listas entram do mesmo jeito
 
     python tests/test_ml_cupons_lista.py
 """
@@ -232,7 +249,7 @@ def test_04_1367_depois_1368_um_post_editado_nada_some(r):
         out["exib"] = db_exibida(out["p1"])
         out["estado"] = db_get_post(out["p1"])
     c = E.cenario(corpo)
-    posts = list(c.no_canal(E.GRUPO_DESTINO).values())
+    posts = list(E.publicados(c).values())
     r.check(len(posts) == 1 and out["p1"] == out["p2"], "04.um_post_sem_duplicar",
             f"{[p.id for p in posts]} {out['p1']} {out['p2']}")
     txt = posts[0].message if posts else ""
@@ -248,6 +265,9 @@ def test_04_1367_depois_1368_um_post_editado_nada_some(r):
     r.check(out["estado"]["texto"] == txt, "04.estado_descreve_o_texto_no_ar")
     cupons = list(c.no_canal(E.CANAL).values())
     r.check(len(cupons) == 1 and cupons[0].message == txt, "04.canal_de_cupons_igual")
+    # [Canais] o post da lista de cupons vive SÓ no canal de cupons
+    r.check(not c.no_canal(E.GRUPO_DESTINO) and out["p1"] < 0, "04.nada_no_principal",
+            f"{list(c.no_canal(E.GRUPO_DESTINO))} {out['p1']}")
 
 
 def test_05_ordem_inversa(r):
@@ -260,7 +280,7 @@ def test_05_ordem_inversa(r):
         await E.pub(p1, score=26)
         out["ids"] = (E.principal_de(c, p2), E.principal_de(c, p1))
     c = E.cenario(corpo)
-    posts = list(c.no_canal(E.GRUPO_DESTINO).values())
+    posts = list(E.publicados(c).values())
     r.check(len(posts) == 1 and out["ids"][0] == out["ids"][1], "05.um_post", str(out))
     r.check(posts and "2LKLp7b" in posts[0].message and "/sec/" not in posts[0].message,
             "05.mecanismo_nao_substitui_a_lista")
@@ -272,15 +292,21 @@ def test_06_real_promotom_depois_samuel(r):
     async def corpo(c):
         p = real(PROMOTOM, PROMOTOM_110373, COD_110373, [SEC])
         await E.pub(p, score=26)
+        out["antes"] = E.publicados(c)[E.principal_de(c, p)].message
         s = real(SAMUEL, SAMUEL_118773, COD_118773,
                  [LISTA.format(14380400 + i) for i in range(8)])
         await E.pub(s, score=22)
         out["ids"] = (E.principal_de(c, p), E.principal_de(c, s))
     c = E.cenario(corpo)
-    posts = list(c.no_canal(E.GRUPO_DESTINO).values())
+    posts = list(E.publicados(c).values())
     txt = posts[0].message if posts else ""
     r.check(len(posts) == 1 and out["ids"][0] == out["ids"][1], "06.um_post", str(out))
-    r.check("2AnW4cU" in txt and "OPAECONOMIZEI" in txt, "06.editado_para_as_listas_do_samuel")
+    # [Fontes] O Samuel é só imagem (12/12/2026), com UMA exceção (decisão
+    # do dono, 14/12/2026): cupom com LISTA sobre post que não exibe lista
+    # → o post vira as listas (DESTINO_PREVALECE), como no caso real [24423]
+    # antes da regra.
+    r.check("2AnW4cU" in txt and "OPAECONOMIZEI" in txt and txt != out.get("antes"),
+            "06.editado_para_as_listas_do_samuel", txt[:200])
     todos = {c.strip() for x in COD_110373 for c in x.split(",")}
     r.check(todos <= _codigos(txt) and "/sec/2U6U32Q" in txt,
             "06.nenhum_cupom_do_promotom_some", txt[-400:])
@@ -299,7 +325,7 @@ def test_07_sincronizacao_mantem_o_bloco(r):
         t2 = TESTE_1368.replace("30% OFF (limite R$500) — OPAECONOMIZEI",
                                 "35% OFF (limite R$500) — OPAECONOMIZEI")
         await E.pub(m1368(msg_id=p2.msg_id, texto=t2), score=22, is_edit=True)
-        out["sync1"] = c.no_canal(E.GRUPO_DESTINO)[mid].message
+        out["sync1"] = E.publicados(c)[mid].message
         out["exib1"] = db_exibida(mid)
         # ...e passa a trazer PROMOAQU: ele sai do bloco (agora é do líder)
         t3 = t2.replace("👍 Bom proveito!",
@@ -307,7 +333,7 @@ def test_07_sincronizacao_mantem_o_bloco(r):
                         "   🔗 https://meli.la/3novo\n\n👍 Bom proveito!")
         await E.pub(m1368(msg_id=p2.msg_id, texto=t3, codigos=COD_1368 + ["PROMOAQU"]),
                     score=22, is_edit=True)
-        out["sync2"] = c.no_canal(E.GRUPO_DESTINO)[mid].message
+        out["sync2"] = E.publicados(c)[mid].message
     E.cenario(corpo)
     s1 = out["sync1"]
     r.check("35% OFF (limite R$500)" in s1, "07.lider_sincronizou", s1[:200])
@@ -334,7 +360,7 @@ def test_08_lider_tira_o_proprio_codigo(r):
                                 "   🔗 https://meli.la/2LKLp7b\n", "")
         cods = [x for x in COD_1368 if x != "OPAECONOMIZEI"]
         await E.pub(m1368(msg_id=p2.msg_id, texto=t2, codigos=cods), score=22, is_edit=True)
-        out["txt"] = c.no_canal(E.GRUPO_DESTINO)[mid].message
+        out["txt"] = E.publicados(c)[mid].message
     E.cenario(corpo)
     r.check("OPAECONOMIZEI" not in out["txt"] and SO_PROMOTOM <= _codigos(out["txt"]),
             "08.o_proprio_codigo_sai_os_retidos_ficam", out["txt"][-300:])
@@ -346,12 +372,12 @@ def test_09_legenda_curta_nao_compoe(r):
     async def corpo(c):
         p1 = E.foto(m1367())                       # post COM mídia: legenda ≤ 1024
         await E.pub(p1, score=26)
-        out["antes"] = c.no_canal(E.GRUPO_DESTINO)[E.principal_de(c, p1)].message
+        out["antes"] = E.publicados(c)[E.principal_de(c, p1)].message
         p2 = m1368()
         await E.pub(p2, score=22)
         out["ids"] = (E.principal_de(c, p1), E.principal_de(c, p2))
     c = E.cenario(corpo)
-    posts = list(c.no_canal(E.GRUPO_DESTINO).values())
+    posts = list(E.publicados(c).values())
     r.check(len(posts) == 1 and out["ids"][0] == out["ids"][1], "09.sem_duplicar", str(out))
     r.check(posts and posts[0].message == out["antes"], "09.texto_intacto_nada_some")
 
@@ -392,7 +418,7 @@ def test_11_lider_do_mecanismo_edita(r):
         cods = [c for c in COD_110373 if c != "OFERTA"]
         await E.pub(real(OFERTASCONVERTIDAS, t2, cods, [LISTA.format(14389999), SEC],
                          msg_id=p1.msg_id), score=26, is_edit=True)
-        out["txt"] = c.no_canal(E.GRUPO_DESTINO)[mid].message
+        out["txt"] = E.publicados(c)[mid].message
         out["exib"] = db_exibida(mid)
     E.cenario(corpo)
     txt = out["txt"]
@@ -411,7 +437,7 @@ def test_12_lista_com_foto_edita_no_lugar(r):
         await E.pub(E.foto(m1368()), score=22)
         out["estado"] = db_get_post(out["mid"])
     c = E.cenario(corpo)
-    posts = c.no_canal(E.GRUPO_DESTINO)
+    posts = E.publicados(c)
     pr = posts.get(out["mid"])
     r.check(len(posts) == 1 and pr is not None and pr.media is None
             and "OPAECONOMIZEI" in pr.message, "12.mesmo_post_editado_sem_foto",
@@ -419,6 +445,192 @@ def test_12_lista_com_foto_edita_no_lugar(r):
     r.check(("delete", out["mid"]) not in c.ops_em(E.GRUPO_DESTINO)
             and (out["estado"] or {}).get("midia_chat") == "",
             "12.sem_apagar_reenviar_midia_chat_intacto", str(c.ops_em(E.GRUPO_DESTINO)))
+
+
+# ── reais de 14/12/2026 (t.me/s; os links curtos convertidos, sintéticos) ──
+PROMOTOM_117698 = (
+    "Cupom Mercado Livre\n\n"
+    "15% OFF, Limite de R$ 20 OFF em ENTREGAS FULL: MELICY\n"
+    "25% OFF, Limite de R$ 50 OFF em QUEIMA DE ESTOQUE: MELIASC12\n\n"
+    "-Resgate aqui: https://mercadolivre.com/sec/2U6U32Q\n\n-Anúncio")
+SAMUEL_133298 = (
+    "🔥 Cupons Mercado Livre\n\nEntregas Full\n"
+    "🎟 15% OFF acima de R$ 89, limite R$ 20: MELICY\n👉 Lista: https://meli.la/29eZnUw\n\n"
+    "Queima de Estoque\n"
+    "🎟 25% OFF acima de R$ 79, limite R$ 50: MELIASC12\n👉 Lista: https://meli.la/11eCVas\n\n"
+    "anúncio")
+LISTAS_133298 = [
+    "https://lista.mercadolivre.com.br/_Container_promotions-77-full?coupon_campaign_id=14912020",
+    "https://lista.mercadolivre.com.br/_Container_FULL-OUTLET?coupon_campaign_id=14912466"]
+PROMOTOM_117697 = (
+    "Cupom Mercado Livre\n\n15% OFF, Limite de R$ 35 OFF: KITSDEPRESENTE\n\n"
+    "-Resgate o cupom aqui: https://mercadolivre.com/sec/2U6U32Q\n\n-Anúncio")
+SAMUEL_133297 = (
+    "🔥 Cupom Mercado Livre\n\n🎟 15% OFF, Limite de R$ 35 OFF: KITSDEPRESENTE\n\n"
+    "⭐️ Válido na lista ↓ clique em \"Mostrar mais\":\nhttps://meli.la/1MiGn8i\n\nanúncio")
+LISTA_133297 = ("https://lista.mercadolivre.com.br/_Container_kits-presentes-beauty"
+                "?coupon_campaign_id=15082676")
+FADA_19520 = (
+    "🔥 Cupom Mercado Livre\n\n🎟 15% OFF acima de R$200, limite R$80: A9MELI\n\n"
+    "✅ Válido em Ideias de Presentes, clique em \"Mostrar mais\":\nhttps://meli.la/1radC2Y")
+SAMUEL_133296 = (
+    "🔥 Cupom Mercado Livre\n\n🎟 15% OFF acima de R$ 200, limite R$ 80: A9MELI\n\n"
+    "⭐️ Válido em Ideias de Presentes, clique em \"Mostrar mais\":\nhttps://meli.la/1kJmDWE\n\n"
+    "anúncio")
+LISTA_A9MELI = ("https://lista.mercadolivre.com.br/_Container_moda-e-beleza-presenteaveis"
+                "?coupon_campaign_id=14234483")
+PROMOTOM_117694 = (
+    "Cupom Mercado Livre\n\nR$ 40 OFF em R$ 399 em TODO O SITE: MELIRO\n\n"
+    "-Resgate aqui: https://mercadolivre.com/sec/2U6U32Q\n\n-Anúncio")
+SAMUEL_133277 = (
+    "🔥 Cupons Mercado Livre\n\nTodo o site\n🎟 R$ 40 OFF acima de R$ 399: MELIRO\n\n"
+    "⭐️ Ative por aqui para ajudar o grupo:\nhttps://mercadolivre.com/sec/2QHVXjk\n\nanúncio")
+SEC_SAMUEL = "https://www.mercadolivre.com.br/social/samuelf3lipe?forceInApp=true"
+FADA = E.FADA
+
+
+def _texto_no_ar(c, n):
+    mid = E.principal_de(c, n)
+    m = E.publicados(c).get(mid)
+    return mid, (m.message if m else "")
+
+
+def test_13_reais_14_12_a_lista_do_samuel_entra(r):
+    out = {}
+
+    async def corpo(c):
+        p = real(PROMOTOM, PROMOTOM_117698, ["MELICY", "MELIASC12"], [SEC])
+        await E.pub(p, score=15)
+        out["antes"] = _texto_no_ar(c, p)[1]
+        s = real(SAMUEL, SAMUEL_133298, ["MELICY", "MELIASC12"], LISTAS_133298)
+        await E.pub(s, score=13)
+        out["a"] = (_texto_no_ar(c, p), E.principal_de(c, s))
+        k = real(PROMOTOM, PROMOTOM_117697, ["KITSDEPRESENTE"], [SEC])
+        await E.pub(k, score=12)
+        out["k_antes"] = _texto_no_ar(c, k)[1]
+        ks = real(SAMUEL, SAMUEL_133297, ["KITSDEPRESENTE"], [LISTA_133297])
+        await E.pub(ks, score=10)
+        out["k"] = (_texto_no_ar(c, k), E.principal_de(c, ks))
+        out["posts"] = len(E.publicados(c))
+    E.cenario(corpo)
+    (mid, txt), mid_s = out["a"]
+    r.check("/sec/2U6U32Q" in out["antes"], "13.antes_o_sec", out["antes"][-120:])
+    r.check(mid == mid_s and "29eZnUw" in txt and "11eCVas" in txt and "/sec/" not in txt
+            and {"MELICY", "MELIASC12"} <= set(re.findall(r"MELI\w+", txt)),
+            "13.melicy_meliasc12_viram_as_listas", txt)
+    (kmid, ktxt), kmid_s = out["k"]
+    r.check(kmid == kmid_s and "1MiGn8i" in ktxt and "KITSDEPRESENTE" in ktxt
+            and "/sec/" not in ktxt, "13.kitsdepresente_vira_a_lista", ktxt)
+    r.check(out["posts"] == 2, "13.sem_post_a_mais", out["posts"])
+
+
+def test_14_o_resto_do_samuel_continua_so_imagem(r):
+    out = {}
+
+    async def corpo(c):
+        f = real(FADA, FADA_19520, ["A9MELI"], [LISTA_A9MELI])
+        await E.pub(f, score=10)
+        antes = _texto_no_ar(c, f)[1]
+        s = real(SAMUEL, SAMUEL_133296, ["A9MELI"], [LISTA_A9MELI])
+        await E.pub(s, score=14)
+        out["lista"] = (antes, _texto_no_ar(c, f)[1])
+        p = real(PROMOTOM, PROMOTOM_117694, ["MELIRO"], [SEC])
+        await E.pub(p, score=12)
+        antes = _texto_no_ar(c, p)[1]
+        s2 = real(SAMUEL, SAMUEL_133277, ["MELIRO"], [SEC_SAMUEL])
+        await E.pub(s2, score=16)
+        out["sec"] = (antes, _texto_no_ar(c, p)[1])
+    E.cenario(corpo)
+    antes, depois = out["lista"]
+    r.check(antes == depois and "1radC2Y" in depois and "1kJmDWE" not in depois,
+            "14.lista_sobre_lista_nao_troca", depois)
+    antes, depois = out["sec"]
+    r.check(antes == depois and "Ative por aqui" not in depois, "14.sec_do_samuel_nao_entra",
+            depois)
+
+
+def test_15_samuel_antes_do_post(r):
+    from pipeline import reinjecao
+    out, pedidos = {}, []
+
+    async def corpo(c):
+        s = real(SAMUEL, SAMUEL_133298, ["MELICY", "MELIASC12"], LISTAS_133298, msg_id=133298)
+        await E.pub(s, score=13)                          # ninguém postou ainda
+        out["sem_post"] = (len(E.publicados(c)), list(pedidos))
+        p = real(PROMOTOM, PROMOTOM_117698, ["MELICY", "MELIASC12"], [SEC])
+        await E.pub(p, score=15)
+        out["criado"] = _texto_no_ar(c, p)[1]
+        await E.pub(s, score=13, is_edit=True)           # a passagem nova (edição)
+        out["depois"] = _texto_no_ar(c, p)
+        out["posts"] = len(E.publicados(c))
+        # produto e `/sec/` do Samuel antes do post: sem nova passagem
+        pedidos.clear()
+        x = real(SAMUEL, SAMUEL_118766, ["PROMOML"], ["https://www.mercadolivre.com.br/p/MLB16016316"],
+                 msg_id=118766)
+        await E.pub(x, score=13)
+        y = real(SAMUEL, SAMUEL_133277.replace("MELIRO", "MELIROX"), ["MELIROX"], [SEC_SAMUEL],
+                 msg_id=133277)
+        await E.pub(y, score=13)
+        out["sem_pedido"] = list(pedidos)
+    antes = reinjecao.agendar
+    reinjecao.agendar = lambda chat, mid, motivo: pedidos.append((str(chat), mid, motivo)) or True
+    try:
+        E.cenario(corpo)
+    finally:
+        reinjecao.agendar = antes
+    n, ped = out["sem_post"]
+    r.check(n == 0 and ped == [(str(SAMUEL), 133298, "so_imagem_lista")],
+            "15.nao_cria_e_pede_uma_passagem", out["sem_post"])
+    r.check("/sec/2U6U32Q" in out["criado"], "15.promotom_cria_com_o_sec", out["criado"][-120:])
+    _mid, txt = out["depois"]
+    r.check("29eZnUw" in txt and "11eCVas" in txt and "/sec/" not in txt and out["posts"] == 1,
+            "15.a_passagem_nova_poe_as_listas", txt)
+    r.check(out["sem_pedido"] == [], "15.produto_e_sec_sem_passagem", out["sem_pedido"])
+
+
+def test_16_fato_cupom_com_destino(r):
+    from pipeline.publicacao import _cupom_com_destino as f
+    dest = "mercadolivre|dest|mercadolivre:lista:campanha:14912020"
+    casos = {
+        "cupom_e_destino": ([("mercadolivre|cup|MELICY"), dest], True),
+        "dois_cupons_dois_destinos": (["mercadolivre|cup|MELICY", "mercadolivre|cup|MELIASC12",
+                                       dest, dest.replace("14912020", "14912466")], True),
+        "cupom_sem_codigo_e_destino": (["mercadolivre|cupb|geral", dest], True),
+        "so_cupom": (["mercadolivre|cup|MELIRO"], False),
+        "so_destino": ([dest], False),
+        "produto_cupom_destino": (["mercadolivre|MLB8923631", "mercadolivre|cup|MELIRO", dest],
+                                  False),
+        "vazio": ([], False), "nada": (None, False),
+    }
+    erros = {k: f(v) for k, (v, esperado) in casos.items() if f(v) is not esperado}
+    r.check(erros == {}, "16.fato", erros)
+
+
+def test_17_foto_que_nao_baixa_nao_tira_a_lista(r):
+    from pipeline import publicacao
+    out, pedidas = {}, []
+
+    async def nunca_baixa(norm):
+        pedidas.append(norm.msg_id)
+        return None
+
+    async def corpo(c):
+        p = real(PROMOTOM, PROMOTOM_117698, ["MELICY", "MELIASC12"], [SEC])
+        await E.pub(p, score=15)
+        s = replace(real(SAMUEL, SAMUEL_133298, ["MELICY", "MELIASC12"], LISTAS_133298,
+                         msg_id=133298), tem_midia=True, midia_key="k-133298",
+                    media_obj=object())
+        antes = publicacao.materializar_imagem
+        publicacao.materializar_imagem = nunca_baixa
+        try:
+            await E.pub(s, score=13)
+        finally:
+            publicacao.materializar_imagem = antes
+        out["txt"] = _texto_no_ar(c, p)[1]
+    E.cenario(corpo)
+    r.check(pedidas == [133298], "17.a_foto_foi_pedida_e_falhou", pedidas)
+    r.check("29eZnUw" in out["txt"] and "11eCVas" in out["txt"] and "/sec/" not in out["txt"],
+            "17.as_listas_entram_mesmo_assim", out["txt"])
 
 
 if __name__ == "__main__":

@@ -34,7 +34,9 @@ from functools import lru_cache
 from typing import Iterable, Optional
 
 from pipeline.assunto import beneficio_do_cupom
-from pipeline.assunto_oferta import assinatura_do_beneficio, nome_declarado
+from pipeline.assunto_oferta import (
+    AMBIGUA, AUSENTE, CASHBACK, DECLARADA, PERCENTUAL, VALOR,
+    assinatura_do_beneficio, beneficios_declarados, nome_declarado)
 
 __all__ = ["Perfil", "PostVivo", "Decisao", "perfil", "candidato",
            "pode_mudar", "classificar", "compativeis", "MANTER", "JUNTA",
@@ -231,8 +233,14 @@ class Perfil:
     Vem dos valores (Perfil(nome, pct, valores, lembrete)) ou do texto
     (perfil()). Do texto, cada campo é calculado só quando a decisão o lê
     e fica guardado (D.5): mesma fonte só lê `lembrete`; com os dois
-    percentuais, o valor nem é calculado. O resultado é o mesmo."""
-    __slots__ = ("_texto", "_plat", "_campos")
+    percentuais, o valor nem é calculado. O resultado é o mesmo.
+
+    [E4] `beneficios` — os benefícios declarados com piso, teto e compra
+    máxima (assunto_oferta.beneficios_declarados) — é evidência do TEXTO,
+    não um campo: só existe no perfil vindo do texto (o explícito não tem
+    texto e devolve None), é calculado na primeira leitura e fica fora da
+    igualdade."""
+    __slots__ = ("_texto", "_plat", "_campos", "_beneficios")
     _CALCULO = {"nome": _nome_de, "pct": _pct_de, "valores": _valores_de,
                 "lembrete": _lembrete_de, "renovado": _renovado_de}
 
@@ -240,6 +248,7 @@ class Perfil:
                  lembrete=_FALTA, renovado=_FALTA, *, texto: str = "",
                  plat: str = ""):
         self._texto, self._plat = texto, plat
+        self._beneficios = _FALTA
         self._campos = {"nome": nome, "pct": pct, "valores": valores,
                         "lembrete": lembrete, "renovado": renovado}
 
@@ -259,6 +268,15 @@ class Perfil:
     @property
     def tem_beneficio(self) -> bool:
         return bool(self.pct or self.valores)
+
+    @property
+    def beneficios(self):
+        """Benefícios declarados no texto, ou None sem texto (perfil
+        explícito: não há o que ler)."""
+        if self._beneficios is _FALTA:
+            self._beneficios = (beneficios_declarados(self._texto)
+                                if self._texto else None)
+        return self._beneficios
 
     def __eq__(self, outro):
         if not isinstance(outro, Perfil):
@@ -343,21 +361,162 @@ def _valor_compativel(x: str, y: str) -> bool:
     "R$ 60 OFF em R$ 499" (v:60-499), o mesmo relâmpago de meia-noite — a
     Fada só não escreveu o mínimo. Mínimos declarados diferentes seguem
     diferentes (regra do dono, 15/10)."""
-    dx, _, mx = x[2:].partition("-")
-    dy, _, my = y[2:].partition("-")
+    # [E4] a marca de incerteza (`?…`) é da identidade; a dúvida é julgada
+    # pelas condições lidas (_condicoes), não como mínimo diferente
+    dx, _, mx = x[2:].partition("?")[0].partition("-")
+    dy, _, my = y[2:].partition("?")[0].partition("-")
     return dx == dy and (mx == my or not mx or not my)
+
+
+def _declarados(p: Perfil, tipos: tuple, valor: str = ""):
+    """Os benefícios do texto de `p` dos `tipos` (e do `valor`, se dado);
+    None quando o perfil não tem texto."""
+    bs = p.beneficios
+    if bs is None:
+        return None
+    return [b for b in bs if b.tipo in tipos and (not valor or b.valor == valor)]
+
+
+def _condicoes(xs, ys, exige_leitura: bool) -> str:
+    """[E4] igual | diferente | condicao_incerta — as condições (piso, teto,
+    compra máxima) de dois benefícios já iguais no que os identifica.
+
+      · DECLARADA dos dois lados e diferente → diferente (a prova vence a
+        dúvida): "20% OFF, limite R$ 50" × "20% OFF, limite R$ 100";
+      · DECLARADA de um lado e AUSENTE do outro → compatível, a regra do
+        dono para o mínimo do valor (15/10) estendida a todo papel: a Fada
+        não escreve o mínimo que a Promotom escreve (49 códigos de 102,
+        03–09/11);
+      · AMBIGUA de qualquer lado, ou resíduo não lido DIFERENTE entre os
+        lados → condicao_incerta: a condição existe e não foi lida — nunca
+        "igual" (E4). O mesmo resíduo dos dois lados é o mesmo texto;
+      · `exige_leitura`: o texto declarou o benefício e a leitura não o
+        achou → condicao_incerta. Sem texto (perfil explícito) não há
+        leitura a exigir: vale o critério de antes."""
+    if xs is None or ys is None:
+        return "igual"
+    xs, ys = _essenciais(xs), _essenciais(ys)
+    # PAREAMENTO (lista × avulso, lista × lista) — revisão de segurança:
+    #   · agrupa pelo valor que identifica o benefício (o % ou o desconto);
+    #     compara TODOS os grupos em comum, nunca só o primeiro;
+    #   · num grupo, cada benefício do lado menor precisa de EXATAMENTE UM
+    #     par igual do outro lado, e cada par serve uma vez só (o avulso
+    #     "10% OFF" contra "10% limite 40" e "10% limite 150" da mesma lista
+    #     é ambíguo, não igual);
+    #   · QUALQUER grupo em conflito declarado → diferente: um par igual não
+    #     esconde outro conflito; sem conflito, qualquer dúvida → incerta;
+    #   · a lista que CONTÉM o avulso pode ter cupons a mais ("R$5 OFF em
+    #     R$25 / R$10 OFF em R$60" da Fada contém o "R$ 5 OFF em R$ 25" da
+    #     Promotom — 456 pares reais); cupons a mais dos DOIS lados são
+    #     composições diferentes → incerta.
+    vx, vy = {b.valor for b in xs}, {b.valor for b in ys}
+    comuns = vx & vy
+    if not comuns:
+        return "condicao_incerta" if exige_leitura else "igual"
+    rels = {_grupo([b for b in xs if b.valor == v], [b for b in ys if b.valor == v])
+            for v in comuns}
+    if "diferente" in rels:
+        return "diferente"
+    if (vx - vy) and (vy - vx):
+        return "condicao_incerta"
+    return "condicao_incerta" if "condicao_incerta" in rels else "igual"
+
+
+def _so_mencao(b) -> bool:
+    """O benefício escrito sem nenhuma condição e sem resíduo: "Cupom 50%
+    OFF Amazon" no título, "4 Resgate o cupom de 30% OFF" no tutorial."""
+    return not b.residuo and all(
+        getattr(b, papel).estado == AUSENTE
+        for papel in ("piso", "teto", "compra_max"))
+
+
+def _essenciais(bs) -> list:
+    """Os benefícios de UM lado que dizem algo ao pareamento:
+      · a MENÇÃO de um valor que o mesmo texto detalha em outra linha sai
+        ("Possível cupom 50% OFF Amazon ⏎ 🎟 50% OFF acima de R$80, limite
+        R$50" é um cupom, não dois). Sem isso a menção casa com qualquer
+        avulso do outro lado e esconde o conflito da linha detalhada
+        ("50% OFF, limite R$ 100" × a menção = igual) — e, com o avulso
+        detalhado, dois pares iguais viram dúvida de pareamento (146 pares
+        reais sem código, Amazon e Mercado Livre);
+      · o MESMO benefício escrito duas vezes conta uma vez.
+    A menção nunca está em conflito com nada (não declara condição): tirá-la
+    não esconde diferença nenhuma."""
+    detalhados = {b.valor for b in bs if not _so_mencao(b)}
+    fora = []
+    for b in bs:
+        if _so_mencao(b) and b.valor in detalhados:
+            continue
+        if b not in fora:
+            fora.append(b)
+    return fora
+
+
+def _grupo(xs, ys) -> str:
+    """igual | diferente | condicao_incerta para benefícios do MESMO valor
+    dos dois lados (ver o pareamento em _condicoes). Simétrica."""
+    menor, maior = (xs, ys) if len(xs) <= len(ys) else (ys, xs)
+    usados, incerto = set(), False
+    for s in menor:
+        rels = [_par(s, l) for l in maior]
+        iguais = [j for j, r in enumerate(rels) if r == "igual"]
+        if len(iguais) == 1 and iguais[0] not in usados:
+            usados.add(iguais[0])
+        elif iguais or "condicao_incerta" in rels:
+            incerto = True              # par ambíguo, já usado ou duvidoso
+        else:
+            return "diferente"          # todo par possível em conflito
+    return "condicao_incerta" if incerto else "igual"
+
+
+def _par(x, y) -> str:
+    """igual | diferente | condicao_incerta para UM benefício de cada lado."""
+    incerto = x.residuo != y.residuo
+    for papel in ("piso", "teto", "compra_max"):
+        cx, cy = getattr(x, papel), getattr(y, papel)
+        if cx.estado == DECLARADA == cy.estado:
+            if cx.valor != cy.valor:
+                return "diferente"
+        elif AMBIGUA in (cx.estado, cy.estado):
+            incerto = True
+    # Teto do DESCONTO de um lado e teto da COMPRA do outro: os dois lados
+    # limitam, cada um de um jeito — "15% OFF em compras até R$ 800" ×
+    # "15% OFF, limite R$ 800" não é um lado só calado, é outra condição.
+    for a, b in ((x, y), (y, x)):
+        if (a.teto.estado == DECLARADA and a.compra_max.estado != DECLARADA
+                and b.compra_max.estado == DECLARADA
+                and b.teto.estado != DECLARADA):
+            incerto = True
+    return "condicao_incerta" if incerto else "igual"
 
 
 def _beneficio(a: Perfil, b: Perfil) -> str:
     """igual | diferente | sem_beneficio | valor_nome_x_sem_nome |
-    incomparavel."""
+    condicao_incerta | incomparavel."""
     if not a.tem_beneficio or not b.tem_beneficio:
         return "sem_beneficio"
     if a.pct and b.pct:
-        return "igual" if a.pct == b.pct else "diferente"
+        if a.pct != b.pct:
+            return "diferente"
+        # o 1º % (portão aprovado da Frente M) já bateu; as condições se
+        # comparam em TODOS os percentuais lidos, para que um par igual não
+        # esconda o conflito de outro cupom da lista (_condicoes)
+        xs = _declarados(a, (PERCENTUAL, CASHBACK))
+        ys = _declarados(b, (PERCENTUAL, CASHBACK))
+        if xs is not None and ys is not None and (
+                not any(x.valor == a.pct for x in xs)
+                or not any(y.valor == b.pct for y in ys)):
+            return "condicao_incerta"   # o % do portão não foi lido
+        return _condicoes(xs, ys, exige_leitura=True)
     if a.valores and b.valores:
         if not any(_valor_compativel(x, y) for x in a.valores for y in b.valores):
             return "diferente"
+        # A assinatura de valor também vem do título ("20/69"), que a
+        # leitura de condições não cobre: sem benefício lido, vale o de antes.
+        cond = _condicoes(_declarados(a, (VALOR,)), _declarados(b, (VALOR,)),
+                          exige_leitura=False)
+        if cond != "igual":
+            return cond
         if bool(a.nome) != bool(b.nome):
             # Nome × sem nome com o mesmo VALOR: tests/test_cupom_sem_codigo
             # 08 fixa dois posts (Tech v:30-299 × genérico v:30-299). A
@@ -405,6 +564,9 @@ def _relacao(c: Perfil, chat: str, p: PostVivo, agora: float,
         # fontes diferentes (mesma fonte decidiu acima), sem nome em
         # conflito (idem), Δ ≤ RAJADA (idem) — ver RENOVADOS
         return JUNTA, "renovados", delta
+    # [E4] condicao_incerta (condição declarada e não lida) entra no mesmo
+    # INCERTO do benefício incomparável: o motivo é vocabulário fixado
+    # (tests/test_cupom_lancamento 37) e a decisão é a mesma.
     return INCERTO, ("sem_beneficio" if b == "sem_beneficio" else
                      "valor_nome_x_sem_nome" if b == "valor_nome_x_sem_nome"
                      else "beneficio_incomparavel"), delta

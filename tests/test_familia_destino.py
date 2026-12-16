@@ -25,6 +25,10 @@ simulado, como no resto da suíte):
   I  decidir(): fatos ausentes ≡ comportamento anterior, em grade
   J  replay de 23/09 15:00–15:11 com a lista recuperada do Samuel
      (duas listas numa mensagem): UM post, que vira a lista
+  K  a lista NÃO conta o teto de edições (decisão do dono, 14/12/2026:
+     "se tiver lista, eu preciso do link da lista"): post que já evoluiu
+     _MAX_EDITS vezes e ainda não exibe lista → a lista entra (qualquer
+     fonte; o Samuel também). O teto segue valendo para score e composição
 
     python tests/test_familia_destino.py
 """
@@ -244,7 +248,10 @@ def test_A_ordem_de_producao_um_post(r):
 
     async def corpo(c):
         enr_f, _ = await publicar(fada)
-        r.check("mercadolivre|dest|mercadolivre:lista:" + CT + ":13655781" in enr_f.ofertas,
+        # A âncora é a CAMPANHA (30/11/2026, tests/test_lista_ml_mesma_campanha):
+        # até então `lista:<container>:<campanha>` — página diferente da mesma
+        # campanha virava outro destino e duplicava (posts 44319/44321).
+        r.check("mercadolivre|dest|mercadolivre:lista:campanha:13655781" in enr_f.ofertas,
                 "A.lista_ancora_no_destino", str(enr_f.ofertas))
         r.check(f"mercadolivre|cup|{c1}" in enr_f.ofertas and f"mercadolivre|cup|{c2}" in enr_f.ofertas,
                 "A.lista_expoe_codigos_de_encontro", str(enr_f.ofertas))
@@ -480,5 +487,36 @@ def test_J_producao_23_09_lista_recuperada(r):
             str(n_posts([decor, pet, cuid])))
 
 
+def test_K_lista_fora_do_teto_de_edicoes(r):
+    from config import _MAX_EDITS
+    agora = time.time()
+    n = msg(FADA, "Cupom MELICY", ["https://shopee.com.br/m/1"], [], plat="shopee")
+    m = MensagemMontada(n.msg_id, str(FADA), "shopee", "", "texto com a lista", None, {}, n.msg_id)
+    for edicoes in (0, _MAX_EDITS, _MAX_EDITS + 5):
+        est = {"score": 15, "texto": "x", "lider": str(PROMOTOM), "edit_count": edicoes,
+               "janela_fim": agora + 900, "ts": agora - 10}
+        for chat, so_imagem in ((FADA, False), (SAMUEL, True)):
+            nn = replace(n, chat=str(chat))
+            for is_edit in (False, True):
+                d = decidir(nn, m, 10, est, agora, is_edit, destino_candidato=True,
+                            destino_post=False, composicao="AMPLIA", so_imagem=so_imagem,
+                            cupom_com_destino=True)
+                r.check((d.acao, d.motivo, d.novo_score) == ("EVOLUIR", "DESTINO_PREVALECE", 10),
+                        f"K.lista_entra.edicoes={edicoes}.{'samuel' if so_imagem else 'fada'}"
+                        f".edit={is_edit}", f"{d.acao} {d.motivo}")
+    # o teto segue valendo para o resto: score maior e composição que amplia
+    est = {"score": 1, "texto": "x", "lider": str(PROMOTOM), "edit_count": _MAX_EDITS,
+           "janela_fim": agora + 900, "ts": agora - 10}
+    for kw in ({}, {"composicao": "AMPLIA"},
+               {"destino_candidato": False, "destino_post": False},
+               {"destino_candidato": True, "destino_post": True}):
+        d = decidir(n, m, 20, est, agora, False, **kw)
+        r.check((d.acao, d.motivo) == ("IGNORAR", "EVOLUCAO_LIMITE_ATINGIDO"),
+                f"K.teto_vale_para_o_resto.{sorted(kw)}", f"{d.acao} {d.motivo}")
+
+
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "FAMÍLIA × DESTINO × MECANISMO · árvore real"))

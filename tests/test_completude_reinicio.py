@@ -19,7 +19,7 @@ O QUE ESTE ARQUIVO PROVA
   01  o caso de produção: depois do reinício, nada é buscado, nenhum
       buraco nem recuperação (falha no estado só em memória)
   02  controle: buraco genuíno no mesmo processo segue recuperado UMA vez,
-      com a proveniência de quem observou continuamente
+      com o log de quem observou continuamente
   03  buraco genuíno que ATRAVESSA o reinício (mensagem da janela sem bot)
       é detectado e buscado UMA vez
   04  buraco pendente quando o processo morre é retomado no boot seguinte,
@@ -32,7 +32,7 @@ O QUE ESTE ARQUIVO PROVA
   08  falha de GRAVAÇÃO: a recuperação do processo segue, nada levanta, um
       aviso por sequência de falhas e um quando volta
   09  falha ao CARREGAR: comportamento antigo (base no 1º id visto), mas a
-      proveniência diz que a base não foi restaurada e que a mensagem é
+      log diz que a base não foi restaurada e que a mensagem é
       anterior ao início da observação — sem afirmar nada sobre o transporte
   10  a completude não afirma perda de transporte em lugar nenhum
   11  estado salvo malformado ou de canal fora da monitoração: ignorado
@@ -42,13 +42,22 @@ O QUE ESTE ARQUIVO PROVA
       AUSENTE uma vez, e não volta a ser buscada no reinício seguinte
   14  gravação que falhou e reinício em seguida (resíduo aceito): a
       contagem salva ficou para trás, os ids do meio são buscados UMA vez e
-      a proveniência mostra que são anteriores à observação
+      o log mostra que são anteriores à observação
   15  LEITURA falha no boot e a gravação funciona: a linha salva (maior +
       pendentes) não é apagada nem sobrescrita; o boot seguinte que lê
       retoma os pendentes UMA vez, e o outro depois dele não retoma de novo
   16  banco lido e vazio ({}) grava; banco ilegível (None) não grava nada
   17  a suspensão é do instalar que não leu: o instalar seguinte que lê
       volta a gravar
+  18  buraco que fecha sozinho: nenhuma busca e o [BURACO_FECHADO] de sempre
+  19  busca ilegível: a rodada aborta contida, com o log de erro de sempre
+      (18 e 19 vieram de tests/test_eventos_recuperacao.py F03/F07)
+  20  busca que falha: o id já foi marcado como visto ANTES da busca, UMA
+      busca, nada reentregue, o [RECUPERACAO_FALHOU] de sempre (ex-F05)
+  21  mensagem de SERVIÇO no buraco: nada reentregue, o [SERVICO] de sempre
+      (debug) UMA vez (ex-F04)
+  22  a entrega da recuperada falha: o erro de sempre UMA vez, contido, e
+      o id tem desfecho (ex-F07)
 
 Execução (standalone, stdlib + Telethon):
     python3 tests/test_completude_reinicio.py
@@ -61,6 +70,7 @@ import importlib
 import logging
 import os
 import pathlib
+import re
 import sys
 import time
 import traceback
@@ -79,7 +89,6 @@ from _harness_e5 import preparar, RAIZ  # noqa: E402
 preparar()
 
 import database  # noqa: E402
-import eventos  # noqa: E402
 import globals as g  # noqa: E402
 from pipeline import completude  # noqa: E402
 
@@ -149,20 +158,6 @@ class _Log(logging.Handler):
 LOG = _Log()
 logging.getLogger("INGESTAO").addHandler(LOG)
 
-EVENTOS = []
-
-
-def _espiao(tipo, coletor, local=None, minimo=None):
-    """Captura o evento como a coleta o veria (o coletor é chamado aqui)."""
-    try:
-        corr, dados = coletor()
-    except Exception as e:                          # noqa: BLE001
-        corr, dados = {}, {"erro_coletor": repr(e)}
-    EVENTOS.append({"tipo": tipo, "local": local, "corr": corr, "dados": dados})
-    return 0
-
-
-eventos.emitir_de = _espiao
 
 
 def _limpar_banco():
@@ -194,7 +189,6 @@ def novo_cenario(cliente, entrada, **kw):
     importlib.reload(completude)
     ligar(cliente, entrada, **kw)
     LOG.linhas.clear()
-    EVENTOS.clear()
 
 
 async def reiniciar(cliente, entrada, **kw):
@@ -226,8 +220,19 @@ def rodar(corpo):
     return asyncio.run(corpo())
 
 
-def _ev(tipo):
-    return [e for e in EVENTOS if e["tipo"] == tipo]
+def _recuperadas(linhas=None):
+    """Os fatos do log [RECUPERADA], um por id recuperado: o id, se a
+    mensagem é anterior ao início da observação e se a contagem do canal
+    veio do estado salvo (sem "(contagem só deste processo)")."""
+    out = []
+    for _, m in (LOG.linhas if linhas is None else linhas):
+        if "[RECUPERADA]" not in m:
+            continue
+        mid = re.search(r"\bid=(\d+)", m)
+        out.append({"id": int(mid.group(1)) if mid else None,
+                    "anterior_a_observacao": "(anterior ao início da observação)" in m,
+                    "base_restaurada": "(contagem só deste processo)" not in m})
+    return out
 
 
 def _textos(marca):
@@ -245,7 +250,6 @@ def t01_caso_111717_depois_do_reinicio(r):
         await esperar()
         await reiniciar(cli, ent)                   # deploy
         LOG.linhas.clear()
-        EVENTOS.clear()
         completude.observar(PRO, 111715)            # edição velha (1º update visto)
         completude.observar(PRO, 111716)            # edição velha
         cli.publicar(PROMOTOM, 111718, idade_s=1)
@@ -257,8 +261,8 @@ def t01_caso_111717_depois_do_reinicio(r):
     r.ok(ent.recebidos == [], f"nada reentregue ({ent.recebidos})")
     r.ok(_textos("[BURACO]") == [] and _textos("[RECUPERADA]") == [],
          f"nenhum buraco/recuperação no log ({_textos('[BURACO]') + _textos('[RECUPERADA]')})")
-    r.ok(_ev("origem.buraco") == [] and _ev("origem.recuperada") == [],
-         f"nenhum evento de buraco/recuperada ({EVENTOS})")
+    r.ok(_textos("[BURACO_GRANDE]") == [] and _recuperadas() == [],
+         f"nenhum buraco grande nem recuperada ({LOG.linhas})")
 
 
 def t02_controle_buraco_genuino_no_mesmo_processo(r):
@@ -274,10 +278,10 @@ def t02_controle_buraco_genuino_no_mesmo_processo(r):
     cli, ent = rodar(corpo)
     r.ok(cli.chamadas == [(SAM, [201])], f"UMA busca, só da 201 ({cli.chamadas})")
     r.ok(ent.recebidos == [(SAM, 201, False)], f"entregue UMA vez, como nova ({ent.recebidos})")
-    rec = _ev("origem.recuperada")
-    d = rec[0]["dados"] if rec else {}
+    rec = _recuperadas()
+    d = rec[0] if rec else {}
     r.ok(len(rec) == 1 and d.get("anterior_a_observacao") is False,
-         f"proveniência: observação contínua, posterior ao início da observação ({rec})")
+         f"log: observação contínua, posterior ao início da observação ({rec})")
     r.ok(d.get("base_restaurada") is False, f"base criada neste processo ({d})")
 
 
@@ -290,17 +294,16 @@ def t03_buraco_genuino_atravessa_o_reinicio(r):
         cli.publicar(SAMUEL, 301, idade_s=4)        # postada na janela sem bot
         await reiniciar(cli, ent)
         LOG.linhas.clear()
-        EVENTOS.clear()
         completude.observar(SAM, 302)
         await esperar()
         return cli, ent
     cli, ent = rodar(corpo)
     r.ok(cli.chamadas == [(SAM, [301])], f"a 301 é buscada UMA vez ({cli.chamadas})")
     r.ok(ent.recebidos == [(SAM, 301, False)], f"entregue UMA vez ({ent.recebidos})")
-    rec = _ev("origem.recuperada")
-    d = rec[0]["dados"] if rec else {}
+    rec = _recuperadas()
+    d = rec[0] if rec else {}
     r.ok(d.get("anterior_a_observacao") is True and d.get("base_restaurada") is True,
-         f"proveniência: anterior à observação, base restaurada ({rec})")
+         f"log: anterior à observação, base restaurada ({rec})")
 
 
 def t04_pendente_sobrevive_ao_reinicio(r):
@@ -435,7 +438,6 @@ def t09_falha_ao_carregar(r):
         importlib.reload(completude)
         completude.db_completude_carregar = lambda chats: None    # banco indisponível
         LOG.linhas.clear()
-        EVENTOS.clear()
         ligar(cli, ent)
         completude.observar(PRO, 111715)
         completude.observar(PRO, 111716)
@@ -448,10 +450,10 @@ def t09_falha_ao_carregar(r):
          f"aviso de base não restaurada ({LOG.linhas[:3]})")
     r.ok(cli.chamadas == [(PRO, [111717])],
          f"sem base salva, o comportamento antigo: busca a 111717 ({cli.chamadas})")
-    rec = _ev("origem.recuperada")
-    d = rec[0]["dados"] if rec else {}
+    rec = _recuperadas()
+    d = rec[0] if rec else {}
     r.ok(d.get("base_restaurada") is False and d.get("anterior_a_observacao") is True,
-         f"proveniência: base NÃO restaurada, mensagem anterior à observação ({rec})")
+         f"log: base NÃO restaurada, mensagem anterior à observação ({rec})")
     rec_log = _textos("[RECUPERADA]")
     r.ok(rec_log and all("não entregou" not in m for m in rec_log),
          f"o log não afirma perda de transporte ({rec_log})")
@@ -529,20 +531,19 @@ def t13_ausente_atravessando_o_reinicio(r):
         completude.observar(PRO, 1200)
         await reiniciar(cli, ent)                   # a 1201 nunca existiu no canal
         LOG.linhas.clear()
-        EVENTOS.clear()
         completude.observar(PRO, 1202)
         await esperar()
-        eventos_b = list(EVENTOS)
+        linhas_b = list(LOG.linhas)
         await reiniciar(cli, ent)
         completude.observar(PRO, 1203)
         await esperar()
-        return cli, ent, eventos_b
-    cli, ent, eventos_b = rodar(corpo)
+        return cli, ent, linhas_b
+    cli, ent, linhas_b = rodar(corpo)
     r.ok(cli.chamadas == [(PRO, [1201])], f"buscada UMA vez, nunca mais ({cli.chamadas})")
     r.ok(ent.recebidos == [], f"nada entregue ({ent.recebidos})")
-    aus = [e for e in eventos_b if e["tipo"] == "origem.recuperacao_falhou"
-           and e["dados"].get("motivo") == "AUSENTE"]
-    r.ok(len(aus) == 1 and aus[0]["corr"].get("msg") == 1201, f"AUSENTE uma vez ({eventos_b})")
+    aus = [m for _, m in linhas_b if "[AUSENTE_NO_CANAL]" in m]
+    r.ok(len(aus) == 1 and re.search(r"\bid=1201\b", aus[0]) is not None,
+         f"AUSENTE uma vez ({linhas_b})")
 
 
 def t14_gravacao_falhou_e_reiniciou(r):
@@ -560,17 +561,16 @@ def t14_gravacao_falhou_e_reiniciou(r):
             completude.db_completude_gravar = orig
         await reiniciar(cli, ent)
         LOG.linhas.clear()
-        EVENTOS.clear()
         completude.observar(SAM, 1103)
         await esperar()
         return cli, ent
     cli, ent = rodar(corpo)
     r.ok(cli.chamadas == [(SAM, [1100, 1101, 1102])],
          f"a contagem salva ficou para trás: os do meio buscados UMA vez ({cli.chamadas})")
-    rec = _ev("origem.recuperada")
-    r.ok(len(rec) == 3 and all(e["dados"].get("anterior_a_observacao") is True
-                               and e["dados"].get("base_restaurada") is True for e in rec),
-         f"proveniência: anteriores à observação, base restaurada ({rec})")
+    rec = _recuperadas()
+    r.ok(len(rec) == 3 and all(e["anterior_a_observacao"] is True
+                               and e["base_restaurada"] is True for e in rec),
+         f"log: anteriores à observação, base restaurada ({rec})")
     r.ok(all("não observada" in m for m in _textos("[RECUPERADA]")),
          f"o log diz o fato ({_textos('[RECUPERADA]')})")
 
@@ -653,6 +653,129 @@ def t17_instalar_com_leitura_boa_volta_a_gravar(r):
         return _linhas_salvas()
     salvas = rodar(corpo)
     r.ok(salvas == [(SAM, 1600, "[]")], f"o instalar que leu volta a gravar ({salvas})")
+
+
+class _Quebra:
+    """Resposta ilegível da busca: ler o id levanta."""
+
+    @property
+    def id(self):
+        raise RuntimeError("resposta ilegível")
+
+
+def t18_buraco_que_fecha_sozinho(r):
+    """O update atrasado chega antes da conferência: nenhuma busca, nada
+    reentregue, e o log de sempre ([BURACO_FECHADO], debug) UMA vez."""
+    async def corpo():
+        cli, ent = Cliente(), Entrada()
+        novo_cenario(cli, ent)
+        completude.observar(SAM, 1700)
+        completude.observar(SAM, 1702)              # buraco: 1701
+        await asyncio.sleep(0)                      # a rodada já espera…
+        completude.observar(SAM, 1701)              # …e o atrasado chega sozinho
+        await esperar()
+        return cli, ent
+    cli, ent = rodar(corpo)
+    r.ok(cli.chamadas == [] and ent.recebidos == [],
+         f"nenhuma busca, nada reentregue ({cli.chamadas} {ent.recebidos})")
+    fechado = [(lv, m) for lv, m in LOG.linhas if "[BURACO_FECHADO]" in m]
+    r.ok(len(fechado) == 1 and fechado[0][0] == "DEBUG",
+         f"[BURACO_FECHADO] uma vez, em debug ({fechado})")
+
+
+def t19_recuperacao_abortada(r):
+    """A busca devolve algo ilegível: a rodada aborta CONTIDA — um log de
+    erro de sempre, nada reentregue, nenhuma exceção solta."""
+    class ClienteQuebra(Cliente):
+        async def _get_messages(self, entidade, ids):
+            self.chamadas.append((utils.get_peer_id(entidade), list(ids)))
+            return [_Quebra()]
+
+    async def corpo():
+        cli, ent = ClienteQuebra(), Entrada()
+        cli.tc.get_messages = cli._get_messages
+        novo_cenario(cli, ent)
+        completude.observar(SAM, 1800)
+        completude.observar(SAM, 1802)              # buraco: 1801
+        await esperar()
+        tarefa = completude._canais[SAM].tarefa
+        return cli, ent, tarefa
+    cli, ent, tarefa = rodar(corpo)
+    r.ok(cli.chamadas == [(SAM, [1801])], f"uma busca ({cli.chamadas})")
+    r.ok(ent.recebidos == [], f"nada reentregue ({ent.recebidos})")
+    abort = [(lv, m) for lv, m in LOG.linhas if "recuperação abortada" in m]
+    r.ok(abort == [("ERROR", "🧩 completude: recuperação abortada (RuntimeError)")],
+         f"o log de erro de sempre, uma vez ({abort})")
+    r.ok(tarefa is not None and tarefa.done() and not tarefa.cancelled()
+         and tarefa.exception() is None, "a rodada termina contida, sem exceção solta")
+
+
+def t20_busca_que_falha_ja_marcou_visto(r):
+    class ClienteFalha(Cliente):
+        async def _get_messages(self, entidade, ids):
+            self.chamadas.append((utils.get_peer_id(entidade), list(ids)))
+            raise ConnectionError("rede")
+
+    async def corpo():
+        cli, ent = ClienteFalha(), Entrada()
+        cli.tc.get_messages = cli._get_messages
+        novo_cenario(cli, ent)
+        completude.observar(SAM, 1900)
+        completude.observar(SAM, 1902)              # buraco: 1901
+        await esperar()
+        return cli, ent, set(completude._canais[SAM].vistos)
+    cli, ent, vistos = rodar(corpo)
+    r.ok(cli.chamadas == [(SAM, [1901])] and ent.recebidos == [],
+         f"uma busca, nada reentregue ({cli.chamadas} {ent.recebidos})")
+    r.ok(1901 in vistos, f"o id foi marcado como visto antes da busca ({sorted(vistos)})")
+    falhou = [m for _, m in LOG.linhas if "[RECUPERACAO_FALHOU]" in m]
+    r.ok(len(falhou) == 1 and "ids=[1901]" in falhou[0] and "erro=ConnectionError" in falhou[0],
+         f"o [RECUPERACAO_FALHOU] de sempre ({falhou})")
+
+
+def t21_mensagem_de_servico_no_buraco(r):
+    async def corpo():
+        cli, ent = Cliente(), Entrada()
+        novo_cenario(cli, ent)
+        completude.observar(SAM, 2000)
+        d = dt.datetime.now(dt.timezone.utc)
+        m = types.MessageService(id=2001, peer_id=types.PeerChannel(SAMUEL.id), date=d,
+                                 action=types.MessageActionPinMessage())
+        m._finish_init(cli.tc, {utils.get_peer_id(SAMUEL): SAMUEL}, None)
+        cli.servidor[(SAM, 2001)] = m
+        completude.observar(SAM, 2002)              # buraco: 2001 (serviço)
+        await esperar()
+        return cli, ent
+    cli, ent = rodar(corpo)
+    r.ok(cli.chamadas == [(SAM, [2001])] and ent.recebidos == [],
+         f"buscada, nada reentregue ({cli.chamadas} {ent.recebidos})")
+    serv = [(lv, m) for lv, m in LOG.linhas if "[SERVICO]" in m]
+    r.ok(len(serv) == 1 and serv[0][0] == "DEBUG" and "id=2001" in serv[0][1],
+         f"o [SERVICO] de sempre, uma vez ({serv})")
+
+
+def t22_entrega_da_recuperada_falha_contida(r):
+    class EntradaQuebra(Entrada):
+        async def __call__(self, evento, is_edit=False):
+            self.recebidos.append((evento.chat_id, evento.message.id, is_edit))
+            raise RuntimeError("pipeline quebrou")
+
+    async def corpo():
+        cli, ent = Cliente(), EntradaQuebra()
+        novo_cenario(cli, ent)
+        await asyncio.sleep(1.1)
+        completude.observar(SAM, 2100)
+        cli.publicar(SAMUEL, 2101, idade_s=0)
+        completude.observar(SAM, 2102)              # buraco: 2101
+        await esperar()
+        canal = completude._canais[SAM]
+        return ent, canal.tarefa, set(canal.em_curso)
+    ent, tarefa, em_curso = rodar(corpo)
+    r.ok(ent.recebidos == [(SAM, 2101, False)], f"entregue uma vez ({ent.recebidos})")
+    erro = [m for lv, m in LOG.linhas if lv == "ERROR" and "entrega da recuperada" in m]
+    r.ok(erro == ["🧩 entrega da recuperada falhou: RuntimeError"], f"o erro de sempre, uma vez ({erro})")
+    r.ok(tarefa is not None and tarefa.done() and not tarefa.cancelled() and tarefa.exception() is None
+         and 2101 not in em_curso, "contida, e o id teve desfecho")
 
 
 # ── runner ────────────────────────────────────────────────────────

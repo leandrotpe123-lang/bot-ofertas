@@ -315,8 +315,21 @@ def precisa_descobrir(url: str) -> bool:
 # cadeia OPACA, e é essa cadeia — não a query — que atravessa o
 # núcleo. O núcleo compara; não interpreta.
 #
+# A CAMPANHA É O DESTINO; o container é só a página que a mostra (a da
+# própria campanha, ou uma categoria filtrada por ela). Duplicação real
+# quando a chave levava o container (familia._acolhe: "destinos
+# distintos não colapsam, mesmo com cupom em comum"):
+#   30/11/2026  Fada 19210 `_Container_14868114-400781003` × Samuel 131535
+#               `_Container_cel-tv-cons-77`, campanha 14868114, os mesmos
+#               7HCMELI/KEKMELI → posts 44319 e 44321;
+#   27/11/2026  Fada 18977 `_Container_14898044` × Samuel 130235
+#               `_Container_killers-home-electronics`, campanha 14898044, o
+#               mesmo L40EL300BF150 → posts 42269 e 42270.
+# Campanhas diferentes — no mesmo container ou não — seguem destinos
+# diferentes (Frente 7B).
+#
 # Degradação explícita, jamais invenção:
-#     container + campanha  →  "<plat>:lista:<container>:<campanha>"
+#     com campanha          →  "<plat>:lista:campanha:<campanha>"
 #     container sem campanha→  "<plat>:lista:<container>"
 #     sem container         →  ""  (o chamador devolve None)
 _RE_CONTAINER = re.compile(r"/(_Container_[A-Za-z0-9_.-]+)", re.I)
@@ -341,8 +354,61 @@ def _identidade_da_listagem(url: str) -> str:
         campanha = ""
 
     if campanha:
-        return f"{IDENTIFICADOR}:lista:{container}:{campanha}"
+        return f"{IDENTIFICADOR}:lista:campanha:{campanha}"
     return f"{IDENTIFICADOR}:lista:{container}"
+
+
+# ── Identidade de DESTINO de uma lista de afiliado ───────────────
+# `/social/<perfil>/lists/<uuid>`: o uuid É a lista — o mesmo em
+# qualquer link curto que aponte para ela, em qualquer grupo. Mesma
+# regra da listagem: cadeia OPACA, declarada só quando a forma é
+# exata; fora dela, nada (None) — jamais invenção.
+_RE_LISTA_AFILIADO = re.compile(
+    r"^/social/([A-Za-z0-9_.-]+)/lists/"
+    r"([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/?$",
+    re.I,
+)
+
+
+_RE_OFERTA = re.compile(r"^[0-9a-f]{12}$")
+
+
+# ── A lista GERAL de um perfil: `/social/<perfil>/lists`, sem uuid ──
+# Não é conteúdo nenhum: é para onde o servidor manda a vitrine
+# `/social/<perfil>?…&ref=…` quando o `ref` NÃO resolve — link recém-criado
+# que o Mercado Livre ainda não reflete, ou expirado com a campanha
+# (produção 14/12/2026: meli.la/2Yw1Jgr da Fada 19521, às 18:00:05, caiu
+# aqui e às 20:45 já abria a lista; meli.la/2TU2bYs, de 12/12, cai aqui
+# até hoje). Medido: o 302 sai da própria vitrine, e o destino não traz
+# query nenhuma.
+_RE_LISTA_GERAL = re.compile(r"^/social/[A-Za-z0-9_.-]+/lists/?$", re.I)
+
+
+def eh_lista_geral_do_perfil(url: str) -> bool:
+    """Verdadeiro para `/social/<perfil>/lists` (sem uuid) no Mercado
+    Livre — a página para onde vai a vitrine cujo `ref` não resolve. Pura."""
+    try:
+        return (reconhece(url) and _netloc(url) == "mercadolivre.com.br"
+                and bool(_RE_LISTA_GERAL.match(urlparse(url).path or "")))
+    except Exception:
+        return False
+
+
+def lista_de(url: str):
+    """(perfil, uuid) de `/social/<perfil>/lists/<uuid>`, ou None.
+
+    Pura. O uuid volta em minúsculas (é a identidade); o perfil volta
+    como veio (é parte do endereço público). Qualquer outra forma —
+    `/lists` sem uuid, uuid malformado, caminho a mais — é None."""
+    try:
+        if cenario_de(url) != CENARIO_LISTA_AFILIADO:
+            return None
+        achado = _RE_LISTA_AFILIADO.match(urlparse(url).path or "")
+    except Exception:
+        return None
+    if not achado:
+        return None
+    return achado.group(1), achado.group(2).lower()
 
 
 def extrai_identidade(url: str) -> IdentidadeProduto:
@@ -389,7 +455,27 @@ def extrai_identidade(url: str) -> IdentidadeProduto:
             id_campanha=_identidade_da_listagem(url) or None,
         )
 
-    if cenario in (CENARIO_VITRINE, CENARIO_LISTA_AFILIADO):
+    if cenario == CENARIO_LISTA_AFILIADO:
+        # A lista não vira produto. O destino declarado é o uuid: o
+        # mesmo link curto, ou outro que aponte para a mesma lista, é o
+        # mesmo destino. Uuid fora da forma exata → sem declaração.
+        # `oferta=<12 hex>` (lista própria: oferta individual de produto
+        # não reconhecido) separa ofertas diferentes da MESMA lista.
+        par = lista_de(url)
+        if not par:
+            return IdentidadeProduto(tipo_link=TipoLink.CAMPANHA, id_produto=AUSENTE)
+        chave = f"{IDENTIFICADOR}:lista_afiliado:{par[1]}"
+        try:
+            oferta = (parse_qs(urlparse(url).query).get("oferta") or [""])[0]
+        except Exception:
+            oferta = ""
+        if _RE_OFERTA.match(oferta or ""):
+            chave += f":oferta:{oferta}"
+        return IdentidadeProduto(
+            tipo_link=TipoLink.CAMPANHA, id_produto=AUSENTE, id_campanha=chave,
+        )
+
+    if cenario == CENARIO_VITRINE:
         return IdentidadeProduto(
             tipo_link=TipoLink.CAMPANHA, id_produto=AUSENTE,
         )

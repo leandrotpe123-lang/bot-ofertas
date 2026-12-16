@@ -2,7 +2,8 @@
 
 Responsabilidade ÚNICA: as duas tabelas de URL — `links_cache` (a
 afiliação já resolvida de uma URL original) e `short_links` (o
-encurtador próprio).
+encurtador próprio). As duas ficam SEM PRAZO (database_manutencao); em
+`links_cache`, `ts` é o último uso — dado para a limpeza manual do dono.
 
 NÃO conhece post, oferta nem cupom. Não importa os outros módulos de
 domínio, nem é importado por eles.
@@ -57,7 +58,7 @@ def db_set_link(url_orig: str, url_conv: str, url_canon: str, plat: str):
 def db_remover_link(url_orig: str) -> None:
     """Remove a entrada de uma URL original. Para entrada que a
     plataforma declarou inválida: ignorá-la não basta, porque
-    db_get_link renova o ts a cada leitura e ela nunca expiraria."""
+    links_cache não expira (e db_get_link renova o ts a cada leitura)."""
     try:
         from utils.urls import _cache_key
         url_orig = _cache_key(url_orig)

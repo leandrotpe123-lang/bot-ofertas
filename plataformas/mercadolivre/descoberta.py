@@ -87,6 +87,11 @@ from . import ajustes, links
 TIPO_PRODUTO = "produto"
 TIPO_LISTA = "lista"
 
+# A vitrine cujo `ref` não resolve vai (302) para a lista GERAL do perfil
+# (links.eh_lista_geral_do_perfil): link recém-criado que o Mercado Livre
+# ainda não reflete, ou expirado. Não há item a descobrir nela.
+RAZAO_SEM_ITEM = "vitrine sem o item (lista geral do perfil)"
+
 _TIMEOUT_S = ajustes.numero("ML_DESCOBERTA_TIMEOUT_S", 25)
 
 # Teto de leitura. Documento observado: 290–320 KB. O teto existe
@@ -327,6 +332,9 @@ async def descobrir(
                     )
                     medicao_desempenho.motivo("descoberta_http")
                     return None
+                if links.eh_lista_geral_do_perfil(str(resposta.url)):
+                    log_nrm.info(f"🛒 ML descoberta | {RAZAO_SEM_ITEM}")
+                    return None
                 documento = await resposta.text(errors="ignore")
     except Exception as exc:
         log_nrm.warning(
@@ -409,6 +417,8 @@ async def buscar(
             ) as resposta:
                 prazo.reschedule(asyncio.get_running_loop().time() + _TIMEOUT_S)
                 vista = str(resposta.url)
+                if links.eh_lista_geral_do_perfil(vista):
+                    return Busca(final=vista, razao=RAZAO_SEM_ITEM)   # sem ler o corpo
                 if not links.precisa_descobrir(vista):
                     return Busca(final=vista)
                 if resposta.status != 200:

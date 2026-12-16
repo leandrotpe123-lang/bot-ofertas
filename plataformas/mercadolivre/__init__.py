@@ -62,7 +62,10 @@ primeira âncora, sem posição de recomendação.
 
 Reconhecido e classificado, mas NÃO enviado ao createLink:
 
-    /social/<slug>/lists/<uuid> lista de afiliado — recusada
+    /social/<slug>/lists/<uuid> lista de afiliado — recusada; com
+                                ML_LISTA_PROPRIA ligada vira uma
+                                lista NOSSA com os mesmos itens
+                                (lista_propria.py)
     /sec/XXXX                   link curto de afiliado — não converte
 
 A recusa de /sec/ não é escolha de escopo: é o comportamento do
@@ -96,9 +99,17 @@ INV-ML-5  Nenhum link é publicado sem tag confirmada pelo servidor.
 INV-ML-6  Qualquer falha resulta em AUSENTE; nunca link parcial.
 INV-ML-7  Credencial recusada não gera retry nem alerta repetido.
 INV-ML-8  Cookie, CSRF e segredos nunca aparecem em log.
-INV-ML-9  A descoberta é ANÔNIMA: credencial só entra no createLink.
+INV-ML-9  A descoberta é ANÔNIMA: credencial só entra no createLink
+          e na API de listas da NOSSA conta (lista própria).
 INV-ML-10 Estrutura fora da forma esperada devolve AUSENTE. O alvo
           vem do LINK e da ESTRUTURA — nunca de heurística.
+          A lista própria lê o texto da mensagem só para a
+          IDENTIDADE (título completo de exatamente um item),
+          nunca para o link publicado.
+INV-ML-11 A lista própria só ACRESCENTA: nunca `elements/override`
+          (tiraria o item de outras listas), nunca favoritar, nunca
+          apagar lista. Link só sai depois da prova anônima de que
+          leva à nossa lista.
 """
 from __future__ import annotations
 
@@ -124,6 +135,7 @@ PLATAFORMA = Plataforma(
     encurtadores_forca_get=ENCURTADORES_FORCA_GET,
     afiliacao_vigente=afiliacao_vigente,
     identifica=identifica,
+    afilia_com_texto=afilia,
 )
 
 

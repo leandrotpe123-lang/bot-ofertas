@@ -260,6 +260,14 @@ def _init_db():
         CREATE TABLE IF NOT EXISTS espelho_post(
             msg_id_dest INTEGER PRIMARY KEY,
             msg_id_espelho INTEGER NOT NULL, ts REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS espelho_apagando(
+            ger INTEGER PRIMARY KEY AUTOINCREMENT,
+            msg_id_espelho INTEGER NOT NULL UNIQUE, ts REAL NOT NULL,
+            feito INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS post_transferencia(
+            antiga INTEGER PRIMARY KEY, canal TEXT NOT NULL, nova INTEGER,
+            fase TEXT NOT NULL, assinatura TEXT NOT NULL, ts REAL NOT NULL,
+            tentativas INTEGER NOT NULL DEFAULT 0, topo INTEGER);
         CREATE TABLE IF NOT EXISTS completude_canal(
             chat INTEGER PRIMARY KEY, maior INTEGER NOT NULL,
             pendentes TEXT NOT NULL DEFAULT '[]', ts REAL NOT NULL);
@@ -292,6 +300,13 @@ def _init_db():
             chat TEXT NOT NULL, msg_id INTEGER NOT NULL, dest INTEGER NOT NULL,
             PRIMARY KEY(chat, msg_id, dest));
         CREATE INDEX IF NOT EXISTS idx_cl_dest ON comentario_lote(dest, chat);
+        CREATE TABLE IF NOT EXISTS ml_lista_propria(
+            origem TEXT PRIMARY KEY, lista TEXT NOT NULL,
+            link TEXT NOT NULL DEFAULT '', itens TEXT NOT NULL DEFAULT '[]',
+            ts REAL NOT NULL, ts_sync REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS ml_lista_liberacao(
+            origem TEXT NOT NULL, autorizacao TEXT NOT NULL, ts REAL NOT NULL,
+            PRIMARY KEY(origem, autorizacao));
         CREATE INDEX IF NOT EXISTS idx_lc_plat     ON links_cache(plat);
         CREATE INDEX IF NOT EXISTS idx_lc_ts       ON links_cache(ts);
         CREATE INDEX IF NOT EXISTS idx_sl_code     ON short_links(code);
@@ -305,6 +320,8 @@ def _init_db():
     for tabela, col, tipo in [
         ("links_cache",   "url_canon",        "TEXT"),
         ("post_estado",   "midia_chat",       "TEXT"),
+        # [Canais] o topo do canal novo antes da cópia (pipeline.transferencia)
+        ("post_transferencia", "topo",        "INTEGER"),
         ("post_estado",   "score_versao",     "INTEGER"),
         # [Frente 8] tombstone da fusão: para quem o post foi fundido e
         # em que pé está a remoção física no Telegram.
@@ -313,6 +330,10 @@ def _init_db():
         # [Live/24262] a MENSAGEM de origem cujo texto está no ar: só ela
         # sincroniza o post. NULL = legado (regra antiga, por chat).
         ("post_estado",   "lider_msg",        "INTEGER"),
+        # [Lista ML pública] a NOSSA lista já foi tornada pública (PUT
+        # change-privacy aceito). 0 = ainda privada para o bot — inclusive
+        # as linhas anteriores a esta coluna.
+        ("ml_lista_propria", "publica",       "INTEGER NOT NULL DEFAULT 0"),
     ]:
         try:
             _db_conn.execute(f"ALTER TABLE {tabela} ADD COLUMN {col} {tipo}")

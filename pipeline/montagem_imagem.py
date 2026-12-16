@@ -24,7 +24,7 @@ from typing import Optional
 
 import medicao_desempenho
 from logger import log_enr
-from pipeline.normalizacao import MensagemNormalizada
+from pipeline.mensagem_normalizada import MensagemNormalizada
 
 # ─────────────────────────────────────────────────────────────────
 # IMAGENS

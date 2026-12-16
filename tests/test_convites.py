@@ -225,7 +225,7 @@ def test_06_casos_reais(r):
 
 def test_07_oferta_com_convite_continua_oferta(r):
     """O normalizar() real; afiliação simulada (sem rede)."""
-    async def resolver(converter, msg_id=0):
+    async def resolver(converter, msg_id=0, texto=""):
         from plataformas import registry
         mapa = {u: "https://afiliado.teste/" + str(abs(hash(u)) % 10 ** 8)
                 for u in converter if registry.resolver(u) is not None}
@@ -302,7 +302,7 @@ def test_11_nao_e_cupom_do_grupo(r):
 
 
 def test_12_normalizar_barra_a_oferta(r):
-    async def resolver(converter, msg_id=0):
+    async def resolver(converter, msg_id=0, texto=""):
         from plataformas import registry
         mapa = {u: "https://afiliado.teste/" + str(abs(hash(u)) % 10 ** 8)
                 for u in converter if registry.resolver(u) is not None}

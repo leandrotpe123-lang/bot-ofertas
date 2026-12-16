@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
-from pipeline.normalizacao import MensagemNormalizada
+from pipeline.mensagem_normalizada import MensagemNormalizada
 from pipeline.identidade_oferta import identidade_canonica, ancoras, Ancora
 from pipeline.resolucao_identidade import PAPEL_DESTINO
 from pipeline.natureza import natureza

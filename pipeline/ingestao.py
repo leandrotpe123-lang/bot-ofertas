@@ -1,6 +1,5 @@
 """Camada 1 — Ingestão. Extrai dados crus da mensagem. Zero lógica de negócio."""
 from __future__ import annotations
-import re
 from dataclasses import dataclass, field
 from typing import List
 
@@ -11,8 +10,11 @@ from telethon.tl.types import (MessageMediaWebPage, MessageMediaPhoto,
 
 from logger import log_ing
 from pipeline.identidade import chat_canonico, username_para_log
+from utils import marcacao
 
-_RE_URL = re.compile(r'https?://[^\s\)\]>,"\'<\u200b\u200c\u200d\u2060]+')
+# O trecho de URL é o da regra única (utils.marcacao.RE_URL_TEXTO); o nome
+# fica porque testes e outras camadas o leem daqui.
+_RE_URL = marcacao.RE_URL_TEXTO
 
 
 @dataclass
@@ -149,16 +151,23 @@ def _extrair_code_entities(message) -> List[str]:
 
 
 def texto_de(message) -> str:
-    """[F1.2-A2-E] O texto que o pipeline lê da mensagem: o formatado
-    (markdown do Telethon) ou, sem ele, o cru; "" se não houver. Pura.
-    FONTE ÚNICA: ingerir e o evento origem.recebida leem por aqui."""
+    """O texto que o pipeline lê da mensagem: o formatado (markdown do
+    Telethon) ou, sem ele, o cru; "" se não houver. Pura. FONTE ÚNICA:
+    ingerir e a curadoria leem por aqui."""
     return message.text or getattr(message, "message", "") or ""
 
 
 def links_de(texto: str) -> List[str]:
-    """[F1.2-A2-E] As URLs com esquema do texto, sem a pontuação final.
-    Pura. FONTE ÚNICA: ingerir e o evento origem.recebida leem por aqui."""
-    return [u.strip().rstrip('.,;)>]}!?') for u in _RE_URL.findall(texto)]
+    """As URLs com esquema do texto, sem a pontuação final. Pura. FONTE
+    ÚNICA: ingerir, a curadoria e os comentários leem por aqui.
+
+    O texto é o markdown do Telethon: link que a fonte formatou chega com
+    o delimitador colado ("**https://x**!", "__https://x__", "**https**://x").
+    O resolvedor de afiliado recebe a URL REAL — a mesma que o filtro de
+    blocos e a montagem procuram no mapa: regra única em utils.marcacao
+    (RE_URL_TEXTO + url_do_texto)."""
+    return [marcacao.url_do_texto(u)[0]
+            for u in _RE_URL.findall(marcacao.juntar_esquema(texto))]
 
 
 async def ingerir(event) -> MensagemBruta:

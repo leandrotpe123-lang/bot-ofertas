@@ -1969,4 +1969,7 @@ def test_59_renascer_supera_o_proprio_post(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "FRENTE 8 · convergência / fusão de famílias · árvore real"))

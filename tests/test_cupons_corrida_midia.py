@@ -426,12 +426,21 @@ def cenario(corpo, servidor):
         modulo_client.client = c
         antes = os.environ.get("CANAL_CUPONS")
         os.environ["CANAL_CUPONS"] = CANAL
+        # [Canais] este arquivo testa o MODO ANTERIOR (a cópia do post de
+        # cupom no canal de cupons), a volta atrás sem código
+        # (CANAIS_SEPARADOS=0, pipeline.canais)
+        modo = os.environ.get("CANAIS_SEPARADOS")
+        os.environ["CANAIS_SEPARADOS"] = "0"
         espelho_cupons.iniciar()
         try:
             return await asyncio.wait_for(corpo(c, servidor), 120)
         finally:
             await drenar()
             await espelho_cupons.encerrar()
+            if modo is None:
+                os.environ.pop("CANAIS_SEPARADOS", None)
+            else:
+                os.environ["CANAIS_SEPARADOS"] = modo
             if antes is None:
                 os.environ.pop("CANAL_CUPONS", None)
             else:
@@ -455,6 +464,16 @@ SECO_110370 = ("Cupons Shopee\n\n-Resgate aqui:\n1 https://s.shopee.com.br/2B5sn
                "2 https://s.shopee.com.br/qaVCprDoA")
 PRODUTO = "🔥 Fone de Ouvido Bluetooth Polyvox com Cancelamento\n\n💵 R$ 89\n"
 PRODUTO_URL = "https://shopee.com.br/product/338371559/22593482107"
+
+# [Adoção por página] O seco e o rico da rodada exibem a página REAL dela
+# (`/m/cupom-de-desconto`: link 1 do Promotom e link da Fada nos logs de
+# 01/10), já limpa como a Shopee a entrega (limpa_url). A adoção genérico ×
+# assinatura exige a mesma página dos dois lados (test_adocao_por_pagina).
+PAGINA_RODADA = "https://shopee.com.br/m/cupom-de-desconto"
+
+
+def rodada(chat, texto):
+    return msg(chat, texto, urls_longas=[PAGINA_RODADA])
 
 
 def foto(n, semente=None):
@@ -617,8 +636,13 @@ def _principal(s):
 def test_05_copia_fiel_por_referencia(r):
     srv = Servidor()
 
+    # Desde o padrão visual sem negrito (28/11/2026) a formatação que a
+    # cópia precisa reproduzir é o CÓDIGO do cupom (entidade de código, que
+    # o leitor copia com um toque) — o RICO_17525 não tem código, e sem o
+    # negrito antigo a lista de entidades dele é vazia: "entidades iguais"
+    # viraria uma comparação de duas listas vazias. Cupom com código e foto.
     async def corpo(c, s):
-        await pub(cupom_com_foto())
+        await pub(_com_foto())
         await drenar()
         return db_espelho_get(_principal(s))
     vinculo = cenario(corpo, srv)
@@ -682,7 +706,7 @@ def test_08_so_texto_continua_junto(r):
     srv = Servidor(lat=2.0)                   # em sequência, a cópia chegaria >= 2 s depois
 
     async def corpo(c, s):
-        await pub(msg(PROMOTOM, SECO_110370), score=3)
+        await pub(rodada(PROMOTOM, SECO_110370), score=3)
         await drenar()
     cenario(corpo, srv)
     ch_pr = srv.eventos("chega", "principal", "SendMessageRequest")
@@ -930,7 +954,7 @@ def test_16_troca_de_midia_nao_segura_edicao_de_outro_post(r):
     srv = Servidor(perde="segundo")
 
     async def corpo(c, s):
-        seco = msg(FADA, SECO_110370)
+        seco = rodada(FADA, SECO_110370)
         await pub(seco, score=3)                       # post B (cupom sem código)
         await pub(_so_texto(), score=9)                # post A (só texto)
         await drenar()
@@ -938,7 +962,7 @@ def test_16_troca_de_midia_nao_segura_edicao_de_outro_post(r):
         up = asyncio.ensure_future(pub(_com_foto(), score=9))     # A: troca de mídia
         await vdormir(1.0)
         t_b = agora()
-        await pub(msg(SAMUEL, RICO_17525), score=10)              # B: evolução (texto)
+        await pub(rodada(SAMUEL, RICO_17525), score=10)              # B: evolução (texto)
         await up
         await drenar()
         return id_b, t_b
@@ -1165,13 +1189,13 @@ def test_20_correlacao_da_espera_com_a_operacao(r):
     srv = Servidor(regra=regra)
 
     async def corpo(c, s):
-        await pub(msg(FADA, SECO_110370), score=3)                # B (cupom sem código)
+        await pub(rodada(FADA, SECO_110370), score=3)                # B (cupom sem código)
         await pub(_so_texto(), score=9)                           # A (só texto)
         await drenar()
         up = asyncio.ensure_future(pub(_com_foto(), score=9))     # A: troca → FLOOD_WAIT_10
         await _ate(lambda: any(e["fim"] == "erro" for e in _edicoes_de(s, "principal")))
         await vdormir(1.0)
-        await pub(msg(SAMUEL, RICO_17525), score=10)              # B: evolução, dentro do prazo
+        await pub(rodada(SAMUEL, RICO_17525), score=10)              # B: evolução, dentro do prazo
         await up
         await drenar()
     try:
@@ -1340,5 +1364,8 @@ def test_23_remocao_so_tira_o_vinculo_com_prova(r):
 
 
 if __name__ == "__main__":
+    # [Fontes] Casos reais de antes da regra de 12/12/2026 (ver o helper).
+    from _harness_e5 import regra_fontes_anterior   # noqa: E402
+    regra_fontes_anterior(cupom_sem_codigo=('promotom',), texto=('SamuelF3lipePromo',))
     sys.exit(rodar(globals(), "CUPOM · corrida de mídia nos dois canais (Telethon REAL "
                               + telethon.__version__ + ")"))

@@ -35,7 +35,7 @@ from pipeline import esquecimento
 from pipeline.reativacao import eh_reativacao
 # ── Camada fina de compatibilidade (Front 1, passo de extração) ──
 
-from pipeline.normalizacao import MensagemNormalizada
+from pipeline.mensagem_normalizada import MensagemNormalizada
 from pipeline.enriquecimento import MensagemEnriquecida
 from utils.hashes import _fp4
 

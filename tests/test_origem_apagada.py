@@ -376,6 +376,49 @@ def test_03_ponta_a_ponta_pelo_despacho_real(r):
     r.check(s["vinc"] == post, "03.vinculo_no_nascimento", str(s))
     r.check(c.deletes == [post], "03.apagado_no_canal", str(c.deletes))
     r.check(s["cupons"] == [post], "03.apagado_no_canal_de_cupons", str(s["cupons"]))
+
+
+def test_03b_post_antigo_com_copia_sai_do_canal_de_cupons(r):
+    """[Canais] Com a regra dos canais LIGADA: o post que nasceu nos DOIS
+    canais antes da separação (tem a cópia gravada) e cuja fonte apagou sai
+    do principal, e a cópia sai do canal de cupons, como sempre."""
+    import os
+    from database import db_espelho_set
+    from pipeline import espelho_cupons
+    s = {}
+
+    async def corpo(c):
+        antes = {k: os.environ.get(k) for k in ("CANAL_CUPONS", "CANAIS_SEPARADOS")}
+        os.environ.update(CANAL_CUPONS="FullPromotionCupons", CANAIS_SEPARADOS="1")
+        espelho_cupons.iniciar()
+        try:
+            await _corpo_03b(c)
+        finally:
+            await espelho_cupons.encerrar()
+            for k, v in antes.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            espelho_cupons.iniciar()
+
+    async def _corpo_03b(c):
+        n = produto(FUMOTOM, T_24548, _pid("t03b"), msg_id=35489)
+        await publicar(n)
+        s["post"] = c.criados[0]
+        db_espelho_set(s["post"], 9001)              # a cópia de antes da separação
+        tc = _tc()
+        origem_apagada.instalar(tc, [FUMOTOM_ENT])
+        with EspiaoCupons() as esp:
+            await tc._dispatch_update(_upd_canal(FUMOTOM_ID, [35489]))
+            await drenar()
+        s["cupons"] = esp.removidos
+    c = cenario(corpo)
+    post = s["post"]
+    # o post sai do principal e a cópia (9001) sai do canal de cupons
+    r.check(sorted(c.deletes) == sorted([post, 9001]), "03b.apagado_nos_dois_canais",
+            str(c.deletes))
+    r.check(s["cupons"] == [post], "03b.copia_sai_do_canal_de_cupons", str(s["cupons"]))
     e = db_get_post(post)
     r.check(e["delete_status"] == "ok" and e["janela_fim"] <= time.time()
             and e["fused_into"] is None, "03.encerrado_no_banco", str(e))
@@ -954,6 +997,76 @@ def test_28_post_vivo_nunca_vira_pendente_no_boot(r):
         s["pend"] = db_remocoes_pendentes(10000)
     cenario(corpo)
     r.check(s["post"] not in s["pend"], "28.vivo_fora", str(s["pend"][-5:]))
+
+
+class _Linhas(logging.Handler):
+    def __init__(self):
+        super().__init__(logging.DEBUG)
+        self.linhas = []
+
+    def emit(self, rec):
+        self.linhas.append((rec.levelname, rec.getMessage(), rec.exc_info is not None))
+
+
+def test_29_excecao_sem_vinculo_e_vinculo_que_nao_para(r):
+    """(Vieram do F04/F05 de tests/test_eventos_exclusao.py.) Exceção
+    inesperada num id: o erro de sempre (com traceback) e o laço segue
+    para o próximo id. Sem vínculo: nada a fazer, nada logado como erro.
+    Vínculo que muda a cada releitura sob o lock: desiste depois de
+    _MAX_REFAZER + 1 voltas com o aviso de sempre — nada removido, nada
+    de sucessão, nenhum erro."""
+    nome = origem_apagada._nome(FUMOTOM)
+    vistos, desvinc, suc = [], [], []
+    orig = (origem_apagada._uma, origem_apagada.origem, origem_apagada.db_desvincular_origem,
+            origem_apagada.sucessao)
+    uma_real = origem_apagada._uma
+
+    async def uma_espia(chat, mid, **kw):     # kw: o `motivo` de apagadas
+        vistos.append(mid)
+        if mid == 990001:
+            raise RuntimeError("quebrou")
+        return await uma_real(chat, mid, **kw)
+
+    def desvincular_que_muda(chat, mid, dest, ts):
+        desvinc.append(dest)
+        return "mudou", dest
+
+    async def corpo():
+        a = await origem_apagada.apagadas(FUMOTOM, [990001, 990002])
+        origem_apagada._uma = uma_real
+        origem_apagada.origem = types_ns(lock_origem=origem.lock_origem,
+                                         consultar=lambda c, m: 424242)
+        origem_apagada.db_desvincular_origem = desvincular_que_muda
+        b = await origem_apagada.apagadas(FUMOTOM, [990003])
+        return a, b
+
+    h = _Linhas()
+    lg = logging.getLogger("ENVIO")
+    lg.addHandler(h)
+    origem_apagada._uma = uma_espia
+    origem_apagada.sucessao = types_ns(agendar=lambda dest: suc.append(dest))
+    try:
+        a, b = asyncio.run(corpo())
+    finally:
+        lg.removeHandler(h)
+        (origem_apagada._uma, origem_apagada.origem, origem_apagada.db_desvincular_origem,
+         origem_apagada.sucessao) = orig
+    erros = [(m, tb) for lv, m, tb in h.linhas if lv == "ERROR"]
+    r.check(erros == [(f"❌ origem apagada {nome} id=990001: quebrou", True)],
+            "29.excecao_o_erro_de_sempre_uma_vez", str(erros))
+    r.check(vistos == [990001, 990002] and a == [], "29.laco_segue_e_sem_vinculo_calado",
+            f"{vistos} {a}")
+    avisos = [m for lv, m, _ in h.linhas if lv == "WARNING" and "990003" in m]
+    r.check(avisos == [f"⚠️ [ORIGEM_APAGADA] {nome} id=990003 — vínculo mudou "
+                       f"{origem_apagada._MAX_REFAZER + 1}x sob o lock; nada removido"],
+            "29.mudou_o_aviso_de_sempre", str(avisos))
+    r.check(b == [] and suc == [] and desvinc == [424242] * (origem_apagada._MAX_REFAZER + 1),
+            "29.mudou_nada_removido_nada_de_sucessao", f"{b} {suc} {desvinc}")
+
+
+def types_ns(**kw):
+    import types as _t
+    return _t.SimpleNamespace(**kw)
 
 
 if __name__ == "__main__":

@@ -55,6 +55,39 @@ _RE_CASHBACK_LINHA = re.compile(
     re.I,
 )
 
+# ── (f) AGENDA DE CUPONS — o corpo é a lista de cupons por HORÁRIO ──
+# O título é a moldura do evento e o assunto está no corpo. Caso real
+# (12/12/2026): a Fada dos Cupons 19395 ("🚨 Cupons Shopee de hora em hora
+# a partir das 19h!") e a Promotom 117435 ("Evento 12.12 Shopee, começa
+# meia-noite") anunciaram a MESMA agenda na mesma página (/m/12-12):
+#   •19h - Cupom Surpresa      •20h - Cupom de Frete Grátis
+#   •21h - 30% de Cashback     •22h - 40% de Cashback     •23h - 50% …
+# A da Fada era cupom (título); a da Promotom virou "evento", ancorou no
+# 1º link — o anúncio "Assine Shopee VIP" — e saiu num segundo post
+# (46696 × 46702) que a regra de fontes não barrava. Mesmo modelo no
+# 11.11 (Promotom 113820). Item de agenda: a linha COMEÇA no horário
+# ("19h", "• 20h", "21h30") e, depois do separador, fala de cupom,
+# cashback, frete grátis ou "% OFF". Dois ou mais itens = agenda.
+# Medido (corpus de 11–13/12 e Promotom de 10.10 e 11.11, 1.760
+# mensagens): só as agendas casam — Fada 19395, Samuel 132851 (já cupom
+# pelo título), Promotom 117435 e 113820; nenhuma outra mensagem.
+_RE_ITEM_AGENDA = re.compile(
+    r'^\W*\d{1,2}\s*h(?:\d{2})?\s*[-–—:]\s*.*?'
+    r'\b(?:cupo(?:m|ns)|cash\s*back|frete\s+gr[aá]tis|\d+\s*%\s*off)\b',
+    re.I,
+)
+
+
+def _eh_agenda_de_cupons(linhas) -> bool:
+    """2+ linhas do CORPO (o título fora) que são item de agenda."""
+    return sum(1 for l in linhas[1:] if _RE_ITEM_AGENDA.search(l.strip())) >= 2
+
+
+def eh_agenda_de_cupons(texto: str) -> bool:
+    """O post é uma AGENDA de cupons por horário (caso f de _eh_post_cupom)?"""
+    return _eh_agenda_de_cupons(
+        [l for l in (texto or "").strip().split("\n") if l.strip()])
+
 
 # ── C2: ANÁLISE SINTÁTICA DO TÍTULO — cupom SUJEITO vs COMPLEMENTO ──
 # O caso (a) do detector disparava com QUALQUER menção de "cupom" no
@@ -125,6 +158,8 @@ def _eh_post_cupom(texto: str, codigos=()) -> bool:
       c) 2+ linhas formato lista de cupons (delegada a _eh_lista_cupons)
       d) cashback nas primeiras linhas + código presente
       e) linha "X% Cashback ... : CODIGO" (mesmo sem palavra cupom)
+      f) AGENDA de cupons: 2+ linhas de item por horário no corpo
+         ("•19h - Cupom Surpresa"), com qualquer título
 
     Casos (d) e (e) cobrem cards Shopee com título genérico ("Leo Indica
     / Ofertas Insanas") + linha "🎟️ 50% Cashback ... : BRUIANHEZ10".
@@ -164,6 +199,10 @@ def _eh_post_cupom(texto: str, codigos=()) -> bool:
         if (_RE_CASHBACK_LINHA.search(linha)
                 and re.search(r':\s*[A-Z0-9][A-Z0-9_-]{3,19}\b', linha)):
             return True
+
+    # Caso (f): AGENDA de cupons por horário (ver _RE_ITEM_AGENDA)
+    if _eh_agenda_de_cupons(linhas):
+        return True
 
     return False
 

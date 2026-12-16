@@ -20,8 +20,8 @@ comportamento.
 """
 from __future__ import annotations
 
-import eventos
 import globals as g
+import transitorio
 from logger import log_sys
 from pipeline.deduplicacao import deve_enviar_async
 from pipeline.enriquecimento import enriquecer_edicao, enriquecer
@@ -29,7 +29,7 @@ from pipeline.identidade import checar_e_marcar
 from pipeline.ingestao import ingerir
 from pipeline.montagem import montar
 from pipeline.normalizacao import normalizar
-from pipeline import curadoria, origem_apagada
+from pipeline import curadoria, fontes, origem_apagada, reinjecao
 from pipeline.publicacao import destino_vivo_de_origem, enviar
 
 
@@ -38,11 +38,6 @@ async def _pipeline(event, is_edit: bool = False) -> None:
     """
     Fluxo da pipeline. Chama cada camada na ordem e propaga is_edit
     até a publicação. Não toma decisão de negócio.
-
-    [F1.2-A2-E] Cada descarte daqui sai também como origem.descartada,
-    logo depois do log de sempre: ponto PRE (fora de qualquer lock) e a
-    exceção só pela classe, em `excecao`. O que acontece dentro de enviar
-    é da C1.
     """
     msg_id = event.message.id
 
@@ -51,12 +46,6 @@ async def _pipeline(event, is_edit: bool = False) -> None:
         bruta = await ingerir(event)
     except Exception as e:
         log_sys.error(f"❌ ingestao: {e}")
-        eventos.emitir_de("origem.descartada", lambda: (
-            {"chat": str(event.chat_id), "msg": msg_id},
-            {"motivo": "ERRO_INGESTAO", "etapa": "PIPELINE", "ponto": "PRE",
-             "is_edit": bool(is_edit), "efeitos_parciais": "NENHUM",
-             "excecao": type(e).__name__}),
-            local="orchestrator_pipeline.pipeline.erro_ingestao")
         return
 
     # ── Origem APAGADA na fonte enquanto esperava: nem entra (nova ou
@@ -65,11 +54,6 @@ async def _pipeline(event, is_edit: bool = False) -> None:
         log_sys.info(
             f"🧭 TL | id={msg_id} chat={bruta.chat} | DESCARTE | "
             f"motivo=ORIGEM_APAGADA")
-        eventos.emitir_de("origem.descartada", lambda: (
-            {"chat": bruta.chat, "msg": msg_id},
-            {"motivo": "ORIGEM_APAGADA", "etapa": "PIPELINE", "ponto": "PRE",
-             "is_edit": bool(is_edit), "efeitos_parciais": "NENHUM"}),
-            local="orchestrator_pipeline.pipeline.origem_apagada")
         return
 
     # ── Idempotência (somente novas) — chave (chat canônico, msg_id) ──
@@ -80,11 +64,6 @@ async def _pipeline(event, is_edit: bool = False) -> None:
         log_sys.info(
             f"🧭 TL | id={msg_id} chat={bruta.chat} | DESCARTE | "
             f"motivo=JA_PROCESSADO")
-        eventos.emitir_de("origem.descartada", lambda: (
-            {"chat": bruta.chat, "msg": msg_id},
-            {"motivo": "JA_PROCESSADO", "etapa": "PIPELINE", "ponto": "PRE",
-             "is_edit": bool(is_edit), "efeitos_parciais": "NENHUM"}),
-            local="orchestrator_pipeline.pipeline.ja_processado")
         return
 
     # ── Fast-path ORIGEM (Fase 1): NEW de origem já publicada nem entra
@@ -96,12 +75,6 @@ async def _pipeline(event, is_edit: bool = False) -> None:
             log_sys.info(
                 f"🧭 TL | id={msg_id} chat={bruta.chat} | DESCARTE | "
                 f"motivo=ORIGEM_JA_PUBLICADA dest={_dv}")
-            eventos.emitir_de("origem.descartada", lambda: (
-                {"chat": bruta.chat, "msg": msg_id},
-                {"motivo": "ORIGEM_JA_PUBLICADA", "etapa": "PIPELINE", "ponto": "PRE",
-                 "is_edit": bool(is_edit), "efeitos_parciais": "POSSIVEIS",
-                 "dest": _dv}),
-                local="orchestrator_pipeline.pipeline.origem_ja_publicada")
             return
     log_sys.info(
         f"{'✏️' if is_edit else '📩'} @{bruta.chat} | "
@@ -109,27 +82,29 @@ async def _pipeline(event, is_edit: bool = False) -> None:
     )
 
     # ── Camada 2: Normalização ────────────────────────────────────
+    # Pedido de conversão TRANSITÓRIA desta mensagem (transitorio): a
+    # plataforma o preenche lá no fundo da conversão.
+    pedido = transitorio.abrir()
     try:
         norm = await normalizar(bruta)
     except Exception as e:
         log_sys.error(f"❌ normalizar: {e}")
-        eventos.emitir_de("origem.descartada", lambda: (
-            {"chat": bruta.chat, "msg": msg_id},
-            {"motivo": "ERRO_NORMALIZAR", "etapa": "PIPELINE", "ponto": "PRE",
-             "is_edit": bool(is_edit), "efeitos_parciais": "POSSIVEIS",
-             "excecao": type(e).__name__}),
-            local="orchestrator_pipeline.pipeline.erro_normalizar")
         return
+    # Conversão TRANSITÓRIA (pipeline.reinjecao) — nenhum link convertido,
+    # ou PARTE deles (a lista do ML ainda não abre — Fada 19515, 14/12/2026):
+    # a próxima nova passagem da série pelo ponto de entrada, que pode trazer
+    # o link que faltou e editar o post (o dono: "se tiver lista, eu preciso
+    # do link da lista"); a mensagem segue agora com o que converteu. SEM
+    # pedido, a série desta mensagem acabou: a falha seguinte abre outra
+    # (Fada 19526, 15/12/2026 — a edição que trouxe o VALEPROMOS).
+    if pedido.motivo:
+        reinjecao.agendar(bruta.chat, msg_id, pedido.motivo)
+    else:
+        reinjecao.concluir(bruta.chat, msg_id)
     if norm is None:
         log_sys.info(
             f"🧭 TL | id={msg_id} chat={bruta.chat} | DESCARTE | "
             f"motivo=NORMALIZACAO_VAZIA")
-        eventos.emitir_de("origem.descartada", lambda: (
-            {"chat": bruta.chat, "msg": msg_id},
-            {"motivo": "NORMALIZACAO_VAZIA", "etapa": "PIPELINE", "ponto": "PRE",
-             "is_edit": bool(is_edit), "efeitos_parciais": "POSSIVEIS",
-             "sub_motivo": "DESCONHECIDO", "n_links": len(bruta.links)}),
-            local="orchestrator_pipeline.pipeline.normalizacao_vazia")
         return
 
     # ── Camada 3a: Enriquecimento (derivados prontos p/ consumo) ─
@@ -142,36 +117,31 @@ async def _pipeline(event, is_edit: bool = False) -> None:
     # cupom, exclusivo da publicação nova (P9).
     enr = enriquecer_edicao(norm) if is_edit else enriquecer(norm)
 
+    # ── [Fontes] Cupom sem código só da Fada dos Cupons (regra do dono) ──
+    #    Antes da curadoria e da deduplicação: a barrada não toca em estado
+    #    nenhum — nem na reserva de reativação. O log sai de lá.
+    if not fontes.portao(norm, enr.ofertas, msg_id):
+        return
+
     # ── Curadoria: hardware só com aval (Fada Promoções / Nerd Ofertas) ──
     #    Antes da deduplicação, para a segurada não gastar a reserva de
     #    reativação. Vale também na edição: a de mensagem nunca publicada
     #    vira post novo; a de mensagem publicada que traz produto vigiado
-    #    novo fica pendente (o post segue como está). O log e o evento
-    #    saem de lá.
+    #    novo fica pendente (o post segue como está). O log sai de lá.
     if not curadoria.portao(norm, enr, is_edit, event.message,
                             getattr(bruta, "texto", "") or "", getattr(event, "via", None)):
         return
-    if not is_edit:
+    # [Fontes] Fonte SÓ IMAGEM nunca cria nem renasce post: não gasta a
+    # reserva de reativação de quem pode (pipeline.fontes).
+    if not is_edit and not fontes.so_imagem(norm.chat):
         try:
             if not await deve_enviar_async(enr):
                 log_sys.info(
                     f"🧭 TL | id={msg_id} chat={norm.chat} | DESCARTE | "
                     f"motivo=DEDUP")
-                eventos.emitir_de("origem.descartada", lambda: (
-                    {"chat": bruta.chat, "msg": msg_id},
-                    {"motivo": "DEDUP", "etapa": "PIPELINE", "ponto": "PRE",
-                     "is_edit": bool(is_edit), "efeitos_parciais": "POSSIVEIS",
-                     "sub_motivo": "DESCONHECIDO"}),
-                    local="orchestrator_pipeline.pipeline.dedup")
                 return
         except Exception as e:
             log_sys.error(f"❌ deve_enviar: {e}")
-            eventos.emitir_de("origem.descartada", lambda: (
-                {"chat": bruta.chat, "msg": msg_id},
-                {"motivo": "ERRO_DEDUP", "etapa": "PIPELINE", "ponto": "PRE",
-                 "is_edit": bool(is_edit), "efeitos_parciais": "POSSIVEIS",
-                 "excecao": type(e).__name__}),
-                local="orchestrator_pipeline.pipeline.erro_dedup")
             return
 
 
@@ -180,12 +150,6 @@ async def _pipeline(event, is_edit: bool = False) -> None:
         montada = await montar(norm)
     except Exception as e:
         log_sys.error(f"❌ montar: {e}")
-        eventos.emitir_de("origem.descartada", lambda: (
-            {"chat": bruta.chat, "msg": msg_id},
-            {"motivo": "ERRO_MONTAR", "etapa": "PIPELINE", "ponto": "PRE",
-             "is_edit": bool(is_edit), "efeitos_parciais": "POSSIVEIS",
-             "excecao": type(e).__name__}),
-            local="orchestrator_pipeline.pipeline.erro_montar")
         return
 
     # ── Camada 5: Publicação ──────────────────────────────────────

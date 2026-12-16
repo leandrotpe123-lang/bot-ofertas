@@ -28,8 +28,12 @@ from __future__ import annotations
 
 import re
 from pipeline.normalizacao_texto import sem_marcacao
+from utils import marcacao
 
-_RE_URL_BLOCO = re.compile(r'https?://\S+')
+# "Esta linha tem link?" — com o início de URL da regra única
+# (utils.marcacao.INICIO_URL), que também vê o esquema partido pela
+# formatação da fonte ("**https**://x", Samuel 128918).
+_RE_URL_BLOCO = re.compile(marcacao.INICIO_URL + r'\S+')
 
 # URLs de um bloco para DECIDIR pertencimento. O texto chega com a
 # marcação do Telegram: hiperlink embutido (MessageEntityTextUrl) vem
@@ -40,15 +44,17 @@ _RE_URL_BLOCO = re.compile(r'https?://\S+')
 # (`pipeline.ingestao._RE_URL`), para que as duas pontas comparem a
 # MESMA URL.
 _RE_LINK_MD = re.compile(r'\[[^\]\n]*\]\((https?://[^)\s]+)\)')
-_RE_URL_EXATA = re.compile(
-    r'https?://[^\s\)\]>,"\'<\u200b\u200c\u200d\u2060]+')
+_RE_URL_EXATA = marcacao.RE_URL_TEXTO
 
 
 def urls_do_bloco(texto: str) -> list:
     """URLs do texto, com link Markdown `[rótulo](url)` resolvido para a
-    `url`, na ordem em que aparecem."""
+    `url`, na ordem em que aparecem — a URL REAL, exatamente como a
+    ingestão a entrega ao resolvedor (regra única: utils.marcacao
+    RE_URL_TEXTO + url_do_texto)."""
     plano = _RE_LINK_MD.sub(lambda m: f" {m.group(1)} ", texto or "")
-    return _RE_URL_EXATA.findall(plano)
+    plano = marcacao.juntar_esquema(plano)
+    return [marcacao.url_do_texto(u)[0] for u in _RE_URL_EXATA.findall(plano)]
 
 # Enumeração de bloco em todas as grafias observadas:
 # 1️⃣ | ① | (1) | 1. | 1) | 1 -

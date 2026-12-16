@@ -59,8 +59,9 @@ RAW_1352 = ("Ainda ativo! Pré-venda God of War Laufey™ - PlayStation 5\n\nR$ 
             f"-ML\n-CUPOM: TODOSITE3009\n{ML}")
 CODIGOS_1352 = ["VIPOFWAR", "PRIMEGAME5", "TODOSITE3009"]
 
+# Preço com 💵: paleta do padrão visual de 28/11/2026 (antes, ✅).
 ESPERADO_1352 = ("🔥 Ainda ativo! Pré-venda God of War Laufey™ - PlayStation 5\n\n"
-                 "✅ R$ 333\n\n"
+                 "💵 R$ 333\n\n"
                  "-Amazon\n🎟 CUPOM: PRIMEGAME5\n" + AFF_AMAZON)
 
 
@@ -84,7 +85,7 @@ def links_da_ingestao(texto):
 def normalizar_com(texto, codigos, convertem):
     """normalizar() com a afiliação simulada: só as URLs em `convertem`
     convertem (valor = URL publicada)."""
-    async def falso(converter, msg_id=0):
+    async def falso(converter, msg_id=0, texto=""):
         mapa = {u: convertem[u] for u in converter if u in convertem}
         return mapa, dict(mapa), ["amazon"] * len(mapa)
     real = normalizacao.resolver_e_afiliar

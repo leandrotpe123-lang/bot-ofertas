@@ -13,10 +13,13 @@ ela apagar, no meu também apaga" — a remoção é da pipeline.origem_apagada.
 RESPONSABILIDADE ÚNICA: escolher a sucessora e entregar o post a ela.
   1. só post VIVO (dentro do ciclo de vida_oferta) sem a líder entre as
      origens — post de ciclo encerrado segue congelado (doutrina);
-  2. sucessora = a origem ligada mais recentemente (a repostagem
-     corrigida, quando houver). A mensagem dela é buscada na fonte, FORA
-     de qualquer lock; se não existe mais (exclusão que o Telegram não
-     avisou), é tratada como apagada (ao_sumir) e passa-se à próxima;
+  2. sucessora = a origem de TEXTO ligada mais recentemente (a
+     repostagem corrigida, quando houver). A mensagem dela é buscada na
+     fonte, FORA de qualquer lock; se não existe mais (exclusão que o
+     Telegram não avisou), é tratada como apagada (ao_sumir) e passa-se à
+     próxima. Fonte SÓ IMAGEM (config.FONTES_SO_IMAGEM — regra do dono,
+     12/12/2026) nunca assume: se só ela sobrou, o post sai pelo caminho
+     da exclusão (ao_sumir com motivo SO_IMAGEM);
   3. sob o lock do POST, numa transação, ela vira a líder
      (database.db_transferir_lideranca) — só se tudo ainda vale;
   4. a mensagem dela entra no ponto de entrada de sempre como EDIÇÃO da
@@ -30,17 +33,6 @@ a exclusão.
 
 NÃO faz: desligar origem nem remover post (pipeline.origem_apagada),
 esquecer memória (pipeline.esquecimento), decidir o texto (decisao).
-
-PROVENIÊNCIA [F1.2-A2-R] — só observação, nunca regra. A rodada não abre
-execução; os eventos saem logo depois do log de sempre, fora do lock do
-post (A.8): post.sucessao_pendente quando a sucessão fica pendente
-(CICLO_FECHADO; BUSCA_FALHOU, com a exceção só pela classe, em
-`excecao`) e post.lideranca_transferida depois do COMMIT confirmado
-(db_transferir_lideranca devolve True só depois do COMMIT: prova do
-banco `confirmado`), antes da reentrada — que abre, no `processar`, a
-única execução da mensagem (via SUCESSAO). A task da rodada nasce em
-`agendar`, chamado da task do aviso de exclusão: o contexto que ela
-copia não tem execução. Desligada, a proveniência não roda nada daqui.
 """
 from __future__ import annotations
 
@@ -48,7 +40,7 @@ import asyncio
 import time
 from typing import Callable
 
-import eventos
+import config
 import globals as g
 from database import db_get_post, db_origens_do_post, db_transferir_lideranca
 from logger import log_out
@@ -144,11 +136,10 @@ async def _suceder(dest: int) -> None:
         log_out.info(
             f"👑 [SUCESSAO] post:{dest} — a chefe apagou, mas o ciclo do "
             f"post já fechou: segue congelado até a última fonte apagar")
-        eventos.emitir_de("post.sucessao_pendente", lambda: (
-            {"post": dest}, {"motivo": "CICLO_FECHADO"}),
-            local="sucessao.suceder.ciclo_fechado")
         return
     for chat, msg_id in origens:
+        if str(chat) in config.FONTES_SO_IMAGEM:
+            continue
         try:
             m = await _buscar(chat, msg_id)
         except asyncio.CancelledError:
@@ -157,10 +148,6 @@ async def _suceder(dest: int) -> None:
             log_out.warning(
                 f"⚠️ [SUCESSAO] post:{dest} — busca de {_nome(chat)} "
                 f"id={msg_id} falhou ({type(e).__name__}: {e}); nada muda")
-            eventos.emitir_de("post.sucessao_pendente", lambda: (
-                {"post": dest, "chat": chat, "msg": msg_id},
-                {"motivo": "BUSCA_FALHOU", "excecao": type(e).__name__}),
-                local="sucessao.suceder.busca_falhou")
             return
         if m is None:
             log_out.info(
@@ -175,13 +162,17 @@ async def _suceder(dest: int) -> None:
         log_out.info(
             f"👑 [SUCESSAO] post:{dest} — a chefe apagou; {_nome(chat)} "
             f"id={msg_id} assume e o post passa a espelhar a mensagem dela")
-        # lider_anterior: a chefe que ESTA rodada leu ausente (o COMMIT só
-        # transfere se a líder atual continua fora das origens).
-        eventos.emitir_de("post.lideranca_transferida", lambda: (
-            {"post": dest, "chat": chat, "msg": msg_id},
-            {"lider_anterior": {"chat": estado.get("lider") or "",
-                                "msg": estado.get("lider_msg")},
-             "prova": {"telegram": "nao_tocado", "banco": "confirmado"}}),
-            local="sucessao.suceder.lideranca_transferida")
         await _estado["despachar"](EventoRecuperado(m, via="SUCESSAO"), is_edit=True)
         return
+    # [Fontes] Regra do dono (12/12/2026): fonte SÓ IMAGEM nunca assume.
+    # Se só ela sobrou, nenhuma fonte de texto segura o post: ele sai pelo
+    # caminho da exclusão, rotulado SO_IMAGEM — ela não apagou nada, então
+    # não é lembrada como apagada e o log não diz que ela apagou.
+    so_imagem = [(c, m) for c, m in origens if str(c) in config.FONTES_SO_IMAGEM]
+    if so_imagem:
+        log_out.info(
+            f"👑 [SUCESSAO] post:{dest} — a chefe apagou e só sobrou fonte "
+            f"só imagem ({', '.join(_nome(c) for c, _ in so_imagem)}): "
+            f"ninguém assume; o post sai")
+        for chat, msg_id in so_imagem:
+            await _estado["ao_sumir"](chat, [msg_id], motivo="SO_IMAGEM")
