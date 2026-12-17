@@ -263,8 +263,9 @@ MON_SS = 'Monitor Gamer Samsung Odyssey G5 32" 165Hz\n\nR$ 1299'
 MON_AOC = "Monitor Gamer AOC 24G15N 180Hz\n\nR$ 699"
 # Âncora NÃO vigiada com "monitor" no título (o comentário "nos monitores" a
 # nomeia). Era o monitor comum, que deixou de passar em 17/12/2026 (decisão
-# do Léo: todo monitor de computador é vigiado); o suporte continua passando.
-MON_NAO_VIGIADO = "Suporte Articulado para Monitor 17 a 32 Pistão a Gás\n\nR$ 199"
+# do Léo: todo monitor de computador e o suporte dele são vigiados); o
+# monitor de ÁUDIO (caixa de som de estúdio, real do canal) continua passando.
+MON_NAO_VIGIADO = "Monitores De Áudio Ativo Edifier R980t 24w Rms Home Studio\n\nR$ 499"
 
 
 def tv(n):

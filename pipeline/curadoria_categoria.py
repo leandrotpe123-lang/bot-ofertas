@@ -24,7 +24,17 @@ linha gamer, ≥ 144 Hz…): de 17/11 a 17/12 passaram direto 54 monitores
 que o dono não queria sem aval — Samsung ViewFinity S5 34", LG UltraWide
 29", AOC U27B3A 4K, TCL 24G54 (que, com "Gamer" no título, ficava retido),
 LG 24MS500 100 Hz, AOC 22B30HM23 120 Hz, os portáteis… "É monitor, tipo um
-PC: monitor gamer, monitor Samsung." O que NÃO é tela continua fora.
+PC: monitor gamer, monitor Samsung." O que NÃO é tela continua fora —
+monitor de bebê, infantil ou para criança também (babá eletrônica), a
+não ser que o título prove que é tela de PC (Hz, HDMI, DisplayPort…).
+
+SUPORTE DE HARDWARE (decisão do Léo, 17/12/2026: "suporte… na questão de
+hardware… nomes que não barram os outros"): o suporte/braço PARA MONITOR
+(37 passaram direto de 03/11 a 17/12: ELG, North Bayou F80, Zinnia, Elements,
+FlexiSpot…), o suporte PARA PLACA DE VÍDEO (anti-sag) e o suporte PARA
+GABINETE entram na categoria do hardware que sustentam. "Suporte" sozinho
+nunca é vigiado (cozinha, cadeira, TV, celular…), nem o de notebook
+(notebook passa normal) ou de periférico (headset, controle, microfone).
 
 ═══════════════════════════════════════════════════════════════════
 COMO DECIDE — o SUBSTANTIVO PRINCIPAL do título
@@ -107,6 +117,10 @@ def _normalizar(t: str) -> str:
 # só precisa existir quando costuma aparecer ANTES de uma palavra
 # vigiada no mesmo título (o notebook que cita a RTX, o suporte que cita
 # o monitor, o celular que cita a memória).
+# "suporte/braço" + até 6 palavras (nenhuma é notebook/laptop) + o hardware.
+_SUPORTE_PARA = (r"\b(?:suportes?|bracos?)\b"
+                 r"(?:\s+(?!(?:notebooks?|laptops?)\b)\S+){0,6}?\s+")
+
 _VOCABULARIO: Tuple[Tuple[str, str], ...] = (
     # ── VIGIADOS ──────────────────────────────────────────────────
     (PLACA_DE_VIDEO, r"\bplacas?\s+(?:de\s+)?(?:video|grafica)s?\b"),
@@ -117,6 +131,8 @@ _VOCABULARIO: Tuple[Tuple[str, str], ...] = (
     (PLACA_DE_VIDEO, r"\brx\s?-?(?:[4-9]\d{2}|[5-9]\d{3})(?!\d)"),
     (PLACA_DE_VIDEO, r"\bradeon\s+rx\b"),
     (PLACA_DE_VIDEO, r"\barc\s?[ab]\d{3}\b"),
+    # "Suporte Ajustável Vertical para Gpu Placa de Vídeo Anti Sag" (10/12).
+    (PLACA_DE_VIDEO, _SUPORTE_PARA + r"(?:gpu|vga|placas?\s+(?:de\s+)?(?:video|grafica)s?)\b"),
     (FONTE, r"\bfontes?\b"),
     (FONTE, r"\b80\s?plus\b"),
     (FONTE, r"\bcoolermaster\s+(?:mwe|gx\s?\d|v\d{3,4})"),
@@ -127,6 +143,10 @@ _VOCABULARIO: Tuple[Tuple[str, str], ...] = (
     (COOLER, r"\bfans?\b"),
     (COOLER, r"\bventoinhas?\b"),
     (MONITOR, r"\bmonitor(?:es)?\b"),
+    # Suporte/braço PARA MONITOR (até 6 palavras entre os dois; nunca o de
+    # notebook): "Suporte Articulado para Monitor 17 a 35", "Suporte Mesa
+    # Articulado Rm-il-02-w Para 2 Monitores".
+    (MONITOR, _SUPORTE_PARA + r"monitor(?:es)?\b"),
     # Linhas que SÓ existem como monitor gamer, para o título sem a palavra
     # "monitor" ("Samsung Odyssey G5 27 180 Hz", "Acer Nitro KG270 144hz").
     (MONITOR, r"\bodyssey\s+(?:g\d|oled|neo|ark)\b|\bultragear\b|\bagon\b|\bevnia\b"
@@ -150,6 +170,8 @@ _VOCABULARIO: Tuple[Tuple[str, str], ...] = (
     (SSD, r"\bnvme\b"),
     (SSD, r"\bm\.?2\s+(?:2280|nvme|pcie|sata)\b"),
     (GABINETE, r"\bgabinetes?\b"),
+    # "Suporte para gabinete modelo sc-20bk preto c3 tech" (06/11).
+    (GABINETE, _SUPORTE_PARA + r"gabinetes?\b"),
 
     # ── NÃO VIGIADOS ──────────────────────────────────────────────
     # notebook e PC montado passam normal (decisão do Léo, 03/11)
@@ -231,7 +253,21 @@ _MONITOR_NAO_E_TELA = re.compile(
     r"|energia|consumo|audio|referencia|estudio|retorno|tensao|bateria\w*|pneus?"
     r"|re\b|sinais|sono|fetal|oximetr\w*|temperatura|umidade|ambiente|qualidade"
     r"|co2|rede|multiparametr\w*|pulso|atividade)"
-    r"|baba\s+eletronica|in-?ear|oximetro")
+    r"|baba\s+eletronica|in-?ear|oximetro"
+    # relógio esportivo vendido como "monitor" (de atividade): "Monitor
+    # Garmin Vivoactive 6 Verde 42 mm" (11/11/2026) — a Garmin não faz tela
+    r"|\bgarmin\b|\bsmart\s*watch\w*|\brelogios?\b")
+# Monitor de BEBÊ / INFANTIL / PARA CRIANÇA é babá eletrônica, não tela de PC
+# — em qualquer ponto do título ("Monitor de Vídeo para Bebê", "Monitor
+# Infantil com Câmera"). Só não vale quando o título PROVA que é tela de PC
+# (Hz, HDMI, DisplayPort, VGA, FreeSync/G-Sync, gamer, ultrawide, VESA):
+# aí a palavra "criança" não solta um monitor de computador por engano.
+_MONITOR_INFANTIL = re.compile(
+    r"\bbebes?\b|\bbaby\b|\bbaba\b|\binfant(?:il|is)\b|\bcriancas?\b|\bkids?\b"
+    r"|\brecem[\s-]?nascidos?\b|\bberco\b")
+_TELA_DE_PC = re.compile(
+    r"\b\d{2,3}\s?hz\b|\bhdmi\b|display\s*port|\bvga\b|free\s?sync|\bg-?sync\b"
+    r"|\bgamers?\b|\bgaming\b|\bultra\s*wide\b|\bvesa\b|\bpc\b|\bcomputador\b")
 # PROCESSADOR de cozinha/áudio não é de PC.
 _PROCESSADOR_NUNCA = re.compile(
     r"alimentos?|cozinha|legumes|\bde\s+audio\b|\bde\s+voz\b|\bde\s+sinal\b"
@@ -263,7 +299,9 @@ _GABINETE_NUNCA = re.compile(
 _COOLER_NUNCA = re.compile(
     r"termic|\blatas?\b|\bbolsas?\b|praia"
     r"|camping|cerveja|\bgelo\b|isopor|garrafa|notebook|laptop|celular|smartphone"
-    r"|\bps[45]\b|xbox|console|climatiz|bebedouro|galao|fanedition")
+    r"|\bps[45]\b|xbox|console|climatiz|bebedouro|galao|fanedition"
+    # "fan" de TORCEDOR: "Siskiyou Sports NFL Fan Bead Bracelet" (19/11/2026)
+    r"|\bbracelet\w*|\bpulseiras?\b|\bnfl\b|\bnba\b|\btorcedor\w*")
 # Cooler de PC COMPROVADO (water/air cooler, AIO, soquete, ARGB, medida de
 # fan): aí "ventiladores PWM" é peça dele, não ventilador de ambiente.
 _COOLER_DE_PC = re.compile(
@@ -293,7 +331,9 @@ def _comprova(cat: str, t: str) -> bool:
             return True
         return bool(_FONTE_WATT.search(t)) and not _FONTE_TENSAO.search(t)
     if cat == MONITOR:
-        return not _MONITOR_NAO_E_TELA.search(t)
+        if _MONITOR_NAO_E_TELA.search(t):
+            return False
+        return not (_MONITOR_INFANTIL.search(t) and not _TELA_DE_PC.search(t))
     if cat == PROCESSADOR:
         return not _PROCESSADOR_NUNCA.search(t)
     if cat == MEMORIA:

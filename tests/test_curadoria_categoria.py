@@ -11,10 +11,11 @@ então só o gamer, e de 17/11 a 17/12 passaram direto 54 monitores comuns e
 portáteis no canal. O que não é tela segue fora.
 
   01  os 1.575 títulos reais de tests/dados/curadoria_titulos_reais.tsv
-      (prévia pública dos canais, 26/10 → 03/11), um a um: 984 vigiados
-      nas 9 categorias, 591 que passam — cada linha conferida à mão (eram
-      956/619: as 28 linhas de monitor comum, portátil e cabeçalho de
-      monitores passaram a vigiadas em 17/12/2026, uma a uma)
+      (prévia pública dos canais, 26/10 → 03/11), um a um: 1.017 vigiados
+      nas 9 categorias, 558 que passam — cada linha conferida à mão (eram
+      956/619: em 17/12/2026 as 28 linhas de monitor comum, portátil e
+      cabeçalho de monitores e as 33 de suporte de hardware — 30 para
+      monitor, 3 para GPU — passaram a vigiadas, uma a uma)
   02  as 9 categorias aparecem no conjunto real, e cada uma com volume
   03  PARECIDOS que passam: monitor que não é tela, fonte
       de notebook/LED/água, cooler de praia, ventilador, SSD externo,
@@ -31,6 +32,18 @@ portáteis no canal. O que não é tela segue fora.
   08  LISTA: produtos distintos com preço; variante de cor/armazenamento/
       medida, sufixo de modelo e outro vendedor não contam
   09  a região do título (cabeçalho + linha do produto)
+Decisão do Léo de 17/12/2026 (todo monitor de computador; suporte de
+hardware), contra títulos REAIS do @fullpromotion de 03/11 a 17/12:
+  10  todo monitor de computador, de toda marca: comum, portátil, smart,
+      gamer, com prefixo da fonte
+  11  as exceções: o que não é tela (saúde, energia, áudio, fone, relógio)
+      e o monitor de bebê/infantil/para criança — que NÃO solta tela de PC
+      (Hz, HDMI, DisplayPort… no título): essa continua vigiada
+  12  suporte de HARDWARE (monitor, GPU, gabinete) entra na categoria do
+      hardware; suporte de notebook, TV, periférico, cozinha e cadeira não
+  13  notebook passa, com tela, Hz, RTX, SSD ou suporte no título
+  14  fan e cooler de PC vigiados (o "360L" do water cooler é o radiador);
+      fan de torcedor e a moto "Fan" passam
 
 Execução (standalone, stdlib):  python3 tests/test_curadoria_categoria.py
 """
@@ -72,7 +85,7 @@ def test_01_titulos_reais_um_a_um(r):
                for n, cat, origem, texto in reais if categoria(texto) != cat]
     r.check(errados == [], "01.cada_titulo_real", "\n".join(map(str, errados[:20])))
     vig = sum(1 for _, cat, _, _ in reais if cat)
-    r.check(vig == 984 and len(reais) - vig == 591, "01.vigiados_e_livres",
+    r.check(vig == 1017 and len(reais) - vig == 558, "01.vigiados_e_livres",
             f"vigiados={vig} livres={len(reais) - vig}")
 
 
@@ -110,9 +123,23 @@ PASSAM = [
     "Monitor de Energia Smart Wi-Fi Tuya",
     "Monitor de Glicose FreeStyle Libre 2",
     "Fone In-Ear Monitor KZ ZSN Pro",
-    "Suporte Articulado para Monitor 17 a 32 Pistão a Gás",
-    "Braço Articulado para 2 Monitores Gamer",
     "Lightbar para Monitor Gamer RGB",
+    # parecidos REAIS do @fullpromotion (03/11 → 17/12/2026) — no lugar dos 3
+    # suportes de hardware que saíram daqui (decisão do Léo, 17/12/2026)
+    "ELG Suporte para Notebook 10 a 17,3 Polegadas Dobrável 10 Alturas Branco",
+    "Suporte Para Notebook Ergonômico Branco Elevação Laptop Mesa Escritório",
+    'SUPORTE DE TV MI-4280-PR DE 42"A 80"',
+    "Suporte de Mesa para Fone Headset Controle Gamer Universal Elegante Minimalista",
+    "Suporte Articulado NZXT Boom Arm para Microfone Gamer Capsule - AP-BOOMA-B1",
+    "Cadeira de Escritório Suporte Lombar Ergonômico Malha Respirável Mesh",
+    "Siskiyou Sports NFL Fan Bead Bracelet",
+    "Bateria De Motos Honda Biz Cg Titan Fan Bros Xre 125 150 160",
+    "Monitor Garmin Vivoactive 6 Verde 42 mm",
+    "Babá Eletrônica VM481 Tela LCD 2.0 e Zoom Digital - Motorola",
+    "Tp-Link Tapo C210 Câmera de Segurança Wi-Fi Interna 2K 3Mp, Rotação 360°, "
+    "Babá Eletrônica",
+    "Babá Eletrônica Monitor 2.4 Sem Fio Zoom Baby On Maxi Baby",
+    "Base refrigerada para Notebook Cooler Master Notepal L1 Usb Preta",
     # fonte que não é de PC
     "Fonte de Alimentação para Notebook Dell 65W",
     "Fonte Carregador Universal Notebook 90W",
@@ -179,7 +206,6 @@ PASSAM = [
     "Placa de Rede Wi-Fi PCIe TP-Link",
     "Placa de Captura Elgato HD60 X",
     "Cabo Extensor PCIe para Placa de Vídeo",
-    "Suporte para Placa de Vídeo ARGB",
     "Pasta Térmica Arctic MX-4 4g",
     "Tela para gabinete Turzx 5.2 Polegadas Ips",
     "Sony Cyber-shot RX100 VII",
@@ -233,6 +259,15 @@ SEGURA = [
     ('🔥 Arzopa Z1c Cinza-Monitor Portátil Com Suporte 100 % sRGB De 16.1 ", 1080P Fhd',
      "monitor"),
     ("🔥 Bettdow Monitor De Tela Dupla De 15.4 Polegadas Dobrável 315 Graus Portátil", "monitor"),
+    # suporte de HARDWARE (decisão do Léo, 17/12/2026): os 3 que eram
+    # "parecidos que passam" e REAIS do canal
+    ("Suporte Articulado para Monitor 17 a 32 Pistão a Gás", "monitor"),
+    ("Braço Articulado para 2 Monitores Gamer", "monitor"),
+    ("Suporte para Placa de Vídeo ARGB", "placa_de_video"),
+    ("🔥 Suporte De Mesa Monitor North Bayou F80-xv Ajuste Gás Cinza", "monitor"),
+    ("🔥 Suporte Ajustável Vertical para Gpu Placa de Vídeo Anti Sag Universal para "
+     "Gabinete Pc Gamer", "placa_de_video"),
+    ("🔥 Suporte para gabinete modelo sc-20bk preto c3 tech", "gabinete"),
     # water cooler e kit ARGB com o tamanho em "L" (antes: lidos como litros)
     ("🔥 Water Cooler Cooler Master MasterLiquid 360L Core, Argb, 360mm, Branco", "cooler"),
     ("🔥 Kit 3 Cooler + Controladora Argb 120mm Pcyes Sangue Frio 3 L Led Rgb", "cooler"),
@@ -293,7 +328,7 @@ def test_06_o_primeiro_substantivo_decide(r):
         ("750w Fonte Cooler Master Mwe Gold 750 V3", "fonte"),
         ("Placa-Mãe B550M + Processador Ryzen 5 + Water Cooler", "placa_mae"),
         ("Notebook Gamer com Placa de Vídeo RTX 4050", ""),
-        ("Suporte de Monitor Gamer 144Hz", ""),
+        ("Suporte de Monitor Gamer 144Hz", "monitor"),        # suporte de hardware
         ("Câmera de segurança Wi-Fi, visão noturna, monitor", ""),
     ]
     errados = [(t, e, categoria(t)) for t, e in casos if categoria(t) != e]
@@ -383,6 +418,212 @@ def test_09_regiao_do_titulo(r):
             == "Placa de Vídeo RTX 5060", "09.corpo_nao_faz_parte")
     r.check(cc.regiao_titulo("WD-40 300ml\nR$ 29") == "" and cc.regiao_titulo(None) == "",
             "09.sem_produto")
+
+
+# ══════════════════════════════════════════════════════════════════
+# Decisão do Léo, 17/12/2026 — todo monitor de computador; suporte de
+# hardware. Títulos REAIS do @fullpromotion (03/11 → 17/12) e de toda marca.
+# ══════════════════════════════════════════════════════════════════
+MONITORES = [
+    # comum (escritório/casa), de toda marca
+    "🔥 Monitor Samsung ViewFinity S5 34” Uwqhd Va Ls34c500galmzd 100Hz 5(Gtg) Hdmi",
+    '🔥 Monitor Lg UltraWide - Tela Ips de 29", 21:9, Hdr10, sRGB 99%, 100Hz, Preto- 29Wq500b',
+    "🔥 Monitor Lg UltraFine 27\" 4K Uhd Ips - 27U711b",
+    "🔥 Monitor Lg Fhd Home & Office 22U403a-B 22”, 1ms (Mbr), 120Hz (O/C), Modo leitura",
+    '🔥 Monitor Aoc 27" 4K Uhd Ips 125% sRGB 97% Dci-P3 Alto-falantes U27b3a',
+    '🔥 Monitor AOC 21" 22B30HM23 FHD, 120Hz, 1MS, Preto',
+    '🔥 Monitor Acer 21,4" 100Hz Mk221q Bi Led/Va Full Hd 1ms Hdmi Vga Vesa',
+    '🔥 Monitor Acer 23,8" Full HD 120Hz EK241Y Gbi IPS UM.QE1AA.G01',
+    "🔥 Monitor para Desenvolvedores e Programadores BenQ GW2785TC FHD IPS 27 polegadas",
+    "🔥 Monitor Gigabyte Gs24f14 23.8 Pol Full",
+    '🔥 Monitor Alltek 21.5" 100Hz Atk-215 Hd Painel Va',
+    "🔥 Monitor Fmaxx 19'' Led Com Hdmi Vga Vesa cor Preto Mq19v",
+    '🔥 Monitor ViewPro 23.6" Full Hd Led com Hdmi Preto',
+    "🔥 Monitor Tcl 24 Mini Led 24g54 Fhd 100hz branco",
+    '🔥 Monitor Tcl 25G64 25" Full Hd Preto',
+    '🔥 Monitor Samsung Uj59 32" Uhd Tela Plana Painel Va 60Hz 4ms Hdmi FreeSync Game Mode',
+    "Monitor Dell 24 SE2425H Full HD 75Hz VA",
+    "Monitor Philips 221V8 21,5 Full HD 75Hz",
+    "Monitor Lenovo ThinkVision S24i-30 23,8 IPS 100Hz",
+    "Monitor HP V24i G5 23,8 IPS Full HD",
+    "Monitor ViewSonic VA2432-H 24 IPS 100Hz",
+    "Monitor Xiaomi Mi Desktop Monitor 27 IPS 75Hz",
+    "Monitor Positivo 21,5 Full HD HDMI",
+    # smart monitor
+    "🔥 Monitor Lg 32 MyView Smart 32Sr50f-W com Tela Ips, Full Hd, WebOs",
+    "Smart Monitor Samsung M7 32 4K Tizen",
+    # portátil
+    '🔥 Arzopa Z1c Cinza-Monitor Portátil Com Suporte 100 % sRGB De 16.1 ", 1080P Fhd',
+    "🔥 Bettdow Monitor De Tela Dupla De 15.4 Polegadas Dobrável 315 Graus Portátil",
+    '🔥 Monitor Portátil Aoc 15.6" Fhd Ips Usb-C Capa Magnética Alto-falantes 16T20e2',
+    '🔥 Monitor Portátil Acer 15.6" com Tela Full HD IPS Conexão USB Type-C',
+    "🔥 Monitor Portatil 15,6pol Ips, full hd Ioway",
+    "Monitor Portátil Zsus 2K de 14 Polegadas (2160×1440) 60Hz Para Laptop",
+    "🔥 ANTUVI Monitor Portátil 15.6'', 1080P, MINI Segunda de Notebook Extensor De Tela",
+    # gamer
+    "🔥 Monitor Gamer LG UltraGear 27\" FHD 144Hz IPS - 27G411B-B (1ms)",
+    "🔥 Samsung Odyssey G5 2.7 Qhd 180 Hz 0,03 ms G-sync Freesync",
+    '🔥 Monitor Gamer AOC AGON G50 24" 144Hz 0,5ms IPS HDR10 G-SYNC 24G50F',
+    "🔥 Monitor Gamer Asus TUF Gaming Series 5 VG249QM5F, 23,8 Pol, Full HD, 260Hz",
+    "🔥 Monitor Gamer Asus ROG Strix 27, QHD, 220Hz, 0.3ms",
+    "🔥 Monitor Gamer Acer Nitro 23.8 Kg243y P1 Fhd Led 144hz 1ms",
+    '🔥 Monitor Gamer Alienware 25" Full Hd (1920 x 1080) 320Hz Fast Ips 0,5ms',
+    "🔥 Monitor Gamer Philips Evnia 27'' Ips 144Hz 0.5ms Fhd27m2n3200nf Preto",
+    '🔥 Rise Mode Monitor Gamer Curvo 32" Full Hd 165Hz Va DisplayPort/Hdmi, Preto',
+    "🔥 Monitor Gamer TCL 24G54 24\" Full HD Branco Bivolt",
+    "Monitor Gamer MSI MAG 275QF 27 WQHD 180Hz Rapid IPS",
+    "Monitor Gamer Redragon Ruby 23,8 165Hz",
+    "Monitor Gamer Pichau Centauri 24 165Hz",
+    "Monitor Gamer KBM! Gaming MG800 34 Quad HD VA Ultrawide 180hz",
+    "Monitor Gamer Husky Storm 27 165Hz",
+    # prefixo da fonte
+    "Voltando! Monitor LG 24MR400 24 IPS Full HD 100Hz",
+    "➡️ Monitor Samsung Essential S3 24 FHD 100Hz",
+]
+
+
+def test_10_todo_monitor_de_computador(r):
+    errados = [(t, categoria(t)) for t in MONITORES if categoria(t) != "monitor"]
+    r.check(errados == [], "10.todo_monitor_e_vigiado", "\n".join(map(str, errados)))
+    r.check(len(MONITORES) >= 45, "10.tamanho", str(len(MONITORES)))
+
+
+NAO_E_TELA = [
+    # saúde, energia, áudio, fone — a lista de antes
+    "Monitor de Pressão Arterial de Braço Omron HEM-7156",
+    "Monitor Cardíaco Polar H10",
+    "Monitor de Frequência Cardíaca Garmin HRM-Dual",
+    "Monitor de Glicose FreeStyle Libre 2",
+    "Monitor de Energia Smart Wi-Fi Tuya",
+    "Monitor de Áudio Edifier MR4 Par",
+    "Monitores De Áudio Ativo Edifier R980t 24w Rms Home Studio Rca Cor Preto",
+    "Monitor de Referência Yamaha HS5",
+    "Monitor de Estúdio Behringer Truth B2030A",
+    "Fone In-Ear Monitor KZ ZSN Pro",
+    "Monitor de Sono Withings",
+    "Monitor de Temperatura e Umidade Xiaomi",
+    "Monitor de Qualidade do Ar CO2",
+    "Monitor de Pneus TPMS Solar",
+    "Monitor de Ré para Carro 4.3",
+    # bebê / infantil / para criança — em qualquer ponto do título
+    "Monitor de Bebê com Câmera Wi-Fi Visão Noturna",
+    "Monitor Bebê 5 Polegadas com Câmera",
+    "Monitor de Vídeo para Bebê 4.3 Polegadas",
+    "Monitor Infantil com Câmera e Áudio Bidirecional",
+    "Monitor para Criança com Câmera e Canções de Ninar",
+    "Monitor Kids com Câmera Wi-Fi",
+    "Baby Monitor Câmera 1080p Visão Noturna",
+    "Monitor de Berço com Sensor de Respiração",
+    "Monitor Recém-Nascido com Câmera",
+    "Babá Eletrônica com Monitor de Vídeo 4.3",
+    "Babá Eletrônica Monitor 2.4 Sem Fio Zoom Baby On Maxi Baby",
+    # relógio vendido como "monitor" (de atividade) — real, 11/11/2026
+    "Monitor Garmin Vivoactive 6 Verde 42 mm",
+    "Monitor de Atividade Smartwatch Xiaomi Band 9",
+]
+# A palavra de criança NÃO solta tela de PC: com a prova no título, segue vigiado.
+TELA_COM_PALAVRA_DE_CRIANCA = [
+    "Monitor LG 24 IPS 75Hz HDMI ideal para crianças estudarem",
+    "Monitor Gamer Infantil RGB 24 165Hz",
+    "Monitor AOC 27 Full HD HDMI VESA Modo Kids",
+    "Monitor Samsung 24 FreeSync para Home Office e Crianças",
+    "Monitor Portátil 15.6 HDMI USB-C para Bebê Assistir Desenho",
+]
+
+
+def test_11_excecoes_de_monitor(r):
+    pegos = [(t, categoria(t)) for t in NAO_E_TELA if categoria(t)]
+    r.check(pegos == [], "11.nao_e_tela_passa", "\n".join(map(str, pegos)))
+    soltos = [t for t in TELA_COM_PALAVRA_DE_CRIANCA if categoria(t) != "monitor"]
+    r.check(soltos == [], "11.palavra_de_crianca_nao_solta_tela_de_pc", "\n".join(soltos))
+
+
+SUPORTES_DE_HARDWARE = [
+    ("🔥 ELG Suporte Articulado para Monitor 17 a 35 Polegadas Pistão a Gás Branco", "monitor"),
+    ("🔥 ELG Suporte Articulado de Parede para Monitor e TV 17 a 35 Polegadas", "monitor"),
+    ("🔥 Suporte Mesa Articulado Rm-il-02-w Para 2 Monitores 15 A 34", "monitor"),
+    ("🔥 Suporte P/ 2 Monitor Tv Aço Mesa Articulad Vesa Ajuste", "monitor"),
+    ("🔥 Suporte Articulado Para Dois Monitores Zinnia Nimbo 210, 13 Pol. a 32 Pol", "monitor"),
+    ("🔥 Suporte Articulado Para Monitor Zinnia Rust 200, 17 Pol a 32 Pol, Preto", "monitor"),
+    ("🔥 Suporte de Monitor Elements Aice Branco - Duo", "monitor"),
+    ("🔥 Braço Monitor Articulado Elements Axion", "monitor"),
+    ('🔥 Suporte de Mesa Articulado para 2 Monitores de 17" a 32" FlexiSpot F5D', "monitor"),
+    ('🔥 Suporte de Mesa Articulado para 3 Monitores de 17" a 27" Ergofirst', "monitor"),
+    ("Suporte Monitor， Braço Articulado Monitor", "monitor"),
+    ("🔥 Suporte Ajustável Vertical para Gpu Placa de Vídeo Anti Sag Universal para Gabinete "
+     "Pc Gamer", "placa_de_video"),
+    ("Suporte para Gpu Rise Mode, Argb, 500mm, Aura V2, Branco - Rm-Spvg-02-Argb-W",
+     "placa_de_video"),
+    ("🔥 Suporte para gabinete modelo sc-20bk preto c3 tech", "gabinete"),
+]
+SUPORTES_QUE_PASSAM = [
+    "🔥 ELG Suporte para Notebook 10 a 17,3 Polegadas Dobrável 10 Alturas Branco",
+    "🔥 Suporte para Notebook OCTOO LiteStand Note, Dobrável, Portátil",
+    "🔥 Suporte de Laptop SAIJI (rosa)",
+    "Suporte para Notebook e Monitor Ajustável",
+    '🔥 SUPORTE DE TV MI-4280-PR DE 42"A 80"',
+    '🔥 Elg, N01v4, Suporte Fixo de Parede para TVs de 32" a 77"',
+    "🔥 Suporte de Mesa para Fone Headset Controle Gamer Universal Elegante Minimalista",
+    "🔥 Suporte Gamer de Mesa Mdf para 2 Controles e Headset Organizador Setup",
+    "🔥 Suporte Articulado NZXT Boom Arm para Microfone Gamer Capsule - AP-BOOMA-B1",
+    "🔥 OnStage Suporte para microfone de mesa DS7100B no palco, preto",
+    "🔥 Cadeira de Escritório Suporte Lombar Ergonômico Malha Respirável Mesh",
+    "🔥 Suporte Magnético MagSafe | Uso em carro, escritório, cozinha",
+    "🔥 Suporte de Utensílios de Cozinha, Organizador de Parede em Alumínio",
+    "🔥 Vonder Suporte para Desempenadeira de Massa Corrida",
+    "Suporte para Gabinete de Banheiro com Cuba",
+    "Suporte para Monitor de Pressão Arterial",
+    "🔥 Base de Carregamento PlayStation DualSense para 2 Controles – Branco",
+]
+
+
+def test_12_suporte_de_hardware(r):
+    errados = [(t, e, categoria(t)) for t, e in SUPORTES_DE_HARDWARE if categoria(t) != e]
+    r.check(errados == [], "12.suporte_de_hardware_vigiado", "\n".join(map(str, errados)))
+    pegos = [(t, categoria(t)) for t in SUPORTES_QUE_PASSAM if categoria(t)]
+    r.check(pegos == [], "12.suporte_que_nao_e_de_hardware_passa", "\n".join(map(str, pegos)))
+
+
+NOTEBOOKS = [
+    "Notebook Samsung Galaxy Book4 15.6 Tela Full HD i5 8GB SSD 512GB",
+    "Notebook Gamer Acer Nitro V15 RTX 4050 144Hz Tela IPS",
+    "Notebook Asus Vivobook 15 Tela 15.6 OLED Monitor-grade Color",
+    "Notebook Lenovo LOQ 15 RTX 3050 Ryzen 7 165Hz",
+    "Notebook Dell Inspiron 15 i7 16GB 1TB SSD Tela Touch",
+    "🔥 Notebook Positivo Vision P15M AMD Ryzen 3 3200U 8GB RAM 128GB SSD",
+    "🔥 Base refrigerada para Notebook Cooler Master Notepal L1 Usb Preta",
+    "Cooler para Notebook Base com 5 Fans RGB",
+    "Suporte para Notebook com Cooler e 2 Fans",
+]
+
+
+def test_13_notebook_passa(r):
+    pegos = [(t, categoria(t)) for t in NOTEBOOKS if categoria(t)]
+    r.check(pegos == [], "13.notebook_preservado", "\n".join(map(str, pegos)))
+
+
+FANS_E_COOLERS = [
+    ("🔥 Kit Ventoinha Pichau Ventus Nx, Argb, 3x120mm, Branco", "cooler"),
+    ("🔥 Kit 3 Fans Reverse Geometric Future Squama 2503R-14W", "cooler"),
+    ("🔥 Kit Ventoinhas Tgt Striker, Rainbow, 5x120mm, Tgt-Stk5-Blrbw", "cooler"),
+    ("🔥 Kit Fan Magnético Reverse 3 Em 1 Obsid Unifan Argb 120mm Preto", "cooler"),
+    ("🔥 Ventoinha Rise Mode Galaxy Motherboard, 120mm, ARGB, Preto", "cooler"),
+    ("🔥 Water Cooler Cooler Master MasterLiquid 360L Core, Argb, 360mm, Branco", "cooler"),
+    ("🔥 Water Cooler Masterliquid 360L Core Argb 36Cm White Edition Mlw-D36m-A18pz-Rw", "cooler"),
+    ("🔥 Kit 3 Cooler + Controladora Argb 120mm Pcyes Sangue Frio 3 L Led Rgb", "cooler"),
+    ("🔥 Air Cooler GamerStorm X Redragon Ak400 Rd Preto 4 Heatpipes Fan 120 mm", "cooler"),
+    ("🔥 Siskiyou Sports NFL Fan Bead Bracelet", ""),
+    ("🔥 Bateria De Motos Moura Honda Biz Cg Titan Fan Bros Xre 125 150 160", ""),
+    ("Pulseira de Torcedor NBA Fan", ""),
+    ("Cooler Coleman 48 qt Azul", ""),
+    ("Caixa Térmica Cooler 24 Litros com Alça", ""),
+    ("Cooler 12L Térmico com Alça USB", ""),
+]
+
+
+def test_14_fan_e_cooler(r):
+    errados = [(t, e, categoria(t)) for t, e in FANS_E_COOLERS if categoria(t) != e]
+    r.check(errados == [], "14.fan_e_cooler", "\n".join(map(str, errados)))
 
 
 def test_07_modulo_puro(r):

@@ -20,8 +20,9 @@ As regras do Léo (03/11/2026), uma por teste:
       (a reinjeção atravessa a trava de 120 s e a idempotência, com prova)
   05  o Nerd fora da janela (6 min) → não solta; "não tem problema"
   06  categoria certa: notebook gamer, PC gamer, monitor de áudio, air
-      fryer… passam direto; monitor (todo monitor de computador, decisão
-      do Léo de 17/12/2026), fonte, cooler… travam
+      fryer, suporte de notebook… passam direto; monitor (todo monitor de
+      computador e o suporte dele, decisão do Léo de 17/12/2026), fonte,
+      cooler… travam
   07  Promotom, Fumotom e Samuel travam; Fada dos Cupons, Oferta Convertida
       e Fada Promoções publicam; só o Fada Promoções dá aval
   08  produto DIFERENTE no Nerd (título parecido, outro ASIN) não solta
@@ -594,11 +595,12 @@ def test_06_categoria_certa(r):
         ("Fonte de Água para Gatos Amicus 1,2L", "B0LIVRE005"),
         ("Caixa Térmica Cooler 32 Litros", "B0LIVRE006"),
         ("SSD Externo Portátil Samsung T7 1TB", "B0LIVRE007"),
-        ("Suporte Articulado para Monitor 17 a 32", "B0LIVRE008"),
+        ("Suporte Para Notebook Ergonômico Branco Elevação Laptop", "B0LIVRE008"),
     ]
     presos = [
         ("Monitor Gamer AOC Agon G42 27 200Hz", "B0PRESO001"),
         ("Monitor LG 24MR400 24 IPS Full HD 100Hz", "B0PRESO010"),
+        ("Suporte Articulado para Monitor 17 a 32", "B0PRESO011"),
         ("Fonte Mach1 Steady 750W 80 Plus Bronze", "B0PRESO002"),
         ("Water Cooler Kalkan Aura 360mm ARGB", "B0PRESO003"),
         ("Kit 3 Fans ARGB 120mm Jumpeak", "B0PRESO004"),
@@ -622,7 +624,8 @@ def test_06_categoria_certa(r):
     cenario(corpo)
     r.check(s["livres"] == len(livres), "06.parecidos_passam_direto", str(s["livres"]))
     r.check(s["total"] == len(livres), "06.vigiados_travam", str(s["total"]))
-    r.check(s["cats"] == sorted(["monitor", "monitor", "fonte", "cooler", "cooler", "processador",
+    r.check(s["cats"] == sorted(["monitor", "monitor", "monitor", "fonte", "cooler", "cooler",
+                                 "processador",
                                  "placa_mae", "memoria", "ssd", "gabinete"]),
             "06.categoria_registrada", str(s["cats"]))
 

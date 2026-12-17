@@ -4,6 +4,9 @@
 # 17/12/2026 (decisão do Léo: TODO monitor de computador é vigiado): o rótulo
 # monitor_gamer virou monitor e as 28 linhas de monitor comum, portátil e
 # cabeçalho de monitores passaram a ser vigiadas — conferidas uma a uma.
+# 17/12/2026, revisão (suporte de HARDWARE, decisão do Léo): as 30 linhas de
+# suporte/braço PARA MONITOR viraram monitor e as 3 de suporte PARA GPU, placa
+# de vídeo — conferidas uma a uma; suporte de notebook, TV e headset seguem livres.
 # Bloco 1: todo título dos 10.279 posts baixados (promotom, fumotom, SamuelF3lipePromo,
 #          fadapromos, fadadoscupons, nerdofertas, fullpromotion) que cita alguma palavra
 #          de hardware — vigiado ou não — mais os 2 monitores gamer sem a palavra "monitor".
@@ -17,7 +20,7 @@
 	fumotom/43254	Ainda ativo! Notebook Lenovo IdeaPad Slim 3 15.3" Luna Grey - Intel Core 3 100U, 8GB RAM, 256GB SSD, Windows 11
 	fumotom/42569	ARCTIC MX-4 (4 g) - Pasta térmica de desempenho premium para todos os processadores (CPU, GPU - PC), condutividade térmica muito alta, longa durabilidade, aplicação segura, não condutora
 	fumotom/42646	Bateria Moura Ma5-d Para Moto Titan Fan Biz Bros Fazer
-	fumotom/44369	Braço Articulado Monitor Rgb - 8 efeitos de iluminação 17" - 34" Polegadas
+monitor	fumotom/44369	Braço Articulado Monitor Rgb - 8 efeitos de iluminação 17" - 34" Polegadas
 	fumotom/44025	Cartão de Memória Flash de Alta Velocidade Movespeed Micro Sd T300 64GB
 	fumotom/44517	Cartão de Memória Flash de Alta Velocidade Movespeed Micro Sd T300 U3 Mini Sd 100Mb/s 128Gb Sdxc Tf para Câmeras e Drones
 	fumotom/44297	Cartão de Memória Flash de Alta Velocidade Movespeed Micro Sd T300 U3 Mini Sd 100Mb/s 64Gb Sdxc Tf para Câmeras e Drones
@@ -37,8 +40,8 @@
 	fumotom/44607	Câmera de segurança Wi-Fi, visão noturna, monitor, Icsee, Coibeu
 	fumotom/44719	Câmera Veicular Ddpai Mini Pro 3K Hdr 1620P com WiFi, Visão Noturna, Wdr, Controle por Voz e Monitoramento de Estacionamento 24H 143 ° Fov camera para carro
 	fumotom/43476	Dissipador Ssd M.2 2280 NVMe Delta-Cn510 Argb 5V 3 Pinos Aura Sync
-	promotom/112766	ELG Suporte Articulado de Parede para Monitor e TV 17 a 35 Polegadas | Telas de 2 a 9kg, VESA 75x75 e 100x100mm, Pistão a Gás, Altura até 25cm, Giro 360°, Já Vem Montado, NR17, Modelo F410
-	promotom/112760	ELG Suporte Articulado para Monitor 17 a 35 Polegadas Pistão a Gás Branco | Monitores de 2 a 9kg, VESA 75x75 e 100x100mm, Altura 14 a 42cm, Avanço 54,3cm, Giro 360°, NR17, Modelo F80W
+monitor	promotom/112766	ELG Suporte Articulado de Parede para Monitor e TV 17 a 35 Polegadas | Telas de 2 a 9kg, VESA 75x75 e 100x100mm, Pistão a Gás, Altura até 25cm, Giro 360°, Já Vem Montado, NR17, Modelo F410
+monitor	promotom/112760	ELG Suporte Articulado para Monitor 17 a 35 Polegadas Pistão a Gás Branco | Monitores de 2 a 9kg, VESA 75x75 e 100x100mm, Altura 14 a 42cm, Avanço 54,3cm, Giro 360°, NR17, Modelo F80W
 	fumotom/43831	Fones de ouvido Trn Mt5 com driver dinâmico duplo e monitores intra-auriculares
 	promotom/112706	Fonte de Água para Gatos e Cães Amicus Aqua First, Rosa, 1,2L | USB, Bivolt, Design Ergonômico, Portátil, Purificador
 	fumotom/44486	GameSir G7 Pro para Xbox Series X | Controle S com Joysticks Tmr, Gatilhos de Efeito Hall, Placas Frontais Magnéticas, Giroscópio, Base de Carregamento Inteligente
@@ -109,24 +112,24 @@ monitor	promotom/112097	PRECIN NOS MONITORES
 	fumotom/42619	Smart Tv Profissional 4K 55" Lg Uhd 55Au801 Processador α7 Ai Ger8 Super Upscaling Google Cast Alexa Integrado Controle Ai Smart Magic WebOS 25
 	fumotom/44570	Smartphone Xiaomi Poco X8 Pro Max 5G, 256Gb+12Gb Ram, Smartphone com Processador MediaTek Dimensity 9500s, Bateria de 8500 mAh, Versão Global
 	promotom/112302	Suporte Articulado Com Pistao a Gas Para 2 Monitores Zinnia Nimbo 200, 17 Pol. a 27 Pol., Branco, ZNO-ZNNBO200-WH01
-	fumotom/42683	Suporte Articulado Para 2 Monitores 13 a 32 Pistão a Gás Zinnia Nimbo 210 Branco
-	promotom/112153	Suporte Articulado Para Monitor 13 a 32 Pistão a Gás Ajustável Zinnia Nimbo 110 Preto
-	fumotom/44558	Suporte articulado para monitor 14-32 polegadas
-	fumotom/43077	Suporte Articulado Para Monitor Nbjohson Gs-Mrz05, 13 Pol a 32 Pol, Preto
-	fumotom/44569	Suporte de Mesa Articulado para 2 Monitores de 15" a 34" Dual Iron Lift Rise Mode, Ajuste de altura, Pistão a Gás
-	fumotom/44571	Suporte de Mesa Articulado para Monitor de 17" a 32" North Bayou, com Pistão a Gás, Vesa
+monitor	fumotom/42683	Suporte Articulado Para 2 Monitores 13 a 32 Pistão a Gás Zinnia Nimbo 210 Branco
+monitor	promotom/112153	Suporte Articulado Para Monitor 13 a 32 Pistão a Gás Ajustável Zinnia Nimbo 110 Preto
+monitor	fumotom/44558	Suporte articulado para monitor 14-32 polegadas
+monitor	fumotom/43077	Suporte Articulado Para Monitor Nbjohson Gs-Mrz05, 13 Pol a 32 Pol, Preto
+monitor	fumotom/44569	Suporte de Mesa Articulado para 2 Monitores de 15" a 34" Dual Iron Lift Rise Mode, Ajuste de altura, Pistão a Gás
+monitor	fumotom/44571	Suporte de Mesa Articulado para Monitor de 17" a 32" North Bayou, com Pistão a Gás, Vesa
 	fumotom/42566	Suporte de Mesa Ergonômico North Bayou Single Arm A5-B, Articulado, Para Monitores 17 Até 32 Pol, Preto
 	fumotom/42565	Suporte de Mesa North Bayou F80, Articulado, Com Pistão, Para Monitores 17 Até 30 Pol, Preto
 	promotom/112154	Suporte De Mesa Para Tv/monitor De 17 Até 30 Preto Nb F80
-	promotom/112471	Suporte de Monitor Elements Aice Branco - Duo
-	fumotom/44645	Suporte de Monitor Elements Aice Preto - Duo
-	fumotom/42927	Suporte de Parede Articulado para Monitor de 17" a 32" Ergofirst, Ajuste com Pistão a Gás, Branco - G16-111-W
-	fumotom/42825	Suporte de Parede Articulado para Monitor de 17" a 32" Ergofirst, Ajuste com Pistão a Gás, Preto - G16-111
-	promotom/112473	Suporte Monitor Articulado Elements Axion - Preto
-	promotom/112492	Suporte Monitor Articulado Elements Axion Duplo
-	fumotom/44579	Suporte Monitor Duplo Braço Articulado para dois monitores (Suporta 10kg cada braço)
-	fumotom/44137	Suporte Monitor， Braço Articulado Monitor
-	fumotom/43471	Suporte para Gpu Rise Mode, Argb, 500mm, Aura V2, Branco - Rm-Spvg-02-Argb-W
+monitor	promotom/112471	Suporte de Monitor Elements Aice Branco - Duo
+monitor	fumotom/44645	Suporte de Monitor Elements Aice Preto - Duo
+monitor	fumotom/42927	Suporte de Parede Articulado para Monitor de 17" a 32" Ergofirst, Ajuste com Pistão a Gás, Branco - G16-111-W
+monitor	fumotom/42825	Suporte de Parede Articulado para Monitor de 17" a 32" Ergofirst, Ajuste com Pistão a Gás, Preto - G16-111
+monitor	promotom/112473	Suporte Monitor Articulado Elements Axion - Preto
+monitor	promotom/112492	Suporte Monitor Articulado Elements Axion Duplo
+monitor	fumotom/44579	Suporte Monitor Duplo Braço Articulado para dois monitores (Suporta 10kg cada braço)
+monitor	fumotom/44137	Suporte Monitor， Braço Articulado Monitor
+placa_de_video	fumotom/43471	Suporte para Gpu Rise Mode, Argb, 500mm, Aura V2, Branco - Rm-Spvg-02-Argb-W
 	fumotom/43274	Tablet Positivo Vision Tab 7 - Processador Octa-Core 3Gb Ram 64Gb Armazenamento Tela 7” Ips Bateria 3100mAh, Android 14 Go, Wi-fi - Preto
 	fumotom/43502	Tela de Monitoramento Gamer Smart Screen Support Rise Mode, 9.2" Ips, Usb-C, Branco - Rm-Scp-W
 	fumotom/44657	Tela para gabinete Turzx 5.2 Polegadas Ips 1280x720
@@ -160,25 +163,25 @@ monitor	nerdofertas/148793	➡️ Monitor Alltek 21.5" 100Hz Atk-215 Hd Painel V
 	nerdofertas/148710	➡️ Pasta Térmica Wovibo Wb-5 4g 17 W/M-k para Cpu Gpu, Composto de Silicone para Refrigeração wb5
 	nerdofertas/146863	➡️ Philips Walita Multiprocessador PowerChop 750, 4 Acessórios, 750W
 	nerdofertas/147147	➡️ Smart Tv Profissional 4K 55" Lg Uhd 55Au801 Processador α7 Ai Ger8 Super Upscaling Google Cast Alexa Integrado Controle Ai Smart Magic WebOS 25
-	nerdofertas/147280	➡️ Suporte Articulado Para Monitor 13 a 32 Pistão a Gás Ajustável Zinnia Nimbo 110 Preto
-	nerdofertas/147190	➡️ Suporte de Mesa Articulado para Monitor de 15" a 34" Iron Lift Rise Mode, Ajuste de altura, Pistão a Gás, Vesa, Branco - RM-IL-01-W
+monitor	nerdofertas/147280	➡️ Suporte Articulado Para Monitor 13 a 32 Pistão a Gás Ajustável Zinnia Nimbo 110 Preto
+monitor	nerdofertas/147190	➡️ Suporte de Mesa Articulado para Monitor de 15" a 34" Iron Lift Rise Mode, Ajuste de altura, Pistão a Gás, Vesa, Branco - RM-IL-01-W
 	nerdofertas/147512	➡️ Suporte De Mesa Para Tv/monitor De 17 Até 30 Preto Nb F80
-	nerdofertas/148425	➡️ Suporte Monitor Articulado Elements Axion Duplo
-	nerdofertas/147928	➡️ Suporte para GPU Rise Mode, ARGB, 500mm, Aura V2, Branco RM-SPVG-02-ARGB-W
+monitor	nerdofertas/148425	➡️ Suporte Monitor Articulado Elements Axion Duplo
+placa_de_video	nerdofertas/147928	➡️ Suporte para GPU Rise Mode, ARGB, 500mm, Aura V2, Branco RM-SPVG-02-ARGB-W
 	nerdofertas/147671	➡️ Tablet Positivo Vision Tab 7 Processador Octa-Core 3Gb Ram 64Gb Armazenamento Tela 7” Ips Bateria 3100mAh, Android 14 Go, Wi-fi Preto
 	nerdofertas/147948	➡️ Tela de Monitoramento Gamer Smart Screen Support Rise Mode, 9.2" Ips, Usb-C, Branco Rm-Scp-W
 	nerdofertas/148926	➡️ Xbox Series S Nova Geração 512GB SSD 1 Controle Branco Microsoft
 	nerdofertas/146795	➡️ Xiaomi 2026 Redmi Note 17 AMOLED 120Hz Processador Snapdragon 6s Gen 2 7700mAh Lacrado Original
 	fadapromos/14162	🔥 Acer Aspire Go 15 Notebook 15.6" Intel Core i7 8GB Linux
 	SamuelF3lipePromo/124837	🔥 Ainda Ativo - Cupom Kabum 10% OFF em Placas de Vídeo
-	SamuelF3lipePromo/124717	🔥 Braço Articulado Monitor Rgb 8 efeitos de iluminação 17" 34" Polegadas
+monitor	SamuelF3lipePromo/124717	🔥 Braço Articulado Monitor Rgb 8 efeitos de iluminação 17" 34" Polegadas
 	fullpromotion/32977	🔥 Champion CO200 Men's Hooded Packable Quarter-Zip Jacket, Lightweight Wind & Water-Resistant Pullover with Adjustable Hood
 	fullpromotion/33299	🔥 Chocolate Ao Leite Caramelo E Flor De Sal Danke Memórias 90G
 	fadapromos/13584	🔥 Console Sony PlayStation 5 Edição Digital Slim, SSD 825GB, Controle DualSense, Astro's Playroom, Branco - CFI 2114B
 	fadapromos/14317	🔥 Console Sony PlayStation 5, SSD 825GB, Controle Sem Fio DualSense + 2 Jogos Digitais, Edição Digital
 	fullpromotion/32896	🔥 Dissipador Ssd M.2 2280 NVMe Delta-Cn510 Argb 5V 3 Pinos Aura Sync
-	fullpromotion/33949	🔥 ELG Suporte Articulado de Parede para Monitor e TV 17 a 35 Polegadas | Telas de 2 a 9kg, VESA 75x75 e 100x100mm, Pistão a Gás, Altura até 25cm, Giro 360°, Já Vem Montado, NR17, Modelo F410
-	fullpromotion/33943	🔥 ELG Suporte Articulado para Monitor 17 a 35 Polegadas Pistão a Gás Branco | Monitores de 2 a 9kg, VESA 75x75 e 100x100mm, Altura 14 a 42cm, Avanço 54,3cm, Giro 360°, NR17, Modelo F80W
+monitor	fullpromotion/33949	🔥 ELG Suporte Articulado de Parede para Monitor e TV 17 a 35 Polegadas | Telas de 2 a 9kg, VESA 75x75 e 100x100mm, Pistão a Gás, Altura até 25cm, Giro 360°, Já Vem Montado, NR17, Modelo F410
+monitor	fullpromotion/33943	🔥 ELG Suporte Articulado para Monitor 17 a 35 Polegadas Pistão a Gás Branco | Monitores de 2 a 9kg, VESA 75x75 e 100x100mm, Altura 14 a 42cm, Avanço 54,3cm, Giro 360°, NR17, Modelo F80W
 	SamuelF3lipePromo/124504	🔥 Fones de ouvido Trn Mt5 com driver dinâmico duplo e monitores intra-auriculares
 	fullpromotion/33878	🔥 Fonte de Água para Gatos e Cães Amicus Aqua First, Rosa, 1,2L | USB, Bivolt, Design Ergonômico, Portátil, Purificador
 	SamuelF3lipePromo/124869	🔥 GameSir G7 Pro para Xbox Series X Controle S com Joysticks Tmr, Gatilhos de Efeito Hall, Placas Frontais Magnéticas, Giroscópio, Base de Carregamento Inteligente
@@ -218,14 +221,14 @@ monitor	SamuelF3lipePromo/124418	🔥 Monitor Samsung Uj59 32" Uhd Tela Plana Pa
 	fadapromos/14309	🔥 Notebook Vaio FE16 Ryzen 7 5825U (IPS, 8gb RAM, 256gb)
 	fullpromotion/33912	🔥 PLACA 4X2" COM SUPORTE - SAÍDA DE FIO 10MM - HABITAT BLACK- FAME
 	SamuelF3lipePromo/124978	🔥 Q-12 Interface de audio,placa de som profissional de canal USB 2.0 DC 5V de alta velocidade, função de monitor para estúdio/gravação musical/jogos/Equipamentos para Gravação Musical
-	SamuelF3lipePromo/124224	🔥 Suporte Articulado Para 2 Monitores 13 a 32 Pistão a Gás Zinnia Nimbo 210 Branco
-	fullpromotion/33422	🔥 Suporte de Monitor Elements Aice Branco - Duo
-	SamuelF3lipePromo/124484	🔥 Suporte de Monitor Elements Aice Branco Duo
-	SamuelF3lipePromo/124936	🔥 Suporte de Monitor Elements Aice Preto - Duo
-	fullpromotion/33424	🔥 Suporte Monitor Articulado Elements Axion - Preto
-	SamuelF3lipePromo/124649	🔥 Suporte Monitor Articulado Elements Axion Duplo
-	SamuelF3lipePromo/124487	🔥 Suporte Monitor Articulado Elements Axion Preto
-	fullpromotion/32891	🔥 Suporte para Gpu Rise Mode, Argb, 500mm, Aura V2, Branco - Rm-Spvg-02-Argb-W
+monitor	SamuelF3lipePromo/124224	🔥 Suporte Articulado Para 2 Monitores 13 a 32 Pistão a Gás Zinnia Nimbo 210 Branco
+monitor	fullpromotion/33422	🔥 Suporte de Monitor Elements Aice Branco - Duo
+monitor	SamuelF3lipePromo/124484	🔥 Suporte de Monitor Elements Aice Branco Duo
+monitor	SamuelF3lipePromo/124936	🔥 Suporte de Monitor Elements Aice Preto - Duo
+monitor	fullpromotion/33424	🔥 Suporte Monitor Articulado Elements Axion - Preto
+monitor	SamuelF3lipePromo/124649	🔥 Suporte Monitor Articulado Elements Axion Duplo
+monitor	SamuelF3lipePromo/124487	🔥 Suporte Monitor Articulado Elements Axion Preto
+placa_de_video	fullpromotion/32891	🔥 Suporte para Gpu Rise Mode, Argb, 500mm, Aura V2, Branco - Rm-Spvg-02-Argb-W
 	fullpromotion/33762	🔥 Xbox Series S Nova Geração 512GB SSD - 1 Controle Branco Microsoft
 	SamuelF3lipePromo/124949	🔥 Xbox Series S Nova Geração 512GB SSD 1 Controle Branco Microsoft
 monitor	nerdofertas/147989	🚨 Monitores previsão de preço para usar o cupom meia noite - Preço pode mudar
