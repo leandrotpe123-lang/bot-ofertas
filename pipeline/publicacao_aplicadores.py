@@ -71,7 +71,7 @@ from pipeline.saida import (
     editar_msg,
     _substituir_post_com_midia,
 )
-from pipeline import canais, espelho_cupons, transferencia
+from pipeline import canais, espelho_cupons, foto_da_fonte, transferencia
 from pipeline.score_escala import V_CONTEUDO
 from pipeline.vida_oferta import estampar
 
@@ -339,13 +339,20 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
             log_out.error(f"❌ envio t={t}: {e}")
             if t == 1: img = None
             elif t < 3: await asyncio.sleep(2 ** t)
+    # [Foto direto] A foto da fonte que terminou SEM IMAGEM (o Telegram
+    # recusou a referência e o download do plano B falhou) vale None: o
+    # mesmo que o download falho devolvia antes de existir a foto direto.
+    img = foto_da_fonte.efetiva(img)
     # Medição: só o envio ao Telegram (fila do _SEM_ENVIO, upload, SendMedia
     # e espera automática do Telethon) — sem texto, link ou destino real.
+    # `foto`: direta (a foto da fonte, sem baixar), baixada (os bytes de
+    # sempre), sem_imagem (recusada e sem download) ou - (sem imagem).
     log_sys.info(
         f"⏱ [ENVIO_MS] destino={canal} op=publicar "
         f"ms={round((time.monotonic() - t_envio) * 1000)} "
         f"resultado={'ok' if sent else 'falha'} tentativas={t} "
-        f"midia={'sim' if montada.imagem is not None else 'nao'}")
+        f"midia={'sim' if montada.imagem is not None else 'nao'} "
+        f"foto={foto_da_fonte.via(montada.imagem)}")
 
     if not sent:
         log_out.error(f"❌ Envio falhou | @{montada.chat}")

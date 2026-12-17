@@ -79,6 +79,7 @@ import medicao_edicao
 from config import GRUPO_DESTINO
 from logger import log_out
 from pipeline import apagados_pelo_worker, canais
+from pipeline.foto_da_fonte import FotoDaFonte, DIRETA
 from pipeline.mensagem_montada import MensagemMontada
 
 
@@ -111,6 +112,50 @@ class ResultadoEdicao(NamedTuple):
 
 
 # ── Envio ─────────────────────────────────────────────────────────
+async def _foto_direta_no_sem(client, destino, texto: str,
+                              foto: FotoDaFonte) -> Optional[object]:
+    """PLANO A — a foto da fonte por referência: o Telegram reaproveita o
+    arquivo que já tem, sem download e sem upload (como o bot fazia em
+    04/2026). Devolve a Message que vale como post, ou None quando a foto
+    NÃO entrou: o Telegram recusou o envio e nada saiu no canal — quem
+    chama segue para o plano B (baixar e reenviar, o caminho de sempre).
+
+    O desenho é o do caminho de bytes: legenda que cabe vai junto da foto;
+    a longa vai numa mensagem própria, depois da foto (e é ela que se
+    devolve). Recusa = qualquer exceção do envio da FOTO, como o caminho de
+    bytes, que também segue adiante em qualquer exceção. Depois que a foto
+    entrou, só falta o texto: daí em diante, o mesmo desvio dos bytes.
+
+    FloodWait NÃO é recusa da foto: é o Telegram mandando esperar. Sobe na
+    hora, sem baixar e sem mais envios durante o bloqueio (insistir pode
+    alongar a punição); quem chama espera o prazo e tenta de novo — pelo
+    plano A."""
+    curto = len(texto) <= LIMITE_LEGENDA
+    try:
+        if curto:
+            enviada = await client.send_file(destino, foto.foto, caption=texto,
+                                             parse_mode="md", force_document=False)
+        else:
+            await client.send_file(destino, foto.foto, force_document=False)
+    except FloodWaitError:
+        raise
+    except Exception as e:
+        foto.recusa = type(e).__name__
+        log_out.warning(f"🖼 [FOTO_DIRETA_RECUSADA] erro={foto.recusa} — "
+                        f"plano B: baixa e reenvia")
+        return None
+    foto.via = DIRETA
+    if curto:
+        return enviada
+    try:
+        return await client.send_message(destino, texto,
+                                         parse_mode="md", link_preview=False)
+    except Exception as e:
+        log_out.warning(f"⚠️ send_file longo: {e}")
+    return await client.send_message(destino, texto,
+                                     parse_mode="md", link_preview=True)
+
+
 async def _enviar_msg_no_sem(texto: str, img, *,
                              destino=GRUPO_DESTINO) -> object:
     """Envia SEM adquirir _SEM_ENVIO. Use APENAS de dentro de uma
@@ -119,9 +164,19 @@ async def _enviar_msg_no_sem(texto: str, img, *,
     Os fallbacks internos (send_file+caption → send_file sem caption →
     send_message) fazem parte DESTA operação e ficam sob a mesma vaga.
 
+    [Foto direto] `img` FotoDaFonte (só a publicação nova): primeiro o
+    PLANO A (_foto_direta_no_sem); recusado, o PLANO B baixa os bytes (uma
+    vez por publicação) e segue o caminho abaixo, intocado — sem bytes, o
+    texto puro, como quando o download falhava. Tudo na MESMA vaga.
+
     `destino`: o canal onde o post nasce (pipeline.canais). Default: o
     canal principal."""
     from client import client
+    if isinstance(img, FotoDaFonte):
+        enviada = await _foto_direta_no_sem(client, destino, texto, img)
+        if enviada is not None:
+            return enviada
+        img = await img.baixar()
     if img:
         if len(texto) <= LIMITE_LEGENDA:
             try:
@@ -257,6 +312,11 @@ async def _editar_inner_no_sem(msg_id_dest: int, texto_novo: str,
     msg_id_dest = canais.real(chave_post)
     # A mídia só entra na chamada se houver AUTORIZAÇÃO e imagem.
     midia = imagem_nova if trocar_midia else None
+    # [Foto direto] A edição troca a imagem com os BYTES, como sempre: a
+    # foto direto da fonte é só da publicação nova (o Portão A materializa
+    # bytes). Se uma FotoDaFonte chegar aqui, vira os bytes do plano B.
+    if isinstance(midia, FotoDaFonte):
+        midia = await midia.baixar()
     for t in range(1, 4):
         # [E4.0] Prova de mídia, POR TENTATIVA: cada retry recomeça em
         # False. Só vira True na linha imediatamente após o
