@@ -28,15 +28,12 @@ A chave -1 (a mensagem 1 do canal de cupons) nunca é post: a mensagem 1
 de um canal é a de serviço da criação dele. A convergência usa -1 como o
 post HIPOTÉTICO da auditoria (convergencia.auditar_composicao).
 
-Sem CANAL_CUPONS (ou igual ao principal), tudo vive no principal — como
-antes, sem o espelho.
+Sem CANAL_CUPONS (ou igual ao principal), tudo vive no principal.
 
-DESLIGAR A SEPARAÇÃO (CANAIS_SEPARADOS=0, lida em espelho_cupons.iniciar):
-volta o modo anterior — o post novo nasce no principal e o da linha da Fada
-ganha a cópia no canal de cupons (pipeline.espelho_cupons). É a volta
-atrás SEM código. A ROTA continua: o post que já vive no canal de cupons
-(chave negativa) segue editado e apagado lá; só a regra de ONDE NASCE o
-post novo e a mudança de canal (`separados`) desligam.
+[Limpeza, 16/12/2026] Saiu o modo anterior (CANAIS_SEPARADOS=0: o post da
+linha da Fada no principal com uma cópia no canal de cupons). Com o canal de
+cupons ligado, a regra dos canais vale sempre; a volta atrás é reverter
+aquele PR.
 
 MUDANÇA DE CANAL PENDENTE (pipeline.transferencia): o post cuja mensagem
 antiga JÁ saiu do Telegram (exclusão provada) mas cujo banco ainda não
@@ -57,36 +54,29 @@ from typing import Optional
 
 import config
 
-__all__ = ["PRINCIPAL", "CUPONS", "ligar", "cupons_ligado", "separados", "de_cupons",
+__all__ = ["PRINCIPAL", "CUPONS", "ligar", "separados", "de_cupons",
            "canal", "chave", "real", "entidade", "nome", "canal_da_chave",
            "id_da_chave", "desviar", "desfazer_desvio", "efetiva", "desviado"]
 
 PRINCIPAL = "principal"
 CUPONS = "cupons"
 
-_CUPONS = {"entidade": None, "separar": False}
+_CUPONS = {"entidade": None}
 # chave antiga → chave nova: transferência com o antigo já apagado e o
 # banco ainda sem a troca (pipeline.transferencia). Só memória do processo;
 # no boot, transferencia.carregar refaz a partir do banco.
 _DESVIO: dict = {}
 
 
-def ligar(entidade_cupons, separar: bool = True) -> None:
-    """O canal de cupons em uso (como em CANAL_CUPONS), ou None: desligado.
-    `separar` False: o modo anterior (cópia), com a rota mantida."""
+def ligar(entidade_cupons) -> None:
+    """O canal de cupons em uso (como em CANAL_CUPONS), ou None: desligado."""
     _CUPONS["entidade"] = entidade_cupons
-    _CUPONS["separar"] = bool(separar)
-
-
-def cupons_ligado() -> bool:
-    """Há canal de cupons para onde ROTEAR o post de chave negativa."""
-    return _CUPONS["entidade"] is not None
 
 
 def separados() -> bool:
-    """A REGRA do lugar está valendo: o post novo nasce no canal da natureza
-    dele e muda de canal quando ela muda."""
-    return _CUPONS["entidade"] is not None and _CUPONS["separar"]
+    """A REGRA do lugar está valendo (há canal de cupons): o post novo nasce
+    no canal da natureza dele e muda de canal quando ela muda."""
+    return _CUPONS["entidade"] is not None
 
 
 def desviar(antiga, nova) -> None:

@@ -51,12 +51,8 @@ TT = "tests/test_tarefas_de_fundo.py"
 TP = "tests/test_pipeline_caminhos.py"
 TO = "tests/test_origem_apagada.py"
 TS = "tests/test_sucessao_esquecimento.py"
-TE = "tests/test_espelho_cupons.py"
 TPA = "tests/test_post_apagado.py"
 TMD = "tests/test_medicao_desempenho.py"
-_DESCARTAR = ("async def _descartar(tarefa: asyncio.Task) -> None:\n    await _aguardar(tarefa)\n"
-              "    copia = _resultado(tarefa)\n    if copia is not None:\n"
-              "        await _apagar_mensagem(copia.id)")
 _AUSENTE = 'log_ing.info(f"🧩 [AUSENTE_NO_CANAL] {nome} id={mid} — apagada ou inexistente")'
 
 # (arquivo, trecho original, sabotagem, teste, marca da checagem migrada, garantia)
@@ -85,16 +81,12 @@ MUTACOES = [
      "_remover(msg_id_dest, motivo),\n                                               context=contextvars.Context())",
      "_remover(msg_id_dest, motivo))",
      TT, ":: T05.remocao_da_fusao_sem_o_pedido ::", "remoção da fusão: contexto vazio"),
-    ("pipeline/espelho_cupons.py",
-     "_protegido(coro),\n                                               context=contextvars.Context())",
-     "_protegido(coro))",
-     TT, ":: T05.canal_de_cupons_sem_o_pedido ::", "canal de cupons: contexto vazio"),
     ("utils/marcacao.py",
      "_PONTUACAO_FIM_URL = '.,;)>]}!?'", "_PONTUACAO_FIM_URL = '.,;)>]}?'",
      TT, ":: T06.4.links_de ::", "ingestão: '!' final sai da URL"),
     ("main.py",
      "        await post_apagado.encerrar()\n", "        pass\n",
-     TT, ":: T07.ordem_drain_conferencia_frente_m_espelho_http_telegram_banco ::", "desligamento: frente M antes dos recursos"),
+     TT, ":: T07.ordem_drain_conferencia_frente_m_http_telegram_banco ::", "desligamento: frente M antes dos recursos"),
     ("pipeline/reinjecao.py",
      "import contextvars\n", "import contextvars\n_X = contextvars.ContextVar('x')\n",
      TT, ":: T03.so_o_pedido_transitorio ::", "ContextVar nova obriga a reavaliar"),
@@ -186,27 +178,6 @@ MUTACOES = [
      "            log_ing.error(\n                f\"🧩 entrega da recuperada falhou",
      "            log_ing.warning(\n                f\"🧩 entrega da recuperada falhou",
      TC, "-> o erro de sempre, uma vez (", "completude: entrega que falha, o erro de sempre (era evento)"),
-    ("pipeline/espelho_cupons.py",
-     "    if tarefa is None:\n        return\n    _tarefa(_descartar(tarefa))",
-     "    if tarefa is not None:\n        return\n    _tarefa(_descartar(tarefa))",
-     TE, ":: 25.copia_saiu_e_foi_apagada ::", "cupons: principal falhou, abortar age (era evento)"),
-    ("pipeline/espelho_cupons.py",
-     "    if tarefa is None:\n        return\n    _tarefa(_descartar(tarefa))",
-     "    if tarefa is None:\n        return\n    pass",
-     TE, ":: 25.copia_saiu_e_foi_apagada ::", "cupons: abortar descarta a cópia (era evento)"),
-    ("pipeline/espelho_cupons.py", _DESCARTAR, _DESCARTAR.replace("    await _aguardar(tarefa)\n", "    pass\n"),
-     TE, ":: 25.pendente_espera_a_copia_e_apaga ::", "cupons: descartar espera a cópia sair (era evento)"),
-    ("pipeline/espelho_cupons.py", _DESCARTAR, _DESCARTAR.replace("if copia is not None:", "if copia is None:"),
-     TE, ":: 25.copia_saiu_e_foi_apagada ::", "cupons: descartar apaga a cópia que saiu (era evento)"),
-    ("pipeline/espelho_cupons.py", _DESCARTAR,
-     _DESCARTAR.replace("        await _apagar_mensagem(copia.id)", "        pass"),
-     TE, ":: 25.copia_saiu_e_foi_apagada ::", "cupons: descartar chama o apagar (era evento)"),
-    ("pipeline/espelho_cupons.py", "        await _io(lambda c: c.delete_messages(_canal, msg_id))",
-     "        pass",
-     TE, ":: 25.copia_saiu_e_foi_apagada ::", "cupons: apagar a mensagem apaga de fato (era evento)"),
-    ("pipeline/espelho_cupons.py", "_cadeia.pop(m, None) if _cadeia.get(m) is t else None)",
-     "_cadeia.pop(m, None) if _cadeia.get(m) is not t else None)",
-     TE, ":: 25.fila_por_post_vazia_no_fim ::", "cupons: a fila por post não prende (era evento)"),
     ("pipeline/sucessao.py",
      "import asyncio\n",
      "import asyncio\ndef _novo():\n    asyncio.ensure_future(asyncio.sleep(0))\n",

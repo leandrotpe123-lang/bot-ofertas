@@ -27,13 +27,14 @@ from _desfecho import PASSA, SEM_DECL, agregar, executar, julgar, linha_resumo  
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTES = ("tests/test_cupons_campanhas.py",
           "tests/test_espelho_cupons.py",
-          "tests/test_encontro_por_destino.py")
+          "tests/test_encontro_por_destino.py",
+          "tests/test_canais_separados.py")
 EC = "pipeline/espelho_cupons.py"
 
 # (arquivo, trecho original — exatamente uma ocorrência, sabotagem, garantia)
 MUTACOES = [
-    (EC, "    return _aberto and _eh_do_canal(chaves)\n",
-     "    return _aberto and eh_identidade_cupom(chaves)\n",
+    (EC, "    if canais.separados() and _eh_do_canal(chaves):\n",
+     "    if canais.separados() and eh_identidade_cupom(chaves):\n",
      "volta a regra antiga (só cupom)"),
     (EC, "    ancoras = [k for k in chaves if _segmento(k) not in _FATOS_EXIBIDOS]\n",
      "    ancoras = [k for k in chaves if _segmento(k) not in _FATOS_EXIBIDOS\n"
@@ -85,14 +86,8 @@ MUTACOES = [
     (EC, "        return False\n    except Exception:                                  # noqa: BLE001\n        return False\n",
      "        return True\n    except Exception:                                  # noqa: BLE001\n        return False\n",
      "site fora de loja passa"),
-    (EC, "    if not (_tem_mensagem(msg_id_dest) or _eh_do_canal(db_exibida(msg_id_dest))):\n",
-     "    if not (_tem_mensagem(msg_id_dest) or eh_identidade_cupom(db_exibida(msg_id_dest))):\n",
-     "reconciliação pedida com a regra antiga"),
-    (EC, "    cupom = _eh_do_canal(db_exibida(mid))\n",
-     "    cupom = eh_identidade_cupom(db_exibida(mid))\n",
-     "reconciliação aplicada com a regra antiga"),
-    (EC, "    return _aberto and _eh_do_canal(chaves)\n",
-     "    return _eh_do_canal(chaves)\n",
+    (EC, "    if canais.separados() and _eh_do_canal(chaves):\n",
+     "    if _eh_do_canal(chaves):\n",
      "canal desligado deixa de ser inerte"),
 ]
 

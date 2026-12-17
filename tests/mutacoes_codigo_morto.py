@@ -37,6 +37,11 @@ T = "tests/test_codigo_morto.py"
 _IDADE = "def _idade_str(date) -> str:\n"
 _DONO = "def db_comentario_dono(dest: int) -> Optional[str]:\n"
 _REEXP = "from database_manutencao import db_limpar\n"
+_EC = "pipeline/espelho_cupons.py"
+_NATUREZA = "def canal_da_natureza(chaves) -> str:\n"
+_TRANSF = "        CREATE TABLE IF NOT EXISTS post_transferencia(\n"
+_RETENCAO = ('            db.execute("DELETE FROM conflito_estrutural WHERE ts<?", '
+             '(agora - 30 * 86400,))\n')
 
 # (arquivo, trecho original, sabotagem, teste, marca da checagem, garantia)
 MUTACOES = [
@@ -59,6 +64,41 @@ MUTACOES = [
     ("database_comentarios.py", "def db_comentario_reservar(",
      "def db_comentario_reservar_x(",
      T, ":: M02.consumidores_resolvem ::", "db_comentario_reservar muda de nome"),
+    # ── limpeza de 16/12/2026: o espelho e F04–F10 não voltam calados
+    (_EC, _NATUREZA, "def tem_copia(msg_id_dest) -> bool:\n    return False\n\n\n" + _NATUREZA,
+     T, ":: M01.removidos_ausentes ::", "espelho: tem_copia volta"),
+    ("database.py", _REEXP, _REEXP + "db_espelho_get = db_limpar\n",
+     T, ":: M01.removidos_ausentes ::", "fachada volta a reexportar db_espelho_*"),
+    ("pipeline/saida.py", "def exclusao_provada(resultado) -> bool:\n",
+     "async def editar_por_id(msg_id_dest, texto_novo, imagem_nova=None):\n    return None\n\n\n"
+     "def exclusao_provada(resultado) -> bool:\n",
+     T, ":: M01.removidos_ausentes ::", "F09 saida.editar_por_id volta"),
+    ("pipeline/canais.py", "def separados() -> bool:\n",
+     "def cupons_ligado() -> bool:\n    return False\n\n\ndef separados() -> bool:\n",
+     T, ":: M01.removidos_ausentes ::", "canais.cupons_ligado volta"),
+    ("pipeline/assunto_especie.py", "def eh_post_cupom(texto: str, codigos=()) -> bool:\n",
+     "def eh_post_evento(texto, tem_host_campanha):\n    return tem_host_campanha\n\n\n"
+     "def eh_post_cupom(texto: str, codigos=()) -> bool:\n",
+     T, ":: M01.removidos_ausentes ::", "F05 eh_post_evento volta"),
+    ("pipeline/publicacao_estado.py", "_MAX_SALTOS_FUSAO = 3\n",
+     "async def _foi_processado(msg_id):\n    return False\n\n\n_MAX_SALTOS_FUSAO = 3\n",
+     T, ":: M01.removidos_ausentes ::", "F08 _foi_processado volta"),
+    ("plataformas/mercadolivre/cliente.py", "def _resetar_para_teste() -> None:\n",
+     "def estado_disjuntor() -> dict:\n    return {}\n\n\ndef _resetar_para_teste() -> None:\n",
+     T, ":: M01.removidos_ausentes ::", "F10 estado_disjuntor volta"),
+    (_EC, _NATUREZA, "def canal_da_natureza_x(chaves) -> str:\n",
+     T, ":: M02.consumidores_resolvem ::", "canal_da_natureza muda de nome (from pipeline import)"),
+    ("database_conexao.py", _TRANSF,
+     "        CREATE TABLE IF NOT EXISTS espelho_post(\n"
+     "            msg_id_dest INTEGER PRIMARY KEY,\n"
+     "            msg_id_espelho INTEGER NOT NULL, ts REAL NOT NULL);\n" + _TRANSF,
+     T, ":: M03.banco_novo_sem_as_tabelas ::", "a tabela espelho_post volta ao schema"),
+    ("database_manutencao.py", _RETENCAO,
+     '            db.execute("DELETE FROM espelho_post WHERE ts<?", (agora - 30 * 86400,))\n'
+     + _RETENCAO,
+     T, ":: M03.nenhum_sql_do_espelho_na_producao ::", "a retenção volta a citar espelho_post"),
+    (_EC, _NATUREZA, '_SEP = os.environ.get("CANAIS_SEPARADOS")\n\n\n' + _NATUREZA,
+     T, ":: M04.sem_leitura_da_variavel ::", "alguém volta a ler CANAIS_SEPARADOS"),
 ]
 
 

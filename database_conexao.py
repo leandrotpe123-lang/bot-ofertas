@@ -257,13 +257,6 @@ def _init_db():
             msg_id_dest INTEGER NOT NULL, identity TEXT NOT NULL,
             ts REAL NOT NULL,
             PRIMARY KEY(msg_id_dest, identity));
-        CREATE TABLE IF NOT EXISTS espelho_post(
-            msg_id_dest INTEGER PRIMARY KEY,
-            msg_id_espelho INTEGER NOT NULL, ts REAL NOT NULL);
-        CREATE TABLE IF NOT EXISTS espelho_apagando(
-            ger INTEGER PRIMARY KEY AUTOINCREMENT,
-            msg_id_espelho INTEGER NOT NULL UNIQUE, ts REAL NOT NULL,
-            feito INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS post_transferencia(
             antiga INTEGER PRIMARY KEY, canal TEXT NOT NULL, nova INTEGER,
             fase TEXT NOT NULL, assinatura TEXT NOT NULL, ts REAL NOT NULL,

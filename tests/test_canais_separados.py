@@ -25,7 +25,7 @@ test_espelho_cupons.publicados). Muda ONDE o post vive (pipeline.canais):
   C05  a conferência pergunta cada chave no canal onde o post vive
   C06  o comentário repassado responde o post no canal dele
   C07  a convergência não cruza canais: o produto com o cupom X não funde o
-       post do cupom X (com a regra desligada, funde — o controle)
+       post do cupom X (sem o canal de cupons ligado, funde — o controle)
   C08  db_mover_post: tudo que aponta para o post, numa transação, e fecha o
        diário da mudança (post_transferencia) junto; IDEMPOTENTE (repetido
        não muda nada; sem post na chave antiga, nada nasce na nova); com as
@@ -33,8 +33,8 @@ test_espelho_cupons.publicados). Muda ONDE o post vive (pipeline.canais):
   C09  mudar de canal sem prova de que o antigo saiu (pts_count 0): a cópia
        nova é retirada, o post fica onde estava e o diário fecha (a
        recuperação de cada falha: tests/test_transferencia_canal.py)
-  C10  o post antigo com cópia (nasceu nos dois canais) não muda de canal
-  C11  CANAIS_SEPARADOS=0: o modo anterior (principal + cópia)
+  [C10 e C11 saíram com o espelho, 16/12/2026: a exceção do post antigo
+   com cópia e o modo anterior CANAIS_SEPARADOS=0 não existem mais.]
   C12  a remoção do post do canal de cupons sai lá (anotada como do worker);
        sem o canal de cupons, a edição dele falha sem levantar
   C07b a convergência FUNDE dentro do canal de cupons (a releitura da
@@ -71,12 +71,12 @@ import test_espelho_cupons as E                                 # noqa: E402
 from _harness_e5 import rodar                                   # noqa: E402
 
 import config                                                   # noqa: E402
-from database import (db_espelho_get, db_espelho_set, db_get_post,  # noqa: E402
+from database import (db_get_post,  # noqa: E402
                       db_mover_post, db_registrar_post, db_transferencia,
                       db_transferencia_abrir, db_transferencias)
 from database_conexao import _db                                # noqa: E402
 from pipeline import (canais, convergencia, espelho_cupons, exclusao,  # noqa: E402
-                      origem, post_apagado, publicacao_aplicadores, saida, transferencia)
+                      origem, post_apagado, saida, transferencia)
 
 CANAL, PRINCIPAL = E.CANAL, E.GRUPO_DESTINO
 FADA_CUPONS = config.GRUPO_ID["fadadoscupons"]
@@ -300,12 +300,7 @@ def _convergir(separados):
         finally:
             convergencia.agendar_remocao = antes
         out["cupom"] = db_get_post(cupom)
-    sep = E.SEPARADOS
-    E.SEPARADOS = separados
-    try:
-        E.cenario(corpo)
-    finally:
-        E.SEPARADOS = sep
+    E.cenario(corpo, ligado=separados)      # sem o canal de cupons: sem a regra
     return out
 
 
@@ -427,26 +422,6 @@ def test_C09_mudar_sem_prova_fica_onde_estava(r):
     r.check(out["diario"] == [], "C09.o_diario_fecha", str(out["diario"]))
 
 
-# ── C10 ────────────────────────────────────────────────────────────
-def test_C10_post_antigo_com_copia_nao_muda_de_canal(r):
-    async def corpo(c):
-        db_espelho_set(321, 9)
-        r.check(publicacao_aplicadores._canal_alvo(321, ["shopee|url|" + M_1212])
-                == canais.PRINCIPAL, "C10.com_copia_fica_no_principal")
-        r.check(publicacao_aplicadores._canal_alvo(322, ["shopee|url|" + M_1212])
-                == canais.CUPONS, "C10.sem_copia_iria_para_o_de_cupons")
-        r.check(espelho_cupons.tem_copia(321) and not espelho_cupons.tem_copia(-321)
-                and db_espelho_get(321) == 9, "C10.tem_copia")
-        # o post do canal de cupons (com âncora da linha da Fada) nunca ganha
-        # cópia: nem a reconciliação começa
-        db_registrar_post(-321, ["mercadolivre|cup|PROMOML"], 4, "x", "mercadolivre", "a",
-                          time.time() + 3600, 0, exibidas=["mercadolivre|cup|PROMOML"])
-        espelho_cupons.conteudo(-321)
-        r.check(-321 not in espelho_cupons._pedidos and -321 not in espelho_cupons._cadeia,
-                "C10.conteudo_nao_agenda_para_o_post_de_la")
-    E.cenario(corpo)
-
-
 # ── C12 ────────────────────────────────────────────────────────────
 def test_C12_remocao_do_post_de_cupons_sai_la(r):
     import test_cupons_campanhas as K
@@ -473,25 +448,6 @@ def test_C12_remocao_do_post_de_cupons_sai_la(r):
     r.check(out["do_worker"], "C12.anotado_como_do_worker")
     r.check(out["edicao_sem_canal"] is not None and out["edicao_sem_canal"].ok is False,
             "C12.sem_o_canal_a_edicao_falha_sem_levantar", str(out["edicao_sem_canal"]))
-
-
-# ── C11 ────────────────────────────────────────────────────────────
-def test_C11_regra_desligada_volta_o_modo_anterior(r):
-    import test_cupons_campanhas as K
-
-    async def corpo(c):
-        await E.pub(K.psp_19170(), score=8)
-        await E.drenar()
-    sep = E.SEPARADOS
-    E.SEPARADOS = False
-    try:
-        c = E.cenario(corpo)
-    finally:
-        E.SEPARADOS = sep
-    principal, cupons = list(c.no_canal(PRINCIPAL).values()), list(c.no_canal(CANAL).values())
-    r.check(len(principal) == 1 and len(cupons) == 1
-            and principal[0].message == cupons[0].message, "C11.principal_e_copia",
-            f"{len(principal)} {len(cupons)}")
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -628,17 +584,11 @@ def _com_respostas(c):
     return respostas
 
 
-def _espelho_vazio():
-    with _db() as db:
-        return db.execute("SELECT COUNT(*) FROM espelho_post").fetchone()[0] == 0
-
-
 # ── C18 ────────────────────────────────────────────────────────────
 def test_C18_fluxo_completo_sem_espelho(r):
-    """CANAIS_SEPARADOS=1: publicar, EVOLUIR (edição) e responder — o produto
-    e a campanha de cupom tocam só o canal deles; nenhuma cópia nasce
-    (espelho_post vazio, nenhuma operação do espelho em curso) e nenhuma
-    mensagem nova sai no outro canal."""
+    """Publicar, EVOLUIR (edição) e responder — o produto e a campanha de
+    cupom tocam só o canal deles: nenhuma operação nem mensagem no outro
+    canal."""
     casos = {
         "produto": ([_produto(FADA_PROMOS, PRODUTO_15945), _produto(
             FADA_CUPONS, "🔥 Fone Bluetooth X — baixou\n\n💵 R$ 89\n\nhttps://s.shopee.com.br/1d")],
@@ -657,8 +607,7 @@ def test_C18_fluxo_completo_sem_espelho(r):
             respostas = _com_respostas(c)
             await saida.responder(chave, "Ainda tem!")
             await E.drenar()
-            out.update(chave=chave, respostas=respostas, espelho=_espelho_vazio(),
-                       cadeia=dict(espelho_cupons._cadeia), dono2=E.principal_de(c, msgs[1]))
+            out.update(chave=chave, respostas=respostas, dono2=E.principal_de(c, msgs[1]))
         c = E.cenario(corpo)
         t = f"C18.{nome}"
         edits = [op for op in c.ops_em(onde) if op[0] == "edit"]
@@ -669,8 +618,6 @@ def test_C18_fluxo_completo_sem_espelho(r):
                 f"{c.ops_em(onde)} {out['dono2']} {out['chave']}")
         r.check(out["respostas"] == [(onde, canais.real(out["chave"]))],
                 f"{t}.resposta_so_no_canal_do_post", str(out["respostas"]))
-        r.check(out["espelho"] and out["cadeia"] == {}, f"{t}.sem_copia_do_espelho",
-                f"{out['espelho']} {out['cadeia']}")
 
 
 # ── C19 ────────────────────────────────────────────────────────────

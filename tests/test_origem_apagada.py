@@ -17,7 +17,7 @@ nossos posts. A regra não depende da plataforma.)
 
 REGRA (decisão do Léo): sai quando TODAS as origens ligadas ao post
 foram apagadas; no mesmo instante; sem limite de idade além da
-retenção do vínculo (30 dias); também do canal de cupons.
+retenção do vínculo (30 dias).
 
     python tests/test_origem_apagada.py
 """
@@ -54,7 +54,7 @@ import plataformas                                             # noqa: E402
 from database import _init_db, db_get_post                     # noqa: E402
 from database_conexao import _db                               # noqa: E402
 from database_posts import db_desvincular_origem               # noqa: E402
-from pipeline import (convergencia, espelho_cupons, exclusao,  # noqa: E402
+from pipeline import (convergencia, exclusao,  # noqa: E402
                       origem, origem_apagada, publicacao)
 from pipeline import orchestrator_pipeline                      # noqa: E402
 from pipeline.completude import EventoRecuperado               # noqa: E402
@@ -162,25 +162,6 @@ class Cliente:
         if file is not None:
             file.write(b"x" * 4096)
         return "arquivo"
-
-
-class EspiaoCupons:
-    """Conta espelho_cupons.removido (o canal de cupons) sem alterá-lo."""
-
-    def __init__(self):
-        self.removidos = []
-        self._real = espelho_cupons.removido
-
-    def __call__(self, mid):
-        self.removidos.append(mid)
-        return self._real(mid)
-
-    def __enter__(self):
-        espelho_cupons.removido = self
-        return self
-
-    def __exit__(self, *a):
-        espelho_cupons.removido = self._real
 
 
 def _isolar_loop():
@@ -356,8 +337,9 @@ def test_02_despacho_real_so_fontes_e_so_canal(r):
 
 def test_03_ponta_a_ponta_pelo_despacho_real(r):
     """24548: fumotom 35488 publica (única origem); a exclusão chega pelo
-    despacho REAL → o post sai do canal e do de cupons, no banco fica
-    encerrado com remoção 'ok'."""
+    despacho REAL → o post sai do canal, no banco fica encerrado com remoção
+    'ok'. ([Limpeza, 16/12/2026] o espelho do canal de cupons saiu: só o
+    post sai, e a 03b — a cópia antiga saindo junto — saiu com ele.)"""
     s = {}
 
     async def corpo(c):
@@ -367,58 +349,12 @@ def test_03_ponta_a_ponta_pelo_despacho_real(r):
         s["vinc"] = vinculo(FUMOTOM, 35488)
         tc = _tc()
         origem_apagada.instalar(tc, [FUMOTOM_ENT])
-        with EspiaoCupons() as esp:
-            await tc._dispatch_update(_upd_canal(FUMOTOM_ID, [35488]))
-            await drenar()
-        s["cupons"] = esp.removidos
+        await tc._dispatch_update(_upd_canal(FUMOTOM_ID, [35488]))
+        await drenar()
     c = cenario(corpo)
     post = s["post"]
     r.check(s["vinc"] == post, "03.vinculo_no_nascimento", str(s))
     r.check(c.deletes == [post], "03.apagado_no_canal", str(c.deletes))
-    r.check(s["cupons"] == [post], "03.apagado_no_canal_de_cupons", str(s["cupons"]))
-
-
-def test_03b_post_antigo_com_copia_sai_do_canal_de_cupons(r):
-    """[Canais] Com a regra dos canais LIGADA: o post que nasceu nos DOIS
-    canais antes da separação (tem a cópia gravada) e cuja fonte apagou sai
-    do principal, e a cópia sai do canal de cupons, como sempre."""
-    import os
-    from database import db_espelho_set
-    from pipeline import espelho_cupons
-    s = {}
-
-    async def corpo(c):
-        antes = {k: os.environ.get(k) for k in ("CANAL_CUPONS", "CANAIS_SEPARADOS")}
-        os.environ.update(CANAL_CUPONS="FullPromotionCupons", CANAIS_SEPARADOS="1")
-        espelho_cupons.iniciar()
-        try:
-            await _corpo_03b(c)
-        finally:
-            await espelho_cupons.encerrar()
-            for k, v in antes.items():
-                if v is None:
-                    os.environ.pop(k, None)
-                else:
-                    os.environ[k] = v
-            espelho_cupons.iniciar()
-
-    async def _corpo_03b(c):
-        n = produto(FUMOTOM, T_24548, _pid("t03b"), msg_id=35489)
-        await publicar(n)
-        s["post"] = c.criados[0]
-        db_espelho_set(s["post"], 9001)              # a cópia de antes da separação
-        tc = _tc()
-        origem_apagada.instalar(tc, [FUMOTOM_ENT])
-        with EspiaoCupons() as esp:
-            await tc._dispatch_update(_upd_canal(FUMOTOM_ID, [35489]))
-            await drenar()
-        s["cupons"] = esp.removidos
-    c = cenario(corpo)
-    post = s["post"]
-    # o post sai do principal e a cópia (9001) sai do canal de cupons
-    r.check(sorted(c.deletes) == sorted([post, 9001]), "03b.apagado_nos_dois_canais",
-            str(c.deletes))
-    r.check(s["cupons"] == [post], "03b.copia_sai_do_canal_de_cupons", str(s["cupons"]))
     e = db_get_post(post)
     r.check(e["delete_status"] == "ok" and e["janela_fim"] <= time.time()
             and e["fused_into"] is None, "03.encerrado_no_banco", str(e))

@@ -35,11 +35,6 @@ async def _marcar(msg_id: int):
                 g._IDS_PROC.pop()
 
 
-async def _foi_processado(msg_id: int) -> bool:
-    async with g._IDS_LOCK:
-        return msg_id in g._IDS_PROC
-
-
 _MAX_SALTOS_FUSAO = 3
 
 

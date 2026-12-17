@@ -34,11 +34,10 @@ CONTRATO DE AQUISIÇÃO — uma operação de saída, UMA aquisição:
   de dentro de outra pública):
       _enviar_msg
       editar_msg
-      editar_por_id               (herdada; mesma família de editar_msg)
       _substituir_post_com_midia
       apagar_post                 ([Frente 8] remoção do post fundido)
       responder                   ([Comentários] resposta ao post do canal)
-      operar                      ([Cupons] uma operação com nova tentativa)
+      operar                      (uma operação com nova tentativa)
       ler_em, ler_ids, copiar_para, apagar_em, recentes
                                   ([Canais] a mudança de canal — cada uma é
                                    UMA operação por `operar`; quem encadeia
@@ -49,12 +48,8 @@ CONTRATO DE AQUISIÇÃO — uma operação de saída, UMA aquisição:
       _editar_inner_no_sem
       _substituir_inner_no_sem
 
-  [Cupons] pipeline.espelho_cupons NÃO adquire o semáforo: toda operação
-  dele no Telegram passa por `operar` (UMA aquisição por tentativa;
-  FloodWait e falha de conexão esperam FORA dela). A `op` pode chamar
-  _enviar_msg_no_sem / _editar_inner_no_sem com destino= o canal de
-  cupons — mesma regra, nunca aninhada, nunca de dentro de outra pública.
-  Nenhum outro módulo adquire o _SEM_ENVIO.
+  `operar`: UMA aquisição por tentativa; FloodWait e falha de conexão
+  esperam FORA dela. Nenhum outro módulo adquire o _SEM_ENVIO.
 
 [Canais, 15/12/2026] O post vive no principal OU no canal de cupons
 (pipeline.canais): `msg_id_dest` das rotinas do POST é a CHAVE do post —
@@ -63,10 +58,7 @@ ela vira (canal, id da mensagem). ANTES de qualquer operação no post
 (edição, resposta, substituição, remoção), a ROTA é preparada
 (`_rota`: pipeline.transferencia.preparar, fora do semáforo): a mudança de
 canal em aberto vai ao desfecho que diz onde a mensagem está; rota incerta
-→ a operação não sai (falha como falharia sem o canal). As rotinas com
-`destino=` explícito
-(o espelho das cópias antigas, pipeline.espelho_cupons) seguem recebendo o
-id real da cópia, sem rota e sem log, como sempre.
+→ a operação não sai (falha como falharia sem o canal).
 
 asyncio.Semaphore NÃO é reentrante — e com 3 vagas a reentrada não
 falha na hora: ela só trava quando 3 tarefas estiverem aninhadas ao
@@ -89,15 +81,6 @@ from logger import log_out
 from pipeline import apagados_pelo_worker, canais
 from pipeline.mensagem_montada import MensagemMontada
 
-
-class _Mudo:
-    """Logger que não escreve: as rotinas de envio/edição servem também
-    ao canal de cupons (destino=), que não loga."""
-    def __getattr__(self, _nome):
-        return lambda *a, **k: None
-
-
-_SEM_LOG = _Mudo()
 
 # Legenda de mídia no Telegram. Texto maior sai como foto sem legenda e,
 # em seguida, o texto numa mensagem própria (é essa que se devolve).
@@ -129,41 +112,36 @@ class ResultadoEdicao(NamedTuple):
 
 # ── Envio ─────────────────────────────────────────────────────────
 async def _enviar_msg_no_sem(texto: str, img, *,
-                             destino=GRUPO_DESTINO, logar=None) -> object:
+                             destino=GRUPO_DESTINO) -> object:
     """Envia SEM adquirir _SEM_ENVIO. Use APENAS de dentro de uma
     função pública que já segura o semáforo.
 
     Os fallbacks internos (send_file+caption → send_file sem caption →
     send_message) fazem parte DESTA operação e ficam sob a mesma vaga.
 
-    `destino` — o canal de cupons usa a MESMA rotina (publicação
-    simultânea, pipeline.espelho_cupons). Default: o canal principal.
-    Só o canal principal loga — e o POST do canal de cupons (`logar=True`,
-    pipeline.canais); a cópia antiga não."""
+    `destino`: o canal onde o post nasce (pipeline.canais). Default: o
+    canal principal."""
     from client import client
-    if logar is None:
-        logar = destino == GRUPO_DESTINO
-    log = log_out if logar else _SEM_LOG
     if img:
         if len(texto) <= LIMITE_LEGENDA:
             try:
                 return await client.send_file(destino, img, caption=texto,
                                               parse_mode="md", force_document=False)
             except Exception as e:
-                log.warning(f"⚠️ send_file+caption: {e}")
+                log_out.warning(f"⚠️ send_file+caption: {e}")
                 try:
                     await client.send_file(destino, img, force_document=False)
                     return await client.send_message(destino, texto,
                                                      parse_mode="md", link_preview=True)
                 except Exception as e2:
-                    log.warning(f"⚠️ send_file sem caption: {e2}")
+                    log_out.warning(f"⚠️ send_file sem caption: {e2}")
         else:
             try:
                 await client.send_file(destino, img, force_document=False)
                 return await client.send_message(destino, texto,
                                                  parse_mode="md", link_preview=False)
             except Exception as e:
-                log.warning(f"⚠️ send_file longo: {e}")
+                log_out.warning(f"⚠️ send_file longo: {e}")
     return await client.send_message(destino, texto,
                                      parse_mode="md", link_preview=True)
 
@@ -225,7 +203,7 @@ async def _enviar_msg(texto: str, img, *, canal: str = canais.PRINCIPAL) -> obje
     duas ao mesmo tempo, nunca aninhadas."""
     destino = _destino_do_canal(canal)
     async with config._SEM_ENVIO:
-        return await _enviar_msg_no_sem(texto, img, destino=destino, logar=True)
+        return await _enviar_msg_no_sem(texto, img, destino=destino)
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -239,13 +217,11 @@ async def _enviar_msg(texto: str, img, *, canal: str = canais.PRINCIPAL) -> obje
 async def _editar_inner_no_sem(msg_id_dest: int, texto_novo: str,
                                 imagem_nova=None,
                                 exigir_imagem: bool = False,
-                                trocar_midia: bool = True,
-                                *, destino=None) -> ResultadoEdicao:
+                                trocar_midia: bool = True) -> ResultadoEdicao:
     """Edita mensagem sem adquirir _SEM_ENVIO. Use APENAS dentro de
-    funções que já seguram o semáforo. `destino` None (default): a
-    mensagem do POST `msg_id_dest` (a chave), no canal onde ele vive
-    (pipeline.canais) — loga e, sumida, pede a conferência. Explícito: a
-    cópia antiga do canal de cupons (o id real dela), sem log.
+    funções que já seguram o semáforo. A mensagem do POST `msg_id_dest`
+    (a chave), no canal onde ele vive (pipeline.canais); sumida, pede a
+    conferência.
 
     Com exigir_imagem=True, se a edição COM imagem falhar (post nasceu
     sem mídia), devolve False SEM editar só o texto, para o chamador cair
@@ -273,15 +249,12 @@ async def _editar_inner_no_sem(msg_id_dest: int, texto_novo: str,
     (política de mídia) é quem deve impedir essa combinação."""
     from client import client
     chave_post = msg_id_dest
-    do_post = destino is None or destino == GRUPO_DESTINO
-    if destino is None:
-        try:
-            destino = _destino_do_post(chave_post)
-        except RuntimeError as e:
-            log_out.error(f"❌ edit post:{chave_post}: {e}")
-            return ResultadoEdicao(False, False)
-        msg_id_dest = canais.real(chave_post)
-    log = log_out if do_post else _SEM_LOG
+    try:
+        destino = _destino_do_post(chave_post)
+    except RuntimeError as e:
+        log_out.error(f"❌ edit post:{chave_post}: {e}")
+        return ResultadoEdicao(False, False)
+    msg_id_dest = canais.real(chave_post)
     # A mídia só entra na chamada se houver AUTORIZAÇÃO e imagem.
     midia = imagem_nova if trocar_midia else None
     for t in range(1, 4):
@@ -303,7 +276,7 @@ async def _editar_inner_no_sem(msg_id_dest: int, texto_novo: str,
                     raise                   # [Frente M] tratado abaixo (G3)
                 except Exception as e_img:
                     if exigir_imagem:
-                        log.info(
+                        log_out.info(
                             f"🖼 imagem não entrou (post sem mídia) "
                             f"dest_id={chave_post}: {e_img}"
                         )
@@ -317,7 +290,7 @@ async def _editar_inner_no_sem(msg_id_dest: int, texto_novo: str,
                     destino, msg_id_dest, texto_novo,
                     parse_mode="md",
                 )
-            log.info(f"✏️ Editado | dest_id={chave_post}")
+            log_out.info(f"✏️ Editado | dest_id={chave_post}")
             return ResultadoEdicao(True, midia_aplicada)
         except MessageNotModifiedError:
             # Nada mudou no destino — conservadoramente, a mídia NÃO
@@ -325,26 +298,21 @@ async def _editar_inner_no_sem(msg_id_dest: int, texto_novo: str,
             return ResultadoEdicao(True, False)
         except FloodWaitError as e:
             if e.seconds > 120:
-                log.warning(
+                log_out.warning(
                     f"⚠️ FloodWait longo {e.seconds}s — abortando edição"
                 )
                 return ResultadoEdicao(False, False)
             await asyncio.sleep(e.seconds)
-        except MessageIdInvalidError as e:
+        except MessageIdInvalidError:
             # [Frente M] O Telegram não acha a mensagem. NÃO prova que o
-            # dono apagou: no canal principal, para as tentativas e pede a
-            # conferência por id (pipeline.post_apagado), que é quem decide.
-            # O canal de cupons segue o caminho de sempre (nunca suspeita).
-            if do_post:
-                log.warning(f"⚠️ [EDIT_POST_SUMIU] dest_id={chave_post} — "
+            # dono apagou: para as tentativas e pede a conferência por id
+            # (pipeline.post_apagado), que é quem decide.
+            log_out.warning(f"⚠️ [EDIT_POST_SUMIU] dest_id={chave_post} — "
                             f"sem novas tentativas; conferência por id agendada")
-                apagados_pelo_worker.suspeitar(chave_post, "EDICAO")
-                return ResultadoEdicao(False, False)
-            log.error(f"❌ edit t={t}: {e}")
-            if t < 3:
-                await asyncio.sleep(2 ** t)
+            apagados_pelo_worker.suspeitar(chave_post, "EDICAO")
+            return ResultadoEdicao(False, False)
         except Exception as e:
-            log.error(f"❌ edit t={t}: {e}")
+            log_out.error(f"❌ edit t={t}: {e}")
             if t < 3:
                 await asyncio.sleep(2 ** t)
     return ResultadoEdicao(False, False)
@@ -374,27 +342,13 @@ async def editar_msg(msg_id_dest: int, texto_novo: str,
         )
 
 
-async def editar_por_id(msg_id_dest: int, texto_novo: str,
-                        imagem_nova=None) -> ResultadoEdicao:
-    """Versão pública (com semáforo) pra callers externos que não
-    seguram _SEM_ENVIO. Delega pra _editar_inner_no_sem. [Canais] A rota
-    é preparada antes; incerta, a edição falha sem sair."""
-    if not await _rota(msg_id_dest):
-        log_out.error(f"❌ edit post:{msg_id_dest}: rota incerta (mudança de canal em aberto)")
-        return ResultadoEdicao(False, False)
-    async with config._SEM_ENVIO:
-        return await _editar_inner_no_sem(
-            msg_id_dest, texto_novo, imagem_nova
-        )
-
-
 def exclusao_provada(resultado) -> bool:
     """[Frente M] Telethon 1.45.0, canal: delete_messages devolve
     [AffectedMessages] (um por bloco de 100); pts_count = quantas o Telegram
     apagou DE FATO. Só pts_count > 0 prova a exclusão. 0 (a mensagem já não
     existia: o dono apagou), lista vazia ou formato desconhecido não provam
-    nada. Regra ÚNICA de prova de exclusão: a substituição do principal e o
-    canal de cupons (pipeline.espelho_cupons) usam esta."""
+    nada. Regra ÚNICA de prova de exclusão: a substituição do post e a
+    mudança de canal (pipeline.transferencia) usam esta."""
     if not isinstance(resultado, (list, tuple)) or not resultado:
         return False
     total = 0
@@ -473,7 +427,7 @@ async def _substituir_inner_no_sem(
         for t in range(1, 4):
             try:
                 sent = await _enviar_msg_no_sem(montada.texto, montada.imagem,
-                                                destino=destino, logar=True)
+                                                destino=destino)
                 break
             except FloodWaitError as e:
                 if e.seconds > 60:
@@ -563,8 +517,7 @@ def _midia_copiavel(mensagem):
 
 async def _copiar_para(c, destino, mensagem):
     """Cópia fiel do que está no ar: texto cru + entidades de formatação
-    (parse_mode=None) e a mídia por referência, sem novo upload — a mesma
-    regra da cópia do canal de cupons (pipeline.espelho_cupons._copiar)."""
+    (parse_mode=None) e a mídia por referência, sem novo upload."""
     midia = _midia_copiavel(mensagem)
     if midia is not None:
         return await c.send_file(
@@ -613,9 +566,8 @@ async def recentes(canal: str, limite: int):
 
 
 # ─────────────────────────────────────────────────────────────────
-# [Cupons] Uma operação no Telegram com nova tentativa. O canal de cupons
-# (pipeline.espelho_cupons) não adquire o _SEM_ENVIO: cada operação dele
-# passa por aqui. Veio de espelho_cupons._io sem alterar uma linha.
+# Uma operação no Telegram com nova tentativa (as leituras, a cópia e a
+# exclusão da mudança de canal — pipeline.transferencia — passam por aqui).
 # ─────────────────────────────────────────────────────────────────
 _TENTATIVAS = 3           # por operação, só para falha transitória
 _FLOOD_MAX_S = 300        # FloodWait acima disso: a operação é abandonada

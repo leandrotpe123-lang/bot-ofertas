@@ -31,12 +31,14 @@ tem de ser decidida (manter o contexto vazio ou copiar um de referência).
   T04  os callbacks de término (add_done_callback rodam no contexto de quem
        os registrou) só limpam estrutura
   T05  dinâmico: com o pedido transitório aberto em quem cria, a remoção da
-       fusão (convergencia) e a operação do canal de cupons (espelho_cupons)
-       NÃO o veem; controle positivo: uma task comum o vê
+       fusão (convergencia) NÃO o vê; controle positivo: uma task comum o vê
+       ([Limpeza, 16/12/2026] as tarefas do espelho do canal de cupons saíram
+       com ele)
   T06  ingestão: o padrão de URL é o histórico; texto_de/links_de/ingerir
        iguais às expressões originais num corpus de casos de borda
   T07  desligamento (main._encerrar): drain → conferência do destino →
-       frente M (post_apagado) → canal de cupons → HTTP → Telegram → banco;
+       frente M (post_apagado) → HTTP → Telegram → banco (o encerramento do
+       espelho saiu com ele);
        post_apagado.encerrar fecha a admissão, aguarda com prazo e cancela
        aguardando; agendar/suspeito recusam depois do encerramento
   T08  admissão da fila: cheia (200) recusa com o aviso de sempre;
@@ -88,7 +90,7 @@ import globals as g                                              # noqa: E402
 import plataformas                                               # noqa: E402
 import transitorio                                               # noqa: E402
 from database import _init_db                                    # noqa: E402
-from pipeline import convergencia, espelho_cupons, identidade, ingestao  # noqa: E402
+from pipeline import convergencia, identidade, ingestao  # noqa: E402
 from pipeline import orchestrator_fila, post_apagado             # noqa: E402
 from pipeline.completude import EventoRecuperado                 # noqa: E402
 
@@ -143,7 +145,6 @@ def _contexto_vazio(call):
 # T01 — fábricas independentes: contexto vazio
 # ─────────────────────────────────────────────────────────────────
 _FABRICAS = (("pipeline/convergencia.py", "agendar_remocao", "_remover"),
-             ("pipeline/espelho_cupons.py", "_tarefa", "_protegido"),
              ("pipeline/post_apagado.py", "agendar", "apagados"),
              ("pipeline/post_apagado.py", "agendar_copias", "copias_apagadas"),
              ("pipeline/post_apagado.py", "iniciar_conferencia", "_laco"),
@@ -238,12 +239,6 @@ _INVENTARIO = {
     ("pipeline/origem_apagada.py", "agendar", "add_done_callback"): "CALLBACK: _TAREFAS.discard",
     ("pipeline/convergencia.py", "agendar_remocao", "create_task"): "INDEPENDENTE: contexto vazio",
     ("pipeline/convergencia.py", "agendar_remocao", "add_done_callback"): "CALLBACK: _EM_CURSO.pop",
-    ("pipeline/espelho_cupons.py", "_tarefa", "create_task"): "INDEPENDENTE: contexto vazio",
-    ("pipeline/espelho_cupons.py", "_tarefa", "add_done_callback"): "CALLBACK: _tarefas.discard",
-    ("pipeline/espelho_cupons.py", "_encadear", "add_done_callback"): "CALLBACK: _cadeia.pop",
-    ("pipeline/espelho_cupons.py", "_aguardar", "wait"): "AGUARDADA: a operação anterior do post",
-    ("pipeline/espelho_cupons.py", "encerrar", "wait"): "shutdown: o que já está em curso (aguardado)",
-    ("pipeline/espelho_cupons.py", "encerrar", "gather"): "shutdown: o que já está em curso (aguardado)",
     # [Frente M] post apagado à mão pelo dono: handler do destino e conferência
     ("pipeline/post_apagado.py", "agendar", "create_task"): "INDEPENDENTE: contexto vazio (handler do destino)",
     ("pipeline/post_apagado.py", "agendar", "add_done_callback"): "CALLBACK: _TAREFAS.discard",
@@ -470,7 +465,7 @@ def test_t03_a_unica_contextvar_e_o_pedido_transitorio(r):
     r.check(citacoes == {"transitorio.py"}, "T03.contextvar_so_citada_em_transitorio",
             f"ContextVar citada fora de transitorio: {_REAVALIAR} — {sorted(citacoes)}")
     r.check(importadores == {"pipeline/comentarios.py", "pipeline/convergencia.py",
-                             "pipeline/curadoria.py", "pipeline/espelho_cupons.py",
+                             "pipeline/curadoria.py",
                              "pipeline/post_apagado.py", "pipeline/reinjecao.py",
                              "transitorio.py"},
             "T03.importadores_de_contextvars_lista_fechada",
@@ -505,7 +500,7 @@ def test_t04_callbacks_de_termino_so_limpam_estrutura(r):
             arg = c.args[0] if c.args else None
             if not _so_limpa_estrutura(arg):
                 ruins.append((rel, dono, ast.unparse(arg)[:80] if arg is not None else "?"))
-    r.check(len(sitios) == 12 and ruins == [], "T04.callbacks_so_limpam_estrutura",
+    r.check(len(sitios) == 10 and ruins == [], "T04.callbacks_so_limpam_estrutura",
             f"sitios={len(sitios)} ruins={ruins}")
 
 
@@ -527,10 +522,9 @@ def test_t05_independente_nao_herda_o_pedido_transitorio(r):
         convergencia._remover = remover_falso
         try:
             convergencia.agendar_remocao(987654321, "FUSAO")
-            t_esp = espelho_cupons._tarefa(sonda("espelho_cupons"))
             t_comum = asyncio.get_running_loop().create_task(sonda("controle"))
             await asyncio.gather(convergencia._EM_CURSO.get(987654321) or asyncio.sleep(0),
-                                 t_esp, t_comum)
+                                 t_comum)
         finally:
             convergencia._remover = orig
             convergencia._EM_CURSO.pop(987654321, None)
@@ -540,8 +534,6 @@ def test_t05_independente_nao_herda_o_pedido_transitorio(r):
             str(vistos))
     r.check("convergencia" in vistos and vistos["convergencia"] is None,
             "T05.remocao_da_fusao_sem_o_pedido", str(vistos))
-    r.check("espelho_cupons" in vistos and vistos["espelho_cupons"] is None,
-            "T05.canal_de_cupons_sem_o_pedido", str(vistos))
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -630,7 +622,7 @@ def test_t07_encerramento_da_frente_m_antes_dos_recursos(r):
     """As tasks independentes da frente M (handler do destino e suspeitas,
     em post_apagado._TAREFAS) têm encerramento próprio: main._encerrar
     chama post_apagado.encerrar() depois do drain e da conferência
-    cancelada e ANTES do canal de cupons, do HTTP, do Telegram e do banco
+    cancelada e ANTES do HTTP, do Telegram e do banco
     — nenhuma task da frente M usa recurso depois do teardown. E o
     encerrar fecha a admissão, aguarda com prazo e cancela aguardando."""
     corpo = _funcao("main.py", "_encerrar").body
@@ -652,9 +644,10 @@ def test_t07_encerramento_da_frente_m_antes_dos_recursos(r):
     i_http = idx(chama("cliente_http._http_session.close"))
     i_tg = idx(chama("client.disconnect"))
     i_db = idx(chama("_fechar_db"))
-    r.check(0 <= i_aborta < i_conf < i_m < i_esp < i_http < i_tg < i_db,
-            "T07.ordem_drain_conferencia_frente_m_espelho_http_telegram_banco",
-            str((i_aborta, i_conf, i_m, i_esp, i_http, i_tg, i_db)))
+    r.check(0 <= i_aborta < i_conf < i_m < i_http < i_tg < i_db,
+            "T07.ordem_drain_conferencia_frente_m_http_telegram_banco",
+            str((i_aborta, i_conf, i_m, i_http, i_tg, i_db)))
+    r.check(i_esp == -1, "T07.sem_encerramento_do_espelho", str(i_esp))
     r.check(i_m >= 0 and isinstance(corpo[i_m], ast.Try), "T07.encerrar_frente_m_contido_em_try")
     enc = _funcao("pipeline/post_apagado.py", "encerrar")
     txt = ast.unparse(enc)

@@ -1,7 +1,7 @@
 # pipeline/assunto_especie.py — ESPÉCIE DO ASSUNTO DO POST
 #
 # Responsabilidade ÚNICA: dado o texto, dizer QUE ESPÉCIE de assunto
-# o post tem — cupom, cashback, evento/campanha, lista de cupons.
+# o post tem — cupom ou cashback.
 # Opera sobre o título, as primeiras linhas e os 200 chars iniciais.
 #
 # NÃO descreve o que a oferta oferece (benefício, tema, preço de
@@ -15,9 +15,7 @@
 from __future__ import annotations
 
 import re
-from typing import Optional
 
-from pipeline.estado_evento import _KW_EVENTO
 from utils.cupom import _KW_CUPOM, linha_declara_cupom, linha_e_item_de_cupom
 
 # ─────────────────────────────────────────────────────────────────
@@ -29,17 +27,6 @@ _RE_TITULO_CUPOM = re.compile(
 )
 _RE_TITULO_CASHBACK = re.compile(
     r'\b(?:cashback|cash\s*back)\b',
-    re.I,
-)
-_RE_PCT = re.compile(r'(\d{1,2})\s*%')
-
-# Resíduo NOMEADO de calendário comercial — fronteira explícita.
-# NÃO pertence à família interativa canônica (_KW_EVENTO, dono:
-# pipeline.estado_evento) e NÃO deve subir para lá: no canônico,
-# este vocabulário furaria a saturação e mudaria títulos no pico
-# comercial. Serve apenas ao gate/chave de identidade de campanha.
-_RE_CALENDARIO_COMERCIAL = re.compile(
-    r'\b(?:black\s*friday|esquenta)\b',
     re.I,
 )
 
@@ -224,42 +211,6 @@ def _eh_post_cashback(texto: str, tem_sinal_cashback: bool) -> bool:
     return tem_sinal_cashback
 
 
-def _eh_post_evento(texto: str, tem_host_campanha: bool) -> bool:
-    """
-    Detecta evento/campanha/roleta (sem ASIN, sem cupom claro).
-
-    CONSUMO DE IDENTIDADE DERIVADA:
-      Esta função NÃO reinterpreta o mapa de URLs. A identidade de
-      campanha é derivada pela normalização — autoridade única dessa
-      derivação — sobre as URLs afiliadas LONGAS, antes do
-      encurtamento terminal. A deduplicação apenas consome o campo
-      derivado tem_host_campanha.
-
-    A detecção combina dois sinais independentes:
-      - vocabulário de evento no texto, em duas famílias nomeadas:
-        a interativa canônica (_KW_EVENTO, dono: estado_evento) e o
-        resíduo local de calendário comercial — classificação de
-        conteúdo, legítima nesta camada por operar sobre o texto;
-      - presença de host de campanha: consumida do campo derivado.
-    """
-    if _KW_EVENTO.search(texto[:200]):
-        return True
-    if _RE_CALENDARIO_COMERCIAL.search(texto[:200]):
-        return True
-    return tem_host_campanha
-
-
-def _extrair_pct_cashback(texto: str) -> str:
-    """Extrai o percentual de cashback (ex: '30' de 'cashback 30%')."""
-    primeiras = " ".join(texto.split("\n")[:5])
-    m = _RE_PCT.search(primeiras)
-    return m.group(1) if m else ""
-
-def eh_lista_cupons(texto: str, codigos=()) -> bool:
-    """O post é uma LISTA de cupons (2+ linhas de item de cupom)?"""
-    return _eh_lista_cupons(texto, codigos)
-
-
 def eh_post_cupom(texto: str, codigos=()) -> bool:
     """O assunto do post é um CUPOM (código promocional)? `codigos`: os
     T0 da mensagem (ver _eh_post_cupom)."""
@@ -269,22 +220,3 @@ def eh_post_cupom(texto: str, codigos=()) -> bool:
 def eh_post_cashback(texto: str, tem_sinal_cashback: bool) -> bool:
     """O assunto do post é CASHBACK (sem cupom code)?"""
     return _eh_post_cashback(texto, tem_sinal_cashback)
-
-
-def eh_post_evento(texto: str, tem_host_campanha: bool) -> bool:
-    """O assunto do post é uma CAMPANHA/EVENTO?"""
-    return _eh_post_evento(texto, tem_host_campanha)
-
-
-def extrair_pct_cashback(texto: str) -> str:
-    """Percentual de cashback nas 5 primeiras linhas ('30' de '30%')."""
-    return _extrair_pct_cashback(texto)
-
-
-def buscar_calendario_comercial(texto: str) -> Optional[re.Match]:
-    """Match do vocabulário de calendário comercial (black friday /
-    esquenta) nos 200 primeiros chars. Devolve o MATCH — o consumidor
-    precisa da posição (.start()) para ordenar candidatos —, nunca a
-    regex, que permanece interna a este módulo."""
-    return _RE_CALENDARIO_COMERCIAL.search(texto[:200])
-

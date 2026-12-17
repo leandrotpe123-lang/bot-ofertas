@@ -42,7 +42,6 @@ def db_limpar():
             db.execute("DELETE FROM cupom_idx    WHERE ts<?", (agora - 30 * 86400,))
             db.execute("DELETE FROM origem_post  WHERE ts<?", (agora - 30 * 86400,))
             db.execute("DELETE FROM post_exibida WHERE ts<?", (agora - 30 * 86400,))
-            db.execute("DELETE FROM espelho_post WHERE ts<?", (agora - 30 * 86400,))
             db.execute("DELETE FROM conflito_estrutural WHERE ts<?", (agora - 30 * 86400,))
             # Curadoria: a janela é de minutos; 1 dia de aval e 3 de
             # retida bastam para diagnóstico ("por que não passou?").

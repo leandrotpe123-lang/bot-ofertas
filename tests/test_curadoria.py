@@ -1004,9 +1004,13 @@ def test_19_main(r):
 
     def idx(trecho):
         return next(i for i, c in enumerate(txt) if trecho in c)
+    # [Limpeza, 16/12/2026] o espelho do canal de cupons (e o encerramento
+    # dele) saiu; a ordem do resto não muda
     r.check(idx("post_apagado.encerrar") < idx("curadoria.encerrar")
-            < idx("espelho_cupons.encerrar") < idx("cliente_http._http_session.close")
+            < idx("cliente_http._http_session.close")
             < idx("client.disconnect") < idx("_fechar_db"), "19.encerra_antes_dos_recursos")
+    r.check(not any("espelho_cupons" in c for c in txt), "19.sem_encerramento_do_espelho",
+            str([c for c in txt if "espelho_cupons" in c]))
 
 
 def test_21_edicao_que_troca_o_produto(r):

@@ -19,8 +19,8 @@
 #     locks de origem e identidade. A primeira publicação de uma oferta
 #     sem família viva não dispara nada.
 #
-# _marcar e _foi_processado NÃO são reexportados: são contrato
-# interno da camada, não público.
+# _marcar NÃO é reexportado: é contrato interno da camada, não
+# público.
 from __future__ import annotations
 import contextlib
 import time

@@ -89,8 +89,8 @@ MUTACOES = [
      "    import importlib\n"
      '    importlib.import_module(".montagem", "pipeline")\n',
      T, ":: M01.so_quem_monta_importa_a_montagem ::", "post_apagado, importlib relativo em função"),
-    ("pipeline/comentarios.py", "from typing import Optional, Sequence\n",
-     "from typing import Optional, Sequence\n"
+    ("pipeline/comentarios.py", "from typing import Optional\n",
+     "from typing import Optional\n"
      "from importlib import import_module as carregar\n\n\n"
      "def _recarregar_montagem():\n"
      '    return carregar("pipeline.montagem")\n',
@@ -127,15 +127,16 @@ MUTACOES = [
     # ── importados sozinhos, sem a renderização
     (C, _TYPING, _TYPING + "\nfrom pipeline import montagem_texto  # noqa: F401\n",
      T, ":: M06.mensagem_montada_sem_a_renderizacao ::", "o contrato não carrega o texto"),
-    (SA, "from pipeline import apagados_pelo_worker\n",
-     "from pipeline import apagados_pelo_worker\nfrom pipeline import papel  # noqa: F401\n",
+    (SA, "from pipeline import apagados_pelo_worker, canais\n",
+     "from pipeline import apagados_pelo_worker, canais\nfrom pipeline import papel  # noqa: F401\n",
      T, ":: M06.saida_sem_a_renderizacao ::", "saida não carrega a renderização"),
-    ("pipeline/convergencia.py", "from pipeline import espelho_cupons, exclusao, familia, saida\n",
-     "from pipeline import espelho_cupons, exclusao, familia, saida\n"
+    ("pipeline/convergencia.py",
+     "from pipeline import espelho_cupons, exclusao, familia, saida, transferencia\n",
+     "from pipeline import espelho_cupons, exclusao, familia, saida, transferencia\n"
      "from pipeline import montagem_texto  # noqa: F401\n",
      T, ":: M06.convergencia_sem_a_renderizacao ::", "convergencia não carrega a renderização"),
-    ("pipeline/espelho_cupons.py", "from pipeline import familia, saida\n",
-     "from pipeline import familia, saida\nfrom pipeline import montagem_imagem  # noqa: F401\n",
+    ("pipeline/espelho_cupons.py", "from pipeline import canais, familia\n",
+     "from pipeline import canais, familia\nfrom pipeline import montagem_imagem  # noqa: F401\n",
      T, ":: M06.espelho_cupons_sem_a_renderizacao ::", "espelho_cupons não carrega a renderização"),
     # ── o processo da produção
     (MO, _DO_CONTRATO, _SUBCLASSE,

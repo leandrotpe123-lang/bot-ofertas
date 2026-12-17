@@ -489,9 +489,8 @@ def db_silenciar_post_apagado(dest: int, agora: float) -> str:
     """[Frente M] O DONO apagou o post `dest` do canal e não há post vivo da
     mesma campanha para recebê-lo (com post que ficou, o caminho é a fusão:
     db_fundir_posts). Numa transação só, se o post está vivo e não foi
-    fundido nem encerrado: marca a remoção física 'pendente' (o espelho do
-    canal de cupons sai pelo caminho de sempre) e apaga a composição
-    EXIBIDA — nada dele está no ar, e a convergência só enxerga o que é
+    fundido nem encerrado: marca a remoção física 'pendente' e apaga a
+    composição EXIBIDA — nada dele está no ar, e a convergência só enxerga o que é
     exibido. A vida, as âncoras (oferta_index) e o vínculo de origem NÃO
     mudam: até o fim da vida ele segue dono da identidade, e a publicação
     absorve o que chegar para ele sem tocar o canal (pipeline.publicacao).
@@ -500,7 +499,7 @@ def db_silenciar_post_apagado(dest: int, agora: float) -> str:
     Devolve:
       "silenciado"   apagado do ar, dono da identidade até o fim da vida;
       "ja_removido"  fundido, encerrado ou com remoção já marcada;
-      "fora_da_vida" a vida já tinha acabado: só marca a remoção (espelho);
+      "fora_da_vida" a vida já tinha acabado: só marca a remoção;
       "sem_post"     o post não está no banco;
       "erro"         nada mudou (rollback)."""
     try:
@@ -515,8 +514,8 @@ def db_silenciar_post_apagado(dest: int, agora: float) -> str:
                 elif pe[0] is not None or pe[1] is not None:
                     res = "ja_removido"
                 elif float(pe[2] or 0.0) <= agora:
-                    # vida já acabou: nada a esquecer, mas o espelho sai
-                    # junto (decisão do dono) — a remoção fica marcada.
+                    # vida já acabou: nada a esquecer — a remoção fica
+                    # marcada.
                     db.execute(
                         "UPDATE post_estado SET delete_status='pendente'"
                         " WHERE msg_id_dest=?", (dest,))
@@ -643,7 +642,6 @@ def db_mover_post(antiga: int, nova: int) -> bool:
                             "UPDATE oferta_index SET msg_id_dest=? WHERE msg_id_dest=?",
                             "UPDATE post_exibida SET msg_id_dest=? WHERE msg_id_dest=?",
                             "UPDATE origem_post SET dest=? WHERE dest=?",
-                            "UPDATE espelho_post SET msg_id_dest=? WHERE msg_id_dest=?",
                             "UPDATE comentario_repasse SET dest=? WHERE dest=?",
                             "UPDATE comentario_dono SET dest=? WHERE dest=?",
                             "UPDATE comentario_lote SET dest=? WHERE dest=?",
@@ -808,10 +806,9 @@ def db_transferencia(antiga: int) -> Optional[dict]:
 
 
 def db_chaves_ocupadas(chaves) -> Optional[set]:
-    """Entre `chaves`, as que o banco CONHECE: post (vivo ou não), cópia
-    nova de uma mudança em aberto, ou — chave negativa — a cópia antiga de
-    um post no canal de cupons (espelho_post). None: o banco falhou, e quem
-    chama não decide nada com isso."""
+    """Entre `chaves`, as que o banco CONHECE: post (vivo ou não) ou cópia
+    nova de uma mudança em aberto. None: o banco falhou, e quem chama não
+    decide nada com isso."""
     try:
         ks = sorted({int(k) for k in chaves})
         if not ks:
@@ -822,12 +819,6 @@ def db_chaves_ocupadas(chaves) -> Optional[set]:
                 f"SELECT msg_id_dest FROM post_estado WHERE msg_id_dest IN ({marcas})", ks)}
             ocupadas |= {r[0] for r in db.execute(
                 f"SELECT nova FROM post_transferencia WHERE nova IN ({marcas})", ks)}
-            negativas = [-k for k in ks if k < 0]
-            if negativas:
-                m2 = ",".join("?" * len(negativas))
-                ocupadas |= {-r[0] for r in db.execute(
-                    f"SELECT msg_id_espelho FROM espelho_post WHERE msg_id_espelho IN ({m2})",
-                    negativas)}
         return ocupadas
     except Exception as e:
         log_db.error(f"❌ db_chaves_ocupadas: {e}")
