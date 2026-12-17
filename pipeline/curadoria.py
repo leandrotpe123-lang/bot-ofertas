@@ -81,6 +81,21 @@ A REGRA
     que chegar até 300 s depois). A mensagem do Samuel sem comentário NÃO é
     aval (medido 07–14/12: 215 das 309 seguradas do Promotom/Fumotom tinham
     o mesmo produto no Samuel — ser aval por mensagem desmontaria a regra);
+  · SINAL DO AVALISTA (decisão do Léo, 17/12/2026): o comentário POSITIVO
+    do Nerd no próprio canal — a RESPOSTA ao post dele ("precinho",
+    160206 → 160205; "PREÇÃO", 160269 → 160268) ou o SOLTO logo abaixo
+    ("corre", 160133, 8 s depois do post) — é aval dos produtos do post de
+    que fala, com a data do comentário, pelo caminho do sinal do Samuel
+    (_aval_do_sinal): solta a segurada do mesmo produto de outra fonte.
+    Comentário é mensagem SEM link de oferta (com link é post, como nas
+    fontes); a política é a das fontes (comentario_sinal): link, @, o grupo
+    falando de si, negação, fim de estoque e texto longo são recusados.
+    Os produtos vêm do banco (o post do Nerd já foi lido): sem rede. Nada do
+    Nerd é publicado — o comentário só é lido (_sinal_do_avalista);
+  · EDIÇÃO DE POST ANTIGO do canal de aval (mais de 24 h) não é aval: o
+    Nerd reedita em lote posts de 2024/2025, e cada edição chegava como
+    aval de hoje (52093, "Monitor UltraGear LG 24" a R$ 449" de 30/11/2024,
+    virou aval em 16/12/2026) — _EDICAO_ANTIGA_S;
   · ORDEM DA SOLTURA: a segurada da fonte só imagem sai DEPOIS da de quem
     cria o mesmo produto, quando a lane dela terminou (_liberar_em_ordem) —
     antes, saía primeiro (ordem do banco pelo id do chat), não achava post
@@ -169,6 +184,7 @@ import collections
 import contextlib
 import contextvars
 import hashlib
+import re
 import time
 from collections import OrderedDict
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
@@ -186,7 +202,7 @@ from database import (db_curadoria_avaliar, db_curadoria_chaves_atuais,
 from database_curadoria import (AVAL, AUSENTE, EDICAO, ERRO, FALHOU, LIBERACAO,
                                 LIBERADA, NOVA, OBSOLETA, SUPERADA)
 from logger import _idade_seg, log_ded
-from pipeline import ingestao, origem_apagada
+from pipeline import comentario_sinal, ingestao, origem_apagada
 from pipeline.completude import EventoRecuperado
 from pipeline.curadoria_categoria import categoria, produtos_com_preco
 from pipeline.destaque import frase_de_destaque
@@ -247,6 +263,21 @@ _REPOR_PRIMEIRO_S = 2.0
 # Exceção interna que se repete na MESMA mensagem: depois de tantas, desiste
 # (a mensagem fica fora do canal; o log diz).
 _MAX_FALHAS = 5
+# EDIÇÃO DE MENSAGEM ANTIGA do canal de aval não é aval. Produção, 15–17/12/
+# 2026: o Nerd edita em LOTE posts de 2024 e 2025 (15 em 10 s em 15/12, às
+# 12:56; ids 56154–56234 de 28/02/2025) e a edição chega como versão nova —
+# o "Monitor Gamer UltraGear LG 24" a R$ 449" de 30/11/2024 (id 52093) virou
+# aval em 16/12 às 20:32, e a "Fonte Gamdias 650W" de 20/07/2024 (id 44203)
+# em 17/12 à 01:32, pelo edit_date. Aval é o avalista mostrando o preço
+# AGORA; post de outro dia reeditado não é. 24 h preserva a edição do mesmo
+# dia — o link acrescentado minutos depois (teste 58: 30 min) — e poupa a
+# identificação (rede) de cada post velho da edição em lote.
+_EDICAO_ANTIGA_S = 24 * 3600.0
+# [Sinal do avalista] Memória curta das mensagens do canal só-sinal (Nerd),
+# para o comentário SOLTO achar o post de que fala (comentario_sinal.
+# alvo_solto) — o mesmo que pipeline.comentarios lembra de cada fonte.
+_RECENTES_AVAL_MAX = 50
+_TELEGRAM = re.compile(r"^(?:https?://)?(?:t\.me|telegram\.(?:me|dog))/|^tg://", re.I)
 
 
 def _modo() -> str:
@@ -268,6 +299,7 @@ _vistos: Dict[tuple, None] = {}
 _falha_varredura: Dict[int, bool] = {}
 _pausa_ate: Dict[int, float] = {}
 _tentativas: Dict[tuple, int] = {}
+_RECENTES_AVAL: Dict[int, "OrderedDict[int, comentario_sinal.Recente]"] = {}
 # @ público de cada canal resolvido no boot (fontes e avalistas), para os
 # logs: o cache de identidade do pipeline só conhece o `username` principal.
 _NOMES: Dict[int, str] = {}
@@ -380,6 +412,7 @@ def instalar(cliente, fontes: Iterable, avais: Iterable,
     _pausa_ate.clear()
     _tentativas.clear()
     _LEITURAS.clear()
+    _RECENTES_AVAL.clear()
     _NOMES.clear()
     for e in [*fontes, *avais]:
         nomes = nomes_publicos(e)
@@ -1206,7 +1239,23 @@ async def _observar_aval(chat_id: int, message, repeticao: bool = False,
         ref = getattr(message, "edit_date", None) or getattr(message, "date", None)
         if _idade_seg(ref) > _janela() + _ATRASO_MAX_S:
             return                  # aval velho não solta nada
+        editada = getattr(message, "edit_date", None) is not None
+        if editada and _idade_seg(getattr(message, "date", None)) > _EDICAO_ANTIGA_S:
+            log_ded.info(f"🎯 [CURADORIA_AVAL_EDICAO_ANTIGA] {_nome(chat_id)} id={mid} — "
+                         f"edição de mensagem de {message.date:%d/%m/%Y}: não é aval")
+            return
         texto = ingestao.texto_de(message)
+        so_sinal = chat_id in _estado["avais"]
+        if so_sinal and not repeticao:
+            _lembrar_aval(chat_id, message, texto)
+        # Comentário do canal só-sinal: mensagem SEM link de oferta (como nas
+        # fontes — pipeline.comentarios: com link é oferta). O positivo é
+        # sinal e para aqui — "Precin nos monitores" nomeia uma categoria
+        # vigiada, mas não é post. O resto segue como post.
+        if (so_sinal and not editada and not repeticao
+                and not _links_de_oferta(texto)
+                and _sinal_do_avalista(chat_id, message)):
+            return
         cat = _categoria_aval(texto)
         if not cat:
             return
@@ -1277,6 +1326,99 @@ def _diagnosticar_leitura(chat_id: int, mid: int, message, versao, origem: str) 
                          f"{_fmt_retrato(antes)} | agora: {_fmt_retrato(agora)}")
     except Exception as e:                              # noqa: BLE001
         log_ded.debug(f"curadoria: diagnóstico da leitura ({type(e).__name__})")
+
+
+def _lembrar_aval(chat_id: int, message, texto: str) -> None:
+    """[Sinal do avalista] Guarda a mensagem do canal só-sinal na memória
+    curta dele — a forma de comentario_sinal.Recente, a mesma que
+    pipeline.comentarios guarda das fontes. Barato e sem rede: o texto e os
+    links que a leitura já tem; a loja pelo registry (puro). Nunca levanta."""
+    try:
+        if not (texto or "").strip():
+            return
+        mid = int(getattr(message, "id", 0) or 0)
+        data = getattr(message, "date", None)
+        ts = data.timestamp() if data is not None else time.time()
+        urls = _links_de_oferta(texto)
+        loja = ""
+        for u in urls:
+            p = registry.resolver(u)
+            if p is not None:
+                loja = p.identificador
+                break
+        titulo = next((l.strip()[:120] for l in texto.splitlines()
+                       if re.search(r"[^\W\d_]", l)), "")
+        fila = _RECENTES_AVAL.setdefault(chat_id, OrderedDict())
+        fila[mid] = comentario_sinal.Recente(mid, ts, titulo, bool(urls), loja)
+        fila.move_to_end(mid)
+        while len(fila) > _RECENTES_AVAL_MAX:
+            fila.popitem(last=False)
+    except Exception as e:                              # noqa: BLE001
+        log_ded.debug(f"curadoria: memória do canal de aval ({type(e).__name__})")
+
+
+def _links_de_oferta(texto: str) -> List[str]:
+    """Os links da mensagem que não são do Telegram (link de loja = oferta)."""
+    return [u for u in ingestao.links_de(texto or "") if not _TELEGRAM.search(u)]
+
+
+def _sinal_do_avalista(chat_id: int, message) -> bool:
+    """[Sinal do avalista] (decisão do Léo, 17/12/2026) O comentário POSITIVO
+    do canal só-sinal (o Nerd: "precinho", "PREÇÃO", "corre", "vai
+    esgotar") é AVAL dos produtos do post de que fala — a RESPOSTA ao post
+    ("puxa pro lado e marca") ou o comentário SOLTO logo abaixo dele (a
+    regra fixa de comentario_sinal.alvo_solto) —, pelo caminho do sinal do
+    Samuel (_aval_do_sinal): o aval entra com a data do COMENTÁRIO e solta
+    a segurada do MESMO produto de outra fonte (quem criou primeiro sai
+    primeiro — _soltar). Os produtos vêm do banco: o post do avalista já
+    foi lido e identificado quando saiu — sem rede e sem Telegram.
+
+    A política é a das fontes (comentario_sinal.avaliar + positivo):
+    comentário com link (o site ou o grupo dele, outra oferta), com @, o
+    grupo falando de si, loja que não converte, pergunta, negação, fim de
+    estoque e texto longo são recusados. NADA do avalista é publicado: o
+    comentário só é LIDO. Devolve True quando a mensagem é comentário
+    POSITIVO (tratado aqui, com ou sem post achado); False, e a mensagem
+    segue como post. Nunca levanta."""
+    try:
+        if _modo() == DESLIGADO or not _aberto or g._encerrando:
+            return False
+        mid = int(getattr(message, "id", 0) or 0)
+        rt = getattr(message, "reply_to", None)
+        alvo = int(getattr(rt, "reply_to_msg_id", 0) or 0) if rt is not None else 0
+        peer = getattr(rt, "reply_to_peer_id", None) if rt is not None else None
+        if alvo and peer is not None:
+            from telethon.utils import get_peer_id
+            if get_peer_id(peer) != chat_id:
+                return False            # resposta a mensagem de OUTRO chat
+        d = comentario_sinal.avaliar(getattr(message, "message", "") or "",
+                                     _NOMES.get(chat_id, ""), alvo)
+        if not comentario_sinal.positivo(d):
+            if d.aceito or d.motivo != "sem_sinal_objetivo":
+                log_ded.info(f"💬 [CURADORIA_SINAL_RECUSADO] {_nome(chat_id)} id={mid} "
+                             f"motivo={d.motivo or 'nao_e_positivo'}")
+            return False
+        data = getattr(message, "date", None)
+        ts = data.timestamp() if data is not None else time.time()
+        if alvo:
+            alvos, como = (alvo,), "marcado"
+        else:
+            alvos, como = comentario_sinal.alvo_solto(
+                d.texto, mid, ts, list(_RECENTES_AVAL.get(chat_id, {}).values()))
+            if not alvos:
+                log_ded.info(f"💬 [CURADORIA_SINAL_SEM_ALVO] {_nome(chat_id)} id={mid} "
+                             f"motivo={como}")
+                return True
+        log_ded.info(f"💬 [CURADORIA_SINAL_DO_AVALISTA] {_nome(chat_id)} id={mid} {como} "
+                     f"alvos={list(alvos)} texto={d.texto!r}")
+        soltas = _aval_do_sinal(str(chat_id), alvos, mid, ts)
+        if soltas:
+            _soltar(soltas, str(chat_id), time.time())
+        return True
+    except Exception as e:                              # noqa: BLE001
+        log_ded.warning(f"⚠️ curadoria: sinal do avalista {_nome(chat_id)} "
+                        f"({type(e).__name__})")
+        return False
 
 
 async def _repetir_aval(chat_id: int, message, atraso: float) -> None:
