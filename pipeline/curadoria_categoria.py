@@ -15,9 +15,33 @@ Promotom, Fumotom e Samuel Felipe despejam hardware de PC no canal
 (~53 posts/dia, 20% do @fullpromotion), quase sempre em vitrine e sem
 preço especial. O Fada Promoções e o Nerd Ofertas só soltam hardware
 quando o preço vale. Decisão do Léo (03/11): placa de vídeo, fonte,
-cooler/fans, monitor GAMER, processador, placa-mãe, memória, SSD e
-gabinete só passam com aval; notebook e PC gamer passam normal; os
-outros monitores passam normal.
+cooler/fans, monitor, processador, placa-mãe, memória, SSD e gabinete só
+passam com aval; notebook e PC gamer passam normal.
+
+MONITOR: todo monitor de computador (decisão do Léo, 17/12/2026) — o que o
+título NOMEIA como monitor: a palavra monitor/monitores, "extensor de tela"
+(monitor portátil) ou uma linha que só existe como monitor (Odyssey,
+UltraGear, Agon, Evnia, Nitro KG/VG, Predator XB, Alienware AW, ROG Swift,
+TUF VG). Linha comum só pelo modelo, sem a palavra ("ViewFinity S5 34" sem
+"monitor"), NÃO é reconhecida: nos 14.721 títulos reais (outubro + 03/11 a
+17/12) não há nenhum — tests/dados/curadoria_monitor_canal.tsv; se aparecer,
+entra com o caso real e o teste, nunca por regex genérica. Até
+então só o monitor GAMER era vigiado, e só com a prova no título (gamer,
+linha gamer, ≥ 144 Hz…): de 17/11 a 17/12 passaram direto 54 monitores
+que o dono não queria sem aval — Samsung ViewFinity S5 34", LG UltraWide
+29", AOC U27B3A 4K, TCL 24G54 (que, com "Gamer" no título, ficava retido),
+LG 24MS500 100 Hz, AOC 22B30HM23 120 Hz, os portáteis… "É monitor, tipo um
+PC: monitor gamer, monitor Samsung." O que NÃO é tela continua fora —
+monitor de bebê, infantil ou para criança também (babá eletrônica), a
+não ser que o título prove que é tela de PC (Hz, HDMI, DisplayPort…).
+
+SUPORTE DE HARDWARE (decisão do Léo, 17/12/2026: "suporte… na questão de
+hardware… nomes que não barram os outros"): o suporte/braço PARA MONITOR
+(37 passaram direto de 03/11 a 17/12: ELG, North Bayou F80, Zinnia, Elements,
+FlexiSpot…), o suporte PARA PLACA DE VÍDEO (anti-sag) e o suporte PARA
+GABINETE entram na categoria do hardware que sustentam. "Suporte" sozinho
+nunca é vigiado (cozinha, cadeira, TV, celular…), nem o de notebook
+(notebook passa normal) ou de periférico (headset, controle, microfone).
 
 ═══════════════════════════════════════════════════════════════════
 COMO DECIDE — o SUBSTANTIVO PRINCIPAL do título
@@ -36,8 +60,8 @@ Monitor", "Notebook … RTX 4050", "Processador … (sem Cooler)",
      longo ("processador de alimentos" vence "processador");
   3. a categoria vigiada só vale com a PROVA dela: fonte precisa de
      potência de PC ou selo (80 Plus, PFC, ATX); monitor precisa ser
-     gamer (gamer/gaming, linha gamer, ≥ 144 Hz, tempo < 1 ms, G-Sync);
-     memória precisa ser RAM; SSD externo/portátil não entra; cooler
+     TELA (não de pressão, cardíaco, de bebê, de áudio…); memória precisa
+     ser RAM; SSD externo/portátil não entra; cooler
      de praia, gabinete de banheiro e processador de alimentos não
      entram.
 
@@ -55,14 +79,14 @@ __all__ = ["CATEGORIAS", "categoria", "titulo", "regiao_titulo", "produtos_com_p
 PLACA_DE_VIDEO = "placa_de_video"
 FONTE = "fonte"
 COOLER = "cooler"
-MONITOR_GAMER = "monitor_gamer"
+MONITOR = "monitor"
 PROCESSADOR = "processador"
 PLACA_MAE = "placa_mae"
 MEMORIA = "memoria"
 SSD = "ssd"
 GABINETE = "gabinete"
 
-CATEGORIAS = frozenset({PLACA_DE_VIDEO, FONTE, COOLER, MONITOR_GAMER,
+CATEGORIAS = frozenset({PLACA_DE_VIDEO, FONTE, COOLER, MONITOR,
                         PROCESSADOR, PLACA_MAE, MEMORIA, SSD, GABINETE})
 
 _FORA = "fora"          # substantivo de produto que NÃO é vigiado
@@ -100,6 +124,10 @@ def _normalizar(t: str) -> str:
 # só precisa existir quando costuma aparecer ANTES de uma palavra
 # vigiada no mesmo título (o notebook que cita a RTX, o suporte que cita
 # o monitor, o celular que cita a memória).
+# "suporte/braço" + até 6 palavras (nenhuma é notebook/laptop) + o hardware.
+_SUPORTE_PARA = (r"\b(?:suportes?|bracos?)\b"
+                 r"(?:\s+(?!(?:notebooks?|laptops?)\b)\S+){0,6}?\s+")
+
 _VOCABULARIO: Tuple[Tuple[str, str], ...] = (
     # ── VIGIADOS ──────────────────────────────────────────────────
     (PLACA_DE_VIDEO, r"\bplacas?\s+(?:de\s+)?(?:video|grafica)s?\b"),
@@ -110,6 +138,8 @@ _VOCABULARIO: Tuple[Tuple[str, str], ...] = (
     (PLACA_DE_VIDEO, r"\brx\s?-?(?:[4-9]\d{2}|[5-9]\d{3})(?!\d)"),
     (PLACA_DE_VIDEO, r"\bradeon\s+rx\b"),
     (PLACA_DE_VIDEO, r"\barc\s?[ab]\d{3}\b"),
+    # "Suporte Ajustável Vertical para Gpu Placa de Vídeo Anti Sag" (10/12).
+    (PLACA_DE_VIDEO, _SUPORTE_PARA + r"(?:gpu|vga|placas?\s+(?:de\s+)?(?:video|grafica)s?)\b"),
     (FONTE, r"\bfontes?\b"),
     (FONTE, r"\b80\s?plus\b"),
     (FONTE, r"\bcoolermaster\s+(?:mwe|gx\s?\d|v\d{3,4})"),
@@ -119,10 +149,19 @@ _VOCABULARIO: Tuple[Tuple[str, str], ...] = (
     (COOLER, r"\bcoolermaster\s+(?:hyper|masterair|masterliquid|ml\d)"),
     (COOLER, r"\bfans?\b"),
     (COOLER, r"\bventoinhas?\b"),
-    (MONITOR_GAMER, r"\bmonitor(?:es)?\b"),
+    (MONITOR, r"\bmonitor(?:es)?\b"),
+    # Suporte/braço PARA MONITOR (até 6 palavras entre os dois; nunca o de
+    # notebook): "Suporte Articulado para Monitor 17 a 35", "Suporte Mesa
+    # Articulado Rm-il-02-w Para 2 Monitores".
+    (MONITOR, _SUPORTE_PARA + r"monitor(?:es)?\b"),
+    # Monitor portátil vendido como "extensor de tela" (o "extensor" de cabo
+    # é _FORA): "Novante Extensor de Tela Duplo para Notebook 14" 2 Telas
+    # Fhd 1080P Ips Monitor Portátil" (12/12/2026). O de CELULAR é lupa.
+    (MONITOR, r"\bextensor(?:es)?\s+de\s+telas?\b"
+              r"(?!\s+(?:\S+\s+){0,2}?(?:celular\w*|smartphones?|telefones?)\b)"),
     # Linhas que SÓ existem como monitor gamer, para o título sem a palavra
     # "monitor" ("Samsung Odyssey G5 27 180 Hz", "Acer Nitro KG270 144hz").
-    (MONITOR_GAMER, r"\bodyssey\s+(?:g\d|oled|neo|ark)\b|\bultragear\b|\bagon\b|\bevnia\b"
+    (MONITOR, r"\bodyssey\s+(?:g\d|oled|neo|ark)\b|\bultragear\b|\bagon\b|\bevnia\b"
                     r"|\bnitro\s+(?:kg|vg|xv|xf|ed)\d|\bpredator\s+(?:xb|x)\d"
                     r"|\balienware\s+aw\d|\brog\s+(?:swift|strix\s+xg)|\btuf\s+(?:gaming\s+)?vg\d"),
     (PROCESSADOR, r"\bprocessador(?:es)?\b"),
@@ -143,6 +182,8 @@ _VOCABULARIO: Tuple[Tuple[str, str], ...] = (
     (SSD, r"\bnvme\b"),
     (SSD, r"\bm\.?2\s+(?:2280|nvme|pcie|sata)\b"),
     (GABINETE, r"\bgabinetes?\b"),
+    # "Suporte para gabinete modelo sc-20bk preto c3 tech" (06/11).
+    (GABINETE, _SUPORTE_PARA + r"gabinetes?\b"),
 
     # ── NÃO VIGIADOS ──────────────────────────────────────────────
     # notebook e PC montado passam normal (decisão do Léo, 03/11)
@@ -216,22 +257,29 @@ _FONTE_NUNCA = re.compile(
     r"|nobreak|estabilizador|ring\s*light|\btomada\b")
 _FONTE_TENSAO = re.compile(r"\b(?:5|9|12|24|48)\s?v\b|\busb\b|universal")
 
-# MONITOR: só o GAMER. Os outros passam normal (decisão do Léo, 03/11).
+# MONITOR: todo monitor de computador (decisão do Léo, 17/12/2026); fica
+# fora só o que NÃO é tela.
 _MONITOR_NAO_E_TELA = re.compile(
     r"\bmonitor(?:es)?\s+(?:de\s+|da\s+|do\s+|para\s+)?"
     r"(?:pressao|cardiac\w*|frequencia|batimento\w*|glicose|glicemia|bebe\w*|baba"
     r"|energia|consumo|audio|referencia|estudio|retorno|tensao|bateria\w*|pneus?"
     r"|re\b|sinais|sono|fetal|oximetr\w*|temperatura|umidade|ambiente|qualidade"
     r"|co2|rede|multiparametr\w*|pulso|atividade)"
-    r"|baba\s+eletronica|in-?ear|oximetro")
-_MONITOR_GAMER = re.compile(
-    r"\bgamers?\b|\bgaming\b|\bpara\s+jogos\b|\besports?\b|\be-sports?\b"
-    r"|\bultragear\b|\bodyssey\b|\bagon\b|\bnitro\b|\bpredator\b|\bevnia\b|\brog\b"
-    r"|\btuf\b|\balienware\b|\bomen\b|\blegion\b|\boptix\b|\bmag\b|\bmpg\b|\baorus\b"
-    r"|\bg-?sync\b"
-    r"|\b(?:14[4-9]|1[5-9]\d|[2-9]\d{2})\s?hz\b"
-    r"|\b0[.,]\d{1,2}\s?ms\b")
-
+    r"|baba\s+eletronica|in-?ear|oximetro"
+    # relógio esportivo vendido como "monitor" (de atividade): "Monitor
+    # Garmin Vivoactive 6 Verde 42 mm" (11/11/2026) — a Garmin não faz tela
+    r"|\bgarmin\b|\bsmart\s*watch\w*|\brelogios?\b")
+# Monitor de BEBÊ / INFANTIL / PARA CRIANÇA é babá eletrônica, não tela de PC
+# — em qualquer ponto do título ("Monitor de Vídeo para Bebê", "Monitor
+# Infantil com Câmera"). Só não vale quando o título PROVA que é tela de PC
+# (Hz, HDMI, DisplayPort, VGA, FreeSync/G-Sync, gamer, ultrawide, VESA):
+# aí a palavra "criança" não solta um monitor de computador por engano.
+_MONITOR_INFANTIL = re.compile(
+    r"\bbebes?\b|\bbaby\b|\bbaba\b|\binfant(?:il|is)\b|\bcriancas?\b|\bkids?\b"
+    r"|\brecem[\s-]?nascidos?\b|\bberco\b")
+_TELA_DE_PC = re.compile(
+    r"\b\d{2,3}\s?hz\b|\bhdmi\b|display\s*port|\bvga\b|free\s?sync|\bg-?sync\b"
+    r"|\bgamers?\b|\bgaming\b|\bultra\s*wide\b|\bvesa\b|\bpc\b|\bcomputador\b")
 # PROCESSADOR de cozinha/áudio não é de PC.
 _PROCESSADOR_NUNCA = re.compile(
     r"alimentos?|cozinha|legumes|\bde\s+audio\b|\bde\s+voz\b|\bde\s+sinal\b"
@@ -261,15 +309,27 @@ _GABINETE_NUNCA = re.compile(
 # COOLER/FAN de PC: caixa térmica, cooler de notebook/celular/console e
 # ventilador de ambiente não são.
 _COOLER_NUNCA = re.compile(
-    r"termic|\blatas?\b|\b\d+(?:[.,]\d+)?\s?(?:l|litros?|qt)\b|\bbolsas?\b|praia"
+    r"termic|\blatas?\b|\bbolsas?\b|praia"
     r"|camping|cerveja|\bgelo\b|isopor|garrafa|notebook|laptop|celular|smartphone"
-    r"|\bps[45]\b|xbox|console|climatiz|bebedouro|galao|fanedition")
+    r"|\bps[45]\b|xbox|console|climatiz|bebedouro|galao|fanedition"
+    # "fan" de TORCEDOR: "Siskiyou Sports NFL Fan Bead Bracelet" (19/11/2026)
+    r"|\bbracelet\w*|\bpulseiras?\b|\bnfl\b|\bnba\b|\btorcedor\w*")
 # Cooler de PC COMPROVADO (water/air cooler, AIO, soquete, ARGB, medida de
 # fan): aí "ventiladores PWM" é peça dele, não ventilador de ambiente.
 _COOLER_DE_PC = re.compile(
     r"\b(?:water|air)\s*cool|\b(?:watercooler|aircooler)\b|\baio\b|\bcpu\b"
     r"|processador|\bintel\b|\bamd\b|\blga\b|\bam[45]\b|heatpipe|\ba?rgb\b|\bpwm\b"
     r"|\btdp\b|\b\d?x?(?:80|92|120|140|200|240|280|360|420)\s?mm\b")
+# Volume em litros é de caixa térmica ("Cooler 24 Litros"), MAS o número com
+# L também é nome de radiador de water cooler: "Water Cooler Cooler Master
+# MasterLiquid 360L Core, ARGB, 360mm" (canal, 18/11 e 23/11/2026) e "Kit 3
+# Cooler + Controladora ARGB 120mm Pcyes Sangue Frio 3 L" (27/11) passavam
+# como caixa térmica. Com prova FORTE de peça de PC, o "L" não decide.
+_COOLER_LITROS = re.compile(r"\b\d+(?:[.,]\d+)?\s?(?:l|litros?|qt)\b")
+_COOLER_PC_FORTE = re.compile(
+    r"\b(?:water|air)\s*cool|\b(?:watercooler|aircooler)\b|\baio\b|\bcpu\b|processador"
+    r"|\blga\b|\bam[45]\b|heatpipe|\bpwm\b|\btdp\b"
+    r"|\b\d?x?(?:80|92|120|140|200|240|280|360|420)\s?mm\b")
 _COOLER_AMBIENTE = re.compile(
     r"ventilador|\bteto\b|\bcoluna\b|\bportat\w*|\busb\b|\bmesa\b")
 
@@ -282,8 +342,10 @@ def _comprova(cat: str, t: str) -> bool:
         if _FONTE_FORTE.search(t):
             return True
         return bool(_FONTE_WATT.search(t)) and not _FONTE_TENSAO.search(t)
-    if cat == MONITOR_GAMER:
-        return not _MONITOR_NAO_E_TELA.search(t) and bool(_MONITOR_GAMER.search(t))
+    if cat == MONITOR:
+        if _MONITOR_NAO_E_TELA.search(t):
+            return False
+        return not (_MONITOR_INFANTIL.search(t) and not _TELA_DE_PC.search(t))
     if cat == PROCESSADOR:
         return not _PROCESSADOR_NUNCA.search(t)
     if cat == MEMORIA:
@@ -294,6 +356,8 @@ def _comprova(cat: str, t: str) -> bool:
         return not _GABINETE_NUNCA.search(t)
     if cat == COOLER:
         if _COOLER_NUNCA.search(t):
+            return False
+        if _COOLER_LITROS.search(t) and not _COOLER_PC_FORTE.search(t):
             return False
         return bool(_COOLER_DE_PC.search(t)) or not _COOLER_AMBIENTE.search(t)
     return True

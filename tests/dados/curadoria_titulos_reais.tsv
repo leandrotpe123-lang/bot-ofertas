@@ -1,6 +1,12 @@
 # Curadoria — títulos REAIS das prévias públicas t.me/s/<canal>, 26/10 → 03/11/2026.
 # Linha: categoria esperada <TAB> canal/id da mensagem <TAB> título como saiu no canal.
 # Categoria vazia = NÃO vigiada (passa normal). Conferida linha a linha, à mão.
+# 17/12/2026 (decisão do Léo: TODO monitor de computador é vigiado): o rótulo
+# monitor_gamer virou monitor e as 28 linhas de monitor comum, portátil e
+# cabeçalho de monitores passaram a ser vigiadas — conferidas uma a uma.
+# 17/12/2026, revisão (suporte de HARDWARE, decisão do Léo): as 30 linhas de
+# suporte/braço PARA MONITOR viraram monitor e as 3 de suporte PARA GPU, placa
+# de vídeo — conferidas uma a uma; suporte de notebook, TV e headset seguem livres.
 # Bloco 1: todo título dos 10.279 posts baixados (promotom, fumotom, SamuelF3lipePromo,
 #          fadapromos, fadadoscupons, nerdofertas, fullpromotion) que cita alguma palavra
 #          de hardware — vigiado ou não — mais os 2 monitores gamer sem a palavra "monitor".
@@ -14,7 +20,7 @@
 	fumotom/43254	Ainda ativo! Notebook Lenovo IdeaPad Slim 3 15.3" Luna Grey - Intel Core 3 100U, 8GB RAM, 256GB SSD, Windows 11
 	fumotom/42569	ARCTIC MX-4 (4 g) - Pasta térmica de desempenho premium para todos os processadores (CPU, GPU - PC), condutividade térmica muito alta, longa durabilidade, aplicação segura, não condutora
 	fumotom/42646	Bateria Moura Ma5-d Para Moto Titan Fan Biz Bros Fazer
-	fumotom/44369	Braço Articulado Monitor Rgb - 8 efeitos de iluminação 17" - 34" Polegadas
+monitor	fumotom/44369	Braço Articulado Monitor Rgb - 8 efeitos de iluminação 17" - 34" Polegadas
 	fumotom/44025	Cartão de Memória Flash de Alta Velocidade Movespeed Micro Sd T300 64GB
 	fumotom/44517	Cartão de Memória Flash de Alta Velocidade Movespeed Micro Sd T300 U3 Mini Sd 100Mb/s 128Gb Sdxc Tf para Câmeras e Drones
 	fumotom/44297	Cartão de Memória Flash de Alta Velocidade Movespeed Micro Sd T300 U3 Mini Sd 100Mb/s 64Gb Sdxc Tf para Câmeras e Drones
@@ -34,8 +40,8 @@
 	fumotom/44607	Câmera de segurança Wi-Fi, visão noturna, monitor, Icsee, Coibeu
 	fumotom/44719	Câmera Veicular Ddpai Mini Pro 3K Hdr 1620P com WiFi, Visão Noturna, Wdr, Controle por Voz e Monitoramento de Estacionamento 24H 143 ° Fov camera para carro
 	fumotom/43476	Dissipador Ssd M.2 2280 NVMe Delta-Cn510 Argb 5V 3 Pinos Aura Sync
-	promotom/112766	ELG Suporte Articulado de Parede para Monitor e TV 17 a 35 Polegadas | Telas de 2 a 9kg, VESA 75x75 e 100x100mm, Pistão a Gás, Altura até 25cm, Giro 360°, Já Vem Montado, NR17, Modelo F410
-	promotom/112760	ELG Suporte Articulado para Monitor 17 a 35 Polegadas Pistão a Gás Branco | Monitores de 2 a 9kg, VESA 75x75 e 100x100mm, Altura 14 a 42cm, Avanço 54,3cm, Giro 360°, NR17, Modelo F80W
+monitor	promotom/112766	ELG Suporte Articulado de Parede para Monitor e TV 17 a 35 Polegadas | Telas de 2 a 9kg, VESA 75x75 e 100x100mm, Pistão a Gás, Altura até 25cm, Giro 360°, Já Vem Montado, NR17, Modelo F410
+monitor	promotom/112760	ELG Suporte Articulado para Monitor 17 a 35 Polegadas Pistão a Gás Branco | Monitores de 2 a 9kg, VESA 75x75 e 100x100mm, Altura 14 a 42cm, Avanço 54,3cm, Giro 360°, NR17, Modelo F80W
 	fumotom/43831	Fones de ouvido Trn Mt5 com driver dinâmico duplo e monitores intra-auriculares
 	promotom/112706	Fonte de Água para Gatos e Cães Amicus Aqua First, Rosa, 1,2L | USB, Bivolt, Design Ergonômico, Portátil, Purificador
 	fumotom/44486	GameSir G7 Pro para Xbox Series X | Controle S com Joysticks Tmr, Gatilhos de Efeito Hall, Placas Frontais Magnéticas, Giroscópio, Base de Carregamento Inteligente
@@ -47,23 +53,23 @@
 	fumotom/44026	Micro Sd Cartão de Memória Movespeed B300 256Gb 170Mb/s Tf A2 V30, Sdxc, para Câmeras, Filmadoras Dv, Câmeras Veiculares e Drones
 	fumotom/43755	Microfone Hollyland Lark M2 Duo Combo Duplo Para 2 Pessoas U
 	fumotom/44411	Microfone K688 dinâmico Xlr de gravação Fifine com monitoramento em tempo real
-	fumotom/44375	Monitor Acer 21,4" 100Hz Mk221q Bi Led/Va Full Hd 1ms Hdmi Vga Vesa
-	fumotom/42978	Monitor Alltek 21,5" Fhd, Tela Ultrafina, Painel Va, 100 Hz, 5Ms, Hdmi, Vga - Atk-215 Z Preto
-	promotom/112557	Monitor Alltek 21.5" 100Hz Atk-215 Hd Painel Va
-	fumotom/43363	Monitor Aoc 21" 22B30hm23 Fhd, 120Hz, 1Ms, Preto
-	fumotom/42987	Monitor Dr. Office, 15.4 Pol, HD, 75Hz, HDMI/VGA, MDR-0501-15
-	fumotom/43611	Monitor Fmaxx 19'' Led Com Hdmi Vga Vesa cor Preto MQ19V
-	fumotom/42764	Monitor Lg 24” Ips 100Hz Full Hd Hdmi 2x, Preto - 24Ms500
-	fumotom/43270	Monitor Lg UltraFine - Tela Ips Uhd 4K 27", Hdr10, Dci-P3 90%, Dynamic Action Sync, Branco– 27Us500
-	fumotom/42952	Monitor LG UltraWide - Tela IPS de 29", 21:9, HDR10, sRGB 99%, 100Hz, Preto- 29WQ500B
-	promotom/112456	Monitor Portatil 15,6pol Ips Jsc Ioway
-	fumotom/44395	Monitor Portatil 15,6pol Ips, full hd Ioway
-	fumotom/43785	Monitor Portátil 15,6" Tomate Mtm-1506 Full Hd Ips Ultra Slim Usb-C/Hdmi
-	fumotom/43610	Monitor Portátil 15.6&amp;quot&amp;quot Tela Externa Hdr Ips 1080p Ultrafino - R$ 390
-	fumotom/44381	Monitor Portátil 15.6'' Tela Externa Hdr Ips 1080p Ultrafino
-	fumotom/44472	Monitor Portátil Arzopa Z1c 16,1 Polegadas, 1080P 300cd/ ㎡ Tela Ips para Laptop Mac Pc Switch Ps Xbox Display Externo Z1 C Cinza 60hz
-	fumotom/44660	Monitor Portátil Zsus 2K de 14 Polegadas (2160×1440) 60Hz Para Laptop, XBox, Ps4/5, Switch, Caixa de Tv, Celular e Pc
-	fumotom/43731	Monitor Samsung Uj59 32" Uhd Tela Plana Painel Va 60Hz 4ms Hdmi FreeSync Game Mode Lu32j590uqlmzd
+monitor	fumotom/44375	Monitor Acer 21,4" 100Hz Mk221q Bi Led/Va Full Hd 1ms Hdmi Vga Vesa
+monitor	fumotom/42978	Monitor Alltek 21,5" Fhd, Tela Ultrafina, Painel Va, 100 Hz, 5Ms, Hdmi, Vga - Atk-215 Z Preto
+monitor	promotom/112557	Monitor Alltek 21.5" 100Hz Atk-215 Hd Painel Va
+monitor	fumotom/43363	Monitor Aoc 21" 22B30hm23 Fhd, 120Hz, 1Ms, Preto
+monitor	fumotom/42987	Monitor Dr. Office, 15.4 Pol, HD, 75Hz, HDMI/VGA, MDR-0501-15
+monitor	fumotom/43611	Monitor Fmaxx 19'' Led Com Hdmi Vga Vesa cor Preto MQ19V
+monitor	fumotom/42764	Monitor Lg 24” Ips 100Hz Full Hd Hdmi 2x, Preto - 24Ms500
+monitor	fumotom/43270	Monitor Lg UltraFine - Tela Ips Uhd 4K 27", Hdr10, Dci-P3 90%, Dynamic Action Sync, Branco– 27Us500
+monitor	fumotom/42952	Monitor LG UltraWide - Tela IPS de 29", 21:9, HDR10, sRGB 99%, 100Hz, Preto- 29WQ500B
+monitor	promotom/112456	Monitor Portatil 15,6pol Ips Jsc Ioway
+monitor	fumotom/44395	Monitor Portatil 15,6pol Ips, full hd Ioway
+monitor	fumotom/43785	Monitor Portátil 15,6" Tomate Mtm-1506 Full Hd Ips Ultra Slim Usb-C/Hdmi
+monitor	fumotom/43610	Monitor Portátil 15.6&amp;quot&amp;quot Tela Externa Hdr Ips 1080p Ultrafino - R$ 390
+monitor	fumotom/44381	Monitor Portátil 15.6'' Tela Externa Hdr Ips 1080p Ultrafino
+monitor	fumotom/44472	Monitor Portátil Arzopa Z1c 16,1 Polegadas, 1080P 300cd/ ㎡ Tela Ips para Laptop Mac Pc Switch Ps Xbox Display Externo Z1 C Cinza 60hz
+monitor	fumotom/44660	Monitor Portátil Zsus 2K de 14 Polegadas (2160×1440) 60Hz Para Laptop, XBox, Ps4/5, Switch, Caixa de Tv, Celular e Pc
+monitor	fumotom/43731	Monitor Samsung Uj59 32" Uhd Tela Plana Painel Va 60Hz 4ms Hdmi FreeSync Game Mode Lu32j590uqlmzd
 	promotom/112241	MSI Notebook Prestige 16 AI EVO, Intel Ultra 7-155H, Intel Arc Graphics, 40.6 cm QHD+ 400nits Dispaly, 64 GB LPDDR5 RAM, 2 TB SSD, Wi-Fi 7, AI Engine, Windows 11 Pro, MS Office Lifetime License
 	fumotom/43565	Notebook Acer Aspire Go 15 Core i5 13gen 8GB 256GB SSD Linux AG15-71P-54PD
 	promotom/112122	Notebook Acer Aspire Go 15 Intel Core i5-1334U 8Gb Ram Ssd 256Gb Tela 15,3”
@@ -100,30 +106,30 @@
 	fumotom/44255	Placa De Captura De Vídeo Ugreen 4K60Hz Usb C Hdmi Para Transmissão Ao Vivo
 	fumotom/44515	Placa de Captura ezcap 324B Live Gamer Raw Pciexpress
 	fumotom/44240	Placa de Captura ezcap324B Live Gamer Raw Pciexpress
-	promotom/112097	PRECIN NOS MONITORES
+monitor	promotom/112097	PRECIN NOS MONITORES
 	promotom/112632	Q-12 Interface de audio,placa de som profissional de canal USB 2.0 DC 5V de alta velocidade, função de monitor para estúdio/gravação musical/jogos/Equipamentos para Gravação Musical
 	fumotom/42525	Smart TV 4K 65" LG NANO UHD AI NU850 2026 Processador α7 Ger9 HDR10 Xbox Bluetooth Wi-Fi AI Search Google Gemini webOS 26 - 65NU850BPSA
 	fumotom/42619	Smart Tv Profissional 4K 55" Lg Uhd 55Au801 Processador α7 Ai Ger8 Super Upscaling Google Cast Alexa Integrado Controle Ai Smart Magic WebOS 25
 	fumotom/44570	Smartphone Xiaomi Poco X8 Pro Max 5G, 256Gb+12Gb Ram, Smartphone com Processador MediaTek Dimensity 9500s, Bateria de 8500 mAh, Versão Global
 	promotom/112302	Suporte Articulado Com Pistao a Gas Para 2 Monitores Zinnia Nimbo 200, 17 Pol. a 27 Pol., Branco, ZNO-ZNNBO200-WH01
-	fumotom/42683	Suporte Articulado Para 2 Monitores 13 a 32 Pistão a Gás Zinnia Nimbo 210 Branco
-	promotom/112153	Suporte Articulado Para Monitor 13 a 32 Pistão a Gás Ajustável Zinnia Nimbo 110 Preto
-	fumotom/44558	Suporte articulado para monitor 14-32 polegadas
-	fumotom/43077	Suporte Articulado Para Monitor Nbjohson Gs-Mrz05, 13 Pol a 32 Pol, Preto
-	fumotom/44569	Suporte de Mesa Articulado para 2 Monitores de 15" a 34" Dual Iron Lift Rise Mode, Ajuste de altura, Pistão a Gás
-	fumotom/44571	Suporte de Mesa Articulado para Monitor de 17" a 32" North Bayou, com Pistão a Gás, Vesa
+monitor	fumotom/42683	Suporte Articulado Para 2 Monitores 13 a 32 Pistão a Gás Zinnia Nimbo 210 Branco
+monitor	promotom/112153	Suporte Articulado Para Monitor 13 a 32 Pistão a Gás Ajustável Zinnia Nimbo 110 Preto
+monitor	fumotom/44558	Suporte articulado para monitor 14-32 polegadas
+monitor	fumotom/43077	Suporte Articulado Para Monitor Nbjohson Gs-Mrz05, 13 Pol a 32 Pol, Preto
+monitor	fumotom/44569	Suporte de Mesa Articulado para 2 Monitores de 15" a 34" Dual Iron Lift Rise Mode, Ajuste de altura, Pistão a Gás
+monitor	fumotom/44571	Suporte de Mesa Articulado para Monitor de 17" a 32" North Bayou, com Pistão a Gás, Vesa
 	fumotom/42566	Suporte de Mesa Ergonômico North Bayou Single Arm A5-B, Articulado, Para Monitores 17 Até 32 Pol, Preto
 	fumotom/42565	Suporte de Mesa North Bayou F80, Articulado, Com Pistão, Para Monitores 17 Até 30 Pol, Preto
 	promotom/112154	Suporte De Mesa Para Tv/monitor De 17 Até 30 Preto Nb F80
-	promotom/112471	Suporte de Monitor Elements Aice Branco - Duo
-	fumotom/44645	Suporte de Monitor Elements Aice Preto - Duo
-	fumotom/42927	Suporte de Parede Articulado para Monitor de 17" a 32" Ergofirst, Ajuste com Pistão a Gás, Branco - G16-111-W
-	fumotom/42825	Suporte de Parede Articulado para Monitor de 17" a 32" Ergofirst, Ajuste com Pistão a Gás, Preto - G16-111
-	promotom/112473	Suporte Monitor Articulado Elements Axion - Preto
-	promotom/112492	Suporte Monitor Articulado Elements Axion Duplo
-	fumotom/44579	Suporte Monitor Duplo Braço Articulado para dois monitores (Suporta 10kg cada braço)
-	fumotom/44137	Suporte Monitor， Braço Articulado Monitor
-	fumotom/43471	Suporte para Gpu Rise Mode, Argb, 500mm, Aura V2, Branco - Rm-Spvg-02-Argb-W
+monitor	promotom/112471	Suporte de Monitor Elements Aice Branco - Duo
+monitor	fumotom/44645	Suporte de Monitor Elements Aice Preto - Duo
+monitor	fumotom/42927	Suporte de Parede Articulado para Monitor de 17" a 32" Ergofirst, Ajuste com Pistão a Gás, Branco - G16-111-W
+monitor	fumotom/42825	Suporte de Parede Articulado para Monitor de 17" a 32" Ergofirst, Ajuste com Pistão a Gás, Preto - G16-111
+monitor	promotom/112473	Suporte Monitor Articulado Elements Axion - Preto
+monitor	promotom/112492	Suporte Monitor Articulado Elements Axion Duplo
+monitor	fumotom/44579	Suporte Monitor Duplo Braço Articulado para dois monitores (Suporta 10kg cada braço)
+monitor	fumotom/44137	Suporte Monitor， Braço Articulado Monitor
+placa_de_video	fumotom/43471	Suporte para Gpu Rise Mode, Argb, 500mm, Aura V2, Branco - Rm-Spvg-02-Argb-W
 	fumotom/43274	Tablet Positivo Vision Tab 7 - Processador Octa-Core 3Gb Ram 64Gb Armazenamento Tela 7” Ips Bateria 3100mAh, Android 14 Go, Wi-fi - Preto
 	fumotom/43502	Tela de Monitoramento Gamer Smart Screen Support Rise Mode, 9.2" Ips, Usb-C, Branco - Rm-Scp-W
 	fumotom/44657	Tela para gabinete Turzx 5.2 Polegadas Ips 1280x720
@@ -142,7 +148,7 @@
 	nerdofertas/148576	➡️ GameSir G7 Pro Xbox Series X | Controlador S com Joysticks TMR, Gatilhos de Efeito Hall, Placas Frontais Magnéticas, Giroscópio, Base de Carregamento Inteligente
 	nerdofertas/146965	➡️ Hollyland Microfone Sem Fio Duplo Lark M2 Usb-c
 	nerdofertas/148526	➡️ Micro Sd Cartão de Memória Movespeed B300 256Gb 170Mb/s Tf A2 V30, Sdxc, para Câmeras, Filmadoras Dv, Câmeras Veiculares e Drones
-	nerdofertas/148793	➡️ Monitor Alltek 21.5" 100Hz Atk-215 Hd Painel Va
+monitor	nerdofertas/148793	➡️ Monitor Alltek 21.5" 100Hz Atk-215 Hd Painel Va
 	nerdofertas/147939	➡️ MSI Notebook Prestige 16 AI EVO, Intel Ultra 7-155H, Intel Arc Graphics, 40.6 cm QHD+ 400nits Dispaly, 64 GB LPDDR5 RAM, 2 TB SSD, Wi-Fi 7, AI Engine, Windows 11 Pro, MS Office Lifetime License
 	nerdofertas/148075	➡️ Notebook Acer Aspire Go 15 Core i5 13gen 8GB 256GB SSD Linux AG15-71P-54PD
 	nerdofertas/147105	➡️ Notebook Acer Nitro 58mm C5 8gb Ram 512gb Ssd Rtx5060 Linux
@@ -157,25 +163,25 @@
 	nerdofertas/148710	➡️ Pasta Térmica Wovibo Wb-5 4g 17 W/M-k para Cpu Gpu, Composto de Silicone para Refrigeração wb5
 	nerdofertas/146863	➡️ Philips Walita Multiprocessador PowerChop 750, 4 Acessórios, 750W
 	nerdofertas/147147	➡️ Smart Tv Profissional 4K 55" Lg Uhd 55Au801 Processador α7 Ai Ger8 Super Upscaling Google Cast Alexa Integrado Controle Ai Smart Magic WebOS 25
-	nerdofertas/147280	➡️ Suporte Articulado Para Monitor 13 a 32 Pistão a Gás Ajustável Zinnia Nimbo 110 Preto
-	nerdofertas/147190	➡️ Suporte de Mesa Articulado para Monitor de 15" a 34" Iron Lift Rise Mode, Ajuste de altura, Pistão a Gás, Vesa, Branco - RM-IL-01-W
+monitor	nerdofertas/147280	➡️ Suporte Articulado Para Monitor 13 a 32 Pistão a Gás Ajustável Zinnia Nimbo 110 Preto
+monitor	nerdofertas/147190	➡️ Suporte de Mesa Articulado para Monitor de 15" a 34" Iron Lift Rise Mode, Ajuste de altura, Pistão a Gás, Vesa, Branco - RM-IL-01-W
 	nerdofertas/147512	➡️ Suporte De Mesa Para Tv/monitor De 17 Até 30 Preto Nb F80
-	nerdofertas/148425	➡️ Suporte Monitor Articulado Elements Axion Duplo
-	nerdofertas/147928	➡️ Suporte para GPU Rise Mode, ARGB, 500mm, Aura V2, Branco RM-SPVG-02-ARGB-W
+monitor	nerdofertas/148425	➡️ Suporte Monitor Articulado Elements Axion Duplo
+placa_de_video	nerdofertas/147928	➡️ Suporte para GPU Rise Mode, ARGB, 500mm, Aura V2, Branco RM-SPVG-02-ARGB-W
 	nerdofertas/147671	➡️ Tablet Positivo Vision Tab 7 Processador Octa-Core 3Gb Ram 64Gb Armazenamento Tela 7” Ips Bateria 3100mAh, Android 14 Go, Wi-fi Preto
 	nerdofertas/147948	➡️ Tela de Monitoramento Gamer Smart Screen Support Rise Mode, 9.2" Ips, Usb-C, Branco Rm-Scp-W
 	nerdofertas/148926	➡️ Xbox Series S Nova Geração 512GB SSD 1 Controle Branco Microsoft
 	nerdofertas/146795	➡️ Xiaomi 2026 Redmi Note 17 AMOLED 120Hz Processador Snapdragon 6s Gen 2 7700mAh Lacrado Original
 	fadapromos/14162	🔥 Acer Aspire Go 15 Notebook 15.6" Intel Core i7 8GB Linux
 	SamuelF3lipePromo/124837	🔥 Ainda Ativo - Cupom Kabum 10% OFF em Placas de Vídeo
-	SamuelF3lipePromo/124717	🔥 Braço Articulado Monitor Rgb 8 efeitos de iluminação 17" 34" Polegadas
+monitor	SamuelF3lipePromo/124717	🔥 Braço Articulado Monitor Rgb 8 efeitos de iluminação 17" 34" Polegadas
 	fullpromotion/32977	🔥 Champion CO200 Men's Hooded Packable Quarter-Zip Jacket, Lightweight Wind & Water-Resistant Pullover with Adjustable Hood
 	fullpromotion/33299	🔥 Chocolate Ao Leite Caramelo E Flor De Sal Danke Memórias 90G
 	fadapromos/13584	🔥 Console Sony PlayStation 5 Edição Digital Slim, SSD 825GB, Controle DualSense, Astro's Playroom, Branco - CFI 2114B
 	fadapromos/14317	🔥 Console Sony PlayStation 5, SSD 825GB, Controle Sem Fio DualSense + 2 Jogos Digitais, Edição Digital
 	fullpromotion/32896	🔥 Dissipador Ssd M.2 2280 NVMe Delta-Cn510 Argb 5V 3 Pinos Aura Sync
-	fullpromotion/33949	🔥 ELG Suporte Articulado de Parede para Monitor e TV 17 a 35 Polegadas | Telas de 2 a 9kg, VESA 75x75 e 100x100mm, Pistão a Gás, Altura até 25cm, Giro 360°, Já Vem Montado, NR17, Modelo F410
-	fullpromotion/33943	🔥 ELG Suporte Articulado para Monitor 17 a 35 Polegadas Pistão a Gás Branco | Monitores de 2 a 9kg, VESA 75x75 e 100x100mm, Altura 14 a 42cm, Avanço 54,3cm, Giro 360°, NR17, Modelo F80W
+monitor	fullpromotion/33949	🔥 ELG Suporte Articulado de Parede para Monitor e TV 17 a 35 Polegadas | Telas de 2 a 9kg, VESA 75x75 e 100x100mm, Pistão a Gás, Altura até 25cm, Giro 360°, Já Vem Montado, NR17, Modelo F410
+monitor	fullpromotion/33943	🔥 ELG Suporte Articulado para Monitor 17 a 35 Polegadas Pistão a Gás Branco | Monitores de 2 a 9kg, VESA 75x75 e 100x100mm, Altura 14 a 42cm, Avanço 54,3cm, Giro 360°, NR17, Modelo F80W
 	SamuelF3lipePromo/124504	🔥 Fones de ouvido Trn Mt5 com driver dinâmico duplo e monitores intra-auriculares
 	fullpromotion/33878	🔥 Fonte de Água para Gatos e Cães Amicus Aqua First, Rosa, 1,2L | USB, Bivolt, Design Ergonômico, Portátil, Purificador
 	SamuelF3lipePromo/124869	🔥 GameSir G7 Pro para Xbox Series X Controle S com Joysticks Tmr, Gatilhos de Efeito Hall, Placas Frontais Magnéticas, Giroscópio, Base de Carregamento Inteligente
@@ -183,14 +189,14 @@
 	fadapromos/14034	🔥 Lançamento Xiaomi 2026 Redmi Note 17 AMOLED 120Hz Processador Snapdragon 6s Gen 2 7700mAh Lacrado Original
 	SamuelF3lipePromo/124438	🔥 Microfone Hollyland Lark M2 Duo Combo Duplo Para 2 Pessoas U
 	SamuelF3lipePromo/124619	🔥 Microfone K688 dinâmico Xlr de gravação Fifine com monitoramento em tempo real
-	SamuelF3lipePromo/124807	🔥 Monitor Acer 21,4" 100Hz Mk221q Bi Led/Va Full Hd 1ms Hdmi Vga Vesa
-	SamuelF3lipePromo/124819	🔥 Monitor Alltek 21.5" 100Hz Atk-215 Hd Painel Va
-	fullpromotion/33094	🔥 Monitor Fmaxx 19'' Led Com Hdmi Vga Vesa cor Preto MQ19V
-	SamuelF3lipePromo/124454	🔥 Monitor Portatil 15,6pol Ips Jsc Ioway
-	fullpromotion/33641	🔥 Monitor Portatil 15,6pol Ips, full hd Ioway
-	SamuelF3lipePromo/124810	🔥 Monitor Portátil 15.6'' Tela Externa Hdr Ips 1080p Ultrafino
-	SamuelF3lipePromo/124947	🔥 Monitor Portátil Zsus 2K de 14 Polegadas (2160×1440) 60Hz Para Laptop, XBox, Ps4/5, Switch, Caixa de Tv, Celular e Pc
-	SamuelF3lipePromo/124418	🔥 Monitor Samsung Uj59 32" Uhd Tela Plana Painel Va 60Hz 4ms Hdmi FreeSync Game Mode Lu32j590uqlmzd
+monitor	SamuelF3lipePromo/124807	🔥 Monitor Acer 21,4" 100Hz Mk221q Bi Led/Va Full Hd 1ms Hdmi Vga Vesa
+monitor	SamuelF3lipePromo/124819	🔥 Monitor Alltek 21.5" 100Hz Atk-215 Hd Painel Va
+monitor	fullpromotion/33094	🔥 Monitor Fmaxx 19'' Led Com Hdmi Vga Vesa cor Preto MQ19V
+monitor	SamuelF3lipePromo/124454	🔥 Monitor Portatil 15,6pol Ips Jsc Ioway
+monitor	fullpromotion/33641	🔥 Monitor Portatil 15,6pol Ips, full hd Ioway
+monitor	SamuelF3lipePromo/124810	🔥 Monitor Portátil 15.6'' Tela Externa Hdr Ips 1080p Ultrafino
+monitor	SamuelF3lipePromo/124947	🔥 Monitor Portátil Zsus 2K de 14 Polegadas (2160×1440) 60Hz Para Laptop, XBox, Ps4/5, Switch, Caixa de Tv, Celular e Pc
+monitor	SamuelF3lipePromo/124418	🔥 Monitor Samsung Uj59 32" Uhd Tela Plana Painel Va 60Hz 4ms Hdmi FreeSync Game Mode Lu32j590uqlmzd
 	fullpromotion/32905	🔥 MSI Notebook Prestige 16 AI EVO, Intel Ultra 7-155H, Intel Arc Graphics, 40.6 cm QHD+ 400nits Dispaly, 64 GB LPDDR5 RAM, 2 TB SSD, Wi-Fi 7, AI Engine, Windows 11 Pro, MS Office Lifetime License
 	SamuelF3lipePromo/124216	🔥 Notebook Acer Aspire Go 15 Core i5 13gen 8GB 256GB SSD Linux AG15-71P-54PD
 	fullpromotion/32969	🔥 Notebook Acer Aspire Go 15 Intel Core i5-1334U 8GB RAM SSD 256GB Tela 15,3” WUXGA Linux
@@ -215,17 +221,17 @@
 	fadapromos/14309	🔥 Notebook Vaio FE16 Ryzen 7 5825U (IPS, 8gb RAM, 256gb)
 	fullpromotion/33912	🔥 PLACA 4X2" COM SUPORTE - SAÍDA DE FIO 10MM - HABITAT BLACK- FAME
 	SamuelF3lipePromo/124978	🔥 Q-12 Interface de audio,placa de som profissional de canal USB 2.0 DC 5V de alta velocidade, função de monitor para estúdio/gravação musical/jogos/Equipamentos para Gravação Musical
-	SamuelF3lipePromo/124224	🔥 Suporte Articulado Para 2 Monitores 13 a 32 Pistão a Gás Zinnia Nimbo 210 Branco
-	fullpromotion/33422	🔥 Suporte de Monitor Elements Aice Branco - Duo
-	SamuelF3lipePromo/124484	🔥 Suporte de Monitor Elements Aice Branco Duo
-	SamuelF3lipePromo/124936	🔥 Suporte de Monitor Elements Aice Preto - Duo
-	fullpromotion/33424	🔥 Suporte Monitor Articulado Elements Axion - Preto
-	SamuelF3lipePromo/124649	🔥 Suporte Monitor Articulado Elements Axion Duplo
-	SamuelF3lipePromo/124487	🔥 Suporte Monitor Articulado Elements Axion Preto
-	fullpromotion/32891	🔥 Suporte para Gpu Rise Mode, Argb, 500mm, Aura V2, Branco - Rm-Spvg-02-Argb-W
+monitor	SamuelF3lipePromo/124224	🔥 Suporte Articulado Para 2 Monitores 13 a 32 Pistão a Gás Zinnia Nimbo 210 Branco
+monitor	fullpromotion/33422	🔥 Suporte de Monitor Elements Aice Branco - Duo
+monitor	SamuelF3lipePromo/124484	🔥 Suporte de Monitor Elements Aice Branco Duo
+monitor	SamuelF3lipePromo/124936	🔥 Suporte de Monitor Elements Aice Preto - Duo
+monitor	fullpromotion/33424	🔥 Suporte Monitor Articulado Elements Axion - Preto
+monitor	SamuelF3lipePromo/124649	🔥 Suporte Monitor Articulado Elements Axion Duplo
+monitor	SamuelF3lipePromo/124487	🔥 Suporte Monitor Articulado Elements Axion Preto
+placa_de_video	fullpromotion/32891	🔥 Suporte para Gpu Rise Mode, Argb, 500mm, Aura V2, Branco - Rm-Spvg-02-Argb-W
 	fullpromotion/33762	🔥 Xbox Series S Nova Geração 512GB SSD - 1 Controle Branco Microsoft
 	SamuelF3lipePromo/124949	🔥 Xbox Series S Nova Geração 512GB SSD 1 Controle Branco Microsoft
-	nerdofertas/147989	🚨 Monitores previsão de preço para usar o cupom meia noite - Preço pode mudar
+monitor	nerdofertas/147989	🚨 Monitores previsão de preço para usar o cupom meia noite - Preço pode mudar
 cooler	fumotom/44412	2x Kit 3x de Fans Magnéticas Coolcirc (Adicione 2 unidades de Kit de fan com 3 Reverse ou forward)
 cooler	fumotom/44565	4x Kit Fans Prism 6 pro Argb Pwm (Normal e Reversa)
 cooler	fumotom/44295	Air Cooler Ag400 G2 DeepCool Argb
@@ -521,232 +527,232 @@ memoria	SamuelF3lipePromo/124671	🔥 Memória Ram Gudga Ddr4 8Gb 2666MHz
 memoria	SamuelF3lipePromo/124866	🔥 Memória ram kllisre Ddr4
 memoria	SamuelF3lipePromo/124493	🔥 Memória Ram Latumab Black Ddr4 8Gb 3200mhz preta
 memoria	fullpromotion/33657	🔥 Memória Ram Samsung 16gb, Ddr5, 5600mhz M321r2ga3pb0-cwm
-monitor_gamer	fumotom/43269	27", Qhd, 220Hz Monitor Gamer Asus Rog Strix, 0.3ms, Fast Ips, Vrr, G-Sync, FreeSync, Hdr 400, Altura Ajustável - Xg27acsr
-monitor_gamer	promotom/112445	Ainda ativo! Monitor Gamer Philips Evnia 23.8" 144Hz 0, 5Ms 24M2n3200nf
-monitor_gamer	promotom/112103	Ainda ativo! Monitor Gamer Tcl 25 Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
-monitor_gamer	fumotom/43298	Lg UltraGear Monitor Gamer 27" Ips 240Hz 1ms (GtG) Full Hd (1920x1080) sRGB 99% Hdmi 2.0 Nvidia G-Sync Amd FreeSync Premium, Preto - 27G440a
-monitor_gamer	fumotom/44732	Lg UltraGear Monitor Gamer 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto - 27G411b
-monitor_gamer	fumotom/43618	LG UltraGear Monitor Gamer 32"- VA 165Hz 1ms (MBR) QHD 2K (2560x1440) HDR10 AMD FreeSync, Preto - 32GN600
-monitor_gamer	fumotom/43150	Monitor 27 Aoc Gamer 27b30h3/57 Full Hd Ips 120hz, 1ms Preto Preto 127/220v
-monitor_gamer	fumotom/43779	Monitor 27 Aoc Gamer 27b30h3/57, Full Hd, Ips, 120hz, 1ms Cor Preto
-monitor_gamer	fumotom/43244	Monitor 27" Aoc Gamer 27b30h3/57 Full Hd Ips 120hz, 1ms Preto B30
-monitor_gamer	fumotom/43313	Monitor Acer Gamer Nitro Kg243y G0bi 23.8” Full Hd 120 Hz 1ms 24"
-monitor_gamer	fumotom/44640	Monitor Acer Nitro ED343CUR J0BMIIPPX 34C, 34" Tela Curva, QuadHD QHD 120Hz 1ms LED VA Tecnologia Acer Vision Care, AMD FreeSync DisplayPort(1.4) saída de áudio
-monitor_gamer	fumotom/43627	Monitor Acer Nitro Kg243y P1bip Ips 23.8 144hz
-monitor_gamer	fumotom/43615	Monitor Aoc 23,8" 100Hz 1ms Gaming Hdmi 24B30hm2
-monitor_gamer	fumotom/43692	Monitor Aoc Agon G42 27" 200Hz 0,3Ms Ips Hdr10 Nvidia G-Sync 27G42he
-monitor_gamer	fumotom/44365	Monitor Arzopa Gamer 27" Qhd Fast Ips 180Hz 1Ms Hdmi Dp
-monitor_gamer	fumotom/42910	Monitor Arzopa M1rc, 27" 2K Qhd 180Hz Ips, 1Ms, 115% Srgb, Usb-C, Hdmi, Display Port
-monitor_gamer	fumotom/42892	Monitor Asus Tuf Gaming Series 5, 27", Full Hd, Fast Ips, 260Hz, 0.3ms, Hdr10, FreeSync, Preto - Vg279qm5f
-monitor_gamer	fumotom/42711	Monitor Asus Tuf Gaming, 27", Ips, Full Hd, 146Hz, 1ms, FreeSync, Hdr10, Hdmi, DisplayPort, Preto - Vg279qe5a
-monitor_gamer	promotom/112098	Monitor Gamer 23.8" Acer Nitro VG0 com Tela Full HD 200Hz IPS Resposta de 1ms GtoG AMD FreeSync Premium HDR10 Cores 99% sRGB Design ZeroFrame 2 Entradas HDMI e DisplayPort VG240Y X1biip
-monitor_gamer	fumotom/42573	Monitor Gamer 24 Pol, Full HD, 1ms, 180Hz, IPS, FreeSync, HDMI/DP, DXMO24F180
-monitor_gamer	fumotom/43679	Monitor Gamer 27" Acer Nitro Kg0 com Tela Full Hd 144Hz Va Resposta de 1ms GtoG Amd FreeSync Game Mode 8 Modos Cores 99% sRGB Design ZeroFrame Conexões Hdmi e Vga Kg270 P0bi
-monitor_gamer	fumotom/42827	Monitor Gamer 34" Curvo 1ms, 165Hz, UltraWide (QHD) - 3440x1440 AMD FreeSync, HDMI, DP, HQ Premium HQ34C16
-monitor_gamer	fumotom/42980	Monitor Gamer 34" Curvo Branco 1ms, 165Hz, UltraWide (Qhd) - 3440x1440 Amd FreeSync, Hdmi, Dp, Hq Premium Hqw34c16
-monitor_gamer	fumotom/44376	Monitor Gamer Acer Nitro 23.8 200hz 2ms Fhd Hdmi Va Kg241y-X3Bip Preto
-monitor_gamer	fumotom/42893	Monitor Gamer Acer Nitro Kg241y 23.8" Full Hd Va 200Hz
-monitor_gamer	fumotom/43544	Monitor Gamer Acer Nitro Kg243y P1bip 23, 8″ | Full Hd • 144Hz • 1ms Vrb • Ips • Hdmi • DisplayPort • ZeroFrame
-monitor_gamer	fumotom/43135	Monitor Gamer Acer Nitro KG243Y P1bip 23,8″
-monitor_gamer	fumotom/43953	Monitor Gamer Acer Nitro Kg273 G0bi 27" Full Hd Ips 120Hz 1ms (Versão 27 Polegadas)
-monitor_gamer	promotom/112551	Monitor Gamer Aoc 21.5" B30 120Hz 22B30hm23 Fhd, 1Ms, Preto 22"
-monitor_gamer	promotom/112132	Monitor Gamer Aoc 23,8 Full Hd 144hz Agon G50 0,5ms
-monitor_gamer	promotom/112066	Monitor Gamer AOC 23,8" Full HD 144Hz Agon G50 IPS 0,5ms 24G50F/57 HDMI DisplayPort G-Sync
-monitor_gamer	fumotom/42833	Monitor Gamer Aoc 24" 180Hz 0,5ms Ips Ajuste de Altura 24G4/P
-monitor_gamer	fumotom/42831	Monitor Gamer Aoc 27" 180Hz 0,5ms Ips Ajuste de Altura 27G4/P
-monitor_gamer	promotom/112591	Monitor Gamer AOC AGON G42 27" 200Hz 0,3ms IPS HDR10 NVIDIA G-Sync 27G42HE
-monitor_gamer	fumotom/43691	Monitor Gamer Aoc Agon G4s 25" 310Hz 0.3ms Hdr10 Ips Base Ajustável 25G4s/P
-monitor_gamer	fumotom/42687	Monitor Gamer Aoc Agon G50 (Versão 24 Polegadas)
-monitor_gamer	fumotom/43612	Monitor Gamer AOC AGON G50 27" 144Hz 0,5ms IPS HDR10 G-SYNC 27G50F
-monitor_gamer	fumotom/43211	Monitor Gamer Aoc Agon Quad 27" Qhd 180Hz 0,5ms Ips Hdr10 Base Ajustável Q27g4f
-monitor_gamer	fumotom/43074	Monitor Gamer Aoc Agon Quad 27" Qhd 180Hz 0,5ms Ips Hdr10 Base Ajustável Q27g4f Preto
-monitor_gamer	fumotom/43248	Monitor Gamer Aoc Agon Quad 27'' 180hz Base Ajustável Q27g4f
-monitor_gamer	promotom/112075	Monitor gamer Aoc Série B30 21.5'' Full Hd Gaming 120hz 1ms 22b30hm23 cor preto
-monitor_gamer	fumotom/43220	Monitor Gamer Arzopa M1rc, 27" 2K Qhd 180Hz Ips, 1ms, 115% sRGB, Usb-C, Hdmi, Display Port
-monitor_gamer	fumotom/43601	Monitor Gamer ASRock Phantom Gaming PG27QRT1B, 27 Pol, Curvo, QHD, 1ms, 180hz, 132% sRGB, VA, FreeSync, HDMI/DP
-monitor_gamer	fumotom/42989	Monitor Gamer ASRock Phantom Gaming PGO27QFS, 27 Pol, WOLED, QHD, 0.03ms, 240hz, 129% sRGB, FreeSync Premium Pro, HDMI/DP, 90LXA0P0-A0B1A0C
-monitor_gamer	fumotom/42988	Monitor Gamer Asus ROG Strix OLED XG27ACDMS, 26.5 Pol, QHD, 0.03ms, 280Hz, HDR, G-Sync Comp, HDMI/DP/USB-C
-monitor_gamer	fumotom/42991	Monitor Gamer Asus ROG Strix XG27ACS, 27 Pol, WQHD, Fast IPS, 180Hz, 1ms, 133% sRGB, G-Sync Comp, FreeSync, HDMI/DP/USB-C, 90LM09Q0-B011X1
-monitor_gamer	fumotom/43497	Monitor Gamer Asus Tuf 27", Qhd, 255Hz, 0.3ms, Fast Ips, G-Sync Comp, FreeSync Premium, Hdr10, Som Integrado - Vg27aqme5f
-monitor_gamer	promotom/112050	Monitor Gamer Asus TUF Gaming VG27AQME5F, 27 Pol, Quad HD, 255Hz, Fast IPS, 0.3ms, G-Sync/FreeSync, HDMI/DP
-monitor_gamer	fumotom/43226	Monitor Gamer Curvo 32" Redragon Tassos Qhd 170Hz Va 1ms Mprt G-Sync FreeSync Gm32h2q
-monitor_gamer	fumotom/42826	MONITOR GAMER CURVO 34 SAMSUNG ODYSSEY ULTRA WQHD 165HZ
-monitor_gamer	promotom/112446	Monitor Gamer Curvo Aoc Agon G4z 27" 300Hz 0,3ms Hdr10 Base Ajustável C27g4z/P
-monitor_gamer	fumotom/44035	Monitor Gamer Curvo Aoc Agon Quad 32" 180Hz 0,5ms Hdr10 Cq32g4e
-monitor_gamer	fumotom/43727	Monitor Gamer Curvo Aoc Agon Quad 34" Ultrawide Wqhd 180Hz 0,5ms Base Ajustável U34g4c
-monitor_gamer	fumotom/42457	Monitor Gamer Curvo Husky Boreal 34", Wqhd, Ultrawide, 200Hz, 1ms, Adaptive Sync, DisplayPort e Hdmi, Hdr - Hmg00234pt
-monitor_gamer	fumotom/43722	Monitor Gamer Curvo Samsung Odyssey 34" G5 165 Hz 1ms Ultrawide Preto
-monitor_gamer	promotom/112307	Monitor Gamer Curvo Samsung Odyssey G5, 27", Qhd, 165hz Cor Preto
-monitor_gamer	promotom/112135	Monitor Gamer Curvo Tcl 34 Polegadas Qd-Mini Led Wqhd R83q 180hz 1ms (Gtg) Hdr 1400 Nits 34r83q
-monitor_gamer	fumotom/43097	Monitor Gamer Duex Pro 27 Qhd 180Hz 05Ms 2Hdmi 2Dp Preto
-monitor_gamer	fumotom/42947	Monitor Gamer Gigabyte 25", Fhd, 200Hz, 1ms, Ips, Vrr, FreeSync Premium, Hdr 10, Alto-falante Embutido - Gs25f2-Sa
-monitor_gamer	promotom/112260	Monitor Gamer Haiz 25'' Ips Fhd 144hz 0.5ms Hdmi Dp Vesa Preto
-monitor_gamer	fumotom/43059	Monitor Gamer LG 24" Full Hd 100Hz 5Ms Hdmi 24Ms500-B.Awzm
-monitor_gamer	fumotom/42743	Monitor Gamer Lg 25" Fhd UltraGear 200Hz 1ms 25G523b-B
-monitor_gamer	promotom/112309	Monitor Gamer LG UltraGear 24" 24GS60F-B IPS Full HD 180Hz 1ms (GtG) NVIDIA G-SYNC AMD FreeSync HDR10 sRGB 99% HDMI DisplayPort
-monitor_gamer	fumotom/44373	Monitor Gamer Lg UltraGear 24" Ips 144Hz nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync sRGB, Preto - 24G411b
-monitor_gamer	fumotom/44325	Monitor Gamer Lg UltraGear 24", Full Hd, 144Hz, 1ms, Ips, G-Sync, FreeSync, Hdr10, Preto - 24G411a-B
-monitor_gamer	promotom/112218	Monitor Gamer LG UltraGear 24” IPS, Full HD, 180Hz, 1ms (GtG), HDMI, DisplayPort, HDR10, sRGB 99%, NVIDIA® G-SYNC®, AMD FreeSync™, Preto - 24GS60F-B
-monitor_gamer	fumotom/42950	Monitor Gamer LG UltraGear 24”IPS Full HD 180Hz 1ms (GtG) NVIDIA G-SYNC AMD FreeSync HDR10 sRGB 99% HDMI DisplayPort, Preto- 24GS60F
-monitor_gamer	fumotom/43622	Monitor Gamer Mancer Horizon Z2, 27 Pol, VA, FHD, 100Hz, 1ms, HDMI/VGA, MCR-HZN27-BL2
-monitor_gamer	fumotom/43665	Monitor Gamer Mancer Valak UZ3, 31.5 Pol, VA, Curvo, FHD, 1ms, 165Hz, HDMI/DP, MCR-VLKUZ3-BL01
-monitor_gamer	fumotom/43231	Monitor Gamer Msi Mag 242C 23.6'' Full Hd 180Hz 9S6-3Bc31t-004
-monitor_gamer	fumotom/43653	Monitor Gamer MSI MAG 275QF E20, 27 Pol, WQHD, Rapid IPS, 0.5ms, 200Hz, HDR, 115% sRGB, FreeSync/G-Sync, HDMI/DP
-monitor_gamer	fumotom/43658	Monitor Gamer Ninja Tenseigan, 21.5 Pol, Full HD, 1ms, 120Hz, VA, 98% sRGB, VGA/HDMI, GN-MN-TSG21FSVFC1B
-monitor_gamer	fumotom/43218	Monitor Gamer Philips 27 Polegadas Evnia
-monitor_gamer	promotom/112134	Monitor Gamer Philips Evnia 23,8'' 144hz 0,5ms Ips Full Hd
-monitor_gamer	promotom/112298	Monitor Gamer Philips Evnia 23.8" 144Hz 0, 5Ms 24M2n3200nf
-monitor_gamer	promotom/112297	Monitor Gamer Philips Evnia 23.8" 200Hz 0, 3Ms 24M2n3200fq
-monitor_gamer	fumotom/44622	Monitor Gamer Philips Evnia 23.8" 200Hz 0,3Ms 24M2n3200fq
-monitor_gamer	fumotom/43312	Monitor Gamer Philips Evnia 23.8" 200Hz 0,3Ms 24M2n3200fq 24"
-monitor_gamer	fumotom/43545	Monitor Gamer Philips Evnia 27'' 144hz 0, 5ms Ips Full Hd Preto 127/220v
-monitor_gamer	fumotom/43730	Monitor Gamer Philips Evnia 27'' 144hz 0,5ms Ips Full Hd
-monitor_gamer	fumotom/43139	Monitor Gamer Philips Evnia 27'' Ips 144Hz 0.5ms
-monitor_gamer	fumotom/43314	Monitor Gamer Philips Evnia 27'' Ips 144Hz 0.5ms Fhd27m2n3200nf Preto
-monitor_gamer	promotom/112556	Monitor Gamer Phillips 24 Evnia Ips 144hz 0.5ms Wide Fullhd Preto 127/220v
-monitor_gamer	fumotom/42835	Monitor Gamer Phillips De 23.8 Full Hd Ips Com 200hz Preto
-monitor_gamer	fumotom/43140	Monitor Gamer Phillips de 23.8" Full HD IPS com 200Hz
-monitor_gamer	fumotom/44407	Monitor Gamer Portátil 15.6 1080p Fhd Ips Com Hdmi Usb
-monitor_gamer	fumotom/44702	Monitor Gamer Portátil Arzopa 16.1" 100% sRGB 144Hz Type C
-monitor_gamer	promotom/112174	Monitor Gamer Redragon Ombra 32" 165Hz QHD IPS 1ms MPRT DisplayPort HDMI 2.1 GMQ3222SUC
-monitor_gamer	fumotom/43011	Monitor Gamer Samsung 24" Fhd 100 Hz Hdmi Vga Preto S3
-monitor_gamer	fumotom/44386	Monitor Gamer Samsung Essential S3, 24" FHD, 120 Hz, HDMI, Preto
-monitor_gamer	fumotom/43293	Monitor Gamer Samsung Odyssey G40 27", 240 Hz, 1ms, ajuste de altura, Gsync, Freesync,Hdmi, Dp, Fhd, Preto
-monitor_gamer	fumotom/43022	Monitor Gamer Samsung Odyssey G40, 27" Fhd, 240Hz, 1ms, G-Sync, Ajuste de Altura, Preto - Ls27bg400elmzd
-monitor_gamer	fumotom/42499	Monitor Gamer Samsung Odyssey G5 32, Resolução Qhd, Taxa de atualização de 165Hz & 1ms de tempo de resposta (Mprt), Curvatura com 1000R, Hdr 10, Amd FreeSync, Eye Saver Mode & Flic
-monitor_gamer	fumotom/42466	Monitor Gamer Samsung Odyssey G5, 27, Qhd, 165hz Cor Preto
-monitor_gamer	fumotom/43684	Monitor Gamer Samsung Odyssey G5, 32, Qhd, 165hz
-monitor_gamer	fumotom/43629	Monitor Gamer SuperFrame Ace Pro, 27 Pol, Dual Mode, 4K Ultra HD 160Hz / Full HD 320Hz, IPS, 1ms, HDMI/DP, SF-MN-ACE27DLSIF2A
-monitor_gamer	fumotom/43659	Monitor Gamer SuperFrame Ace, 23.8 Pol, Full HD, IPS, 144Hz, 1ms, Flicker-Free, HDMI/VGA, SF-MN-ACE24FSIFD1B
-monitor_gamer	fumotom/42992	Monitor Gamer SuperFrame Enterprise, 49 Pol, Curvo, UltraWide, Dual Quad HD, VA, 1ms, 120Hz, FreeSync/G-Sync, SF-MN-ENT49QDVCC2C
-monitor_gamer	fumotom/44453	Monitor Gamer Superframe Precision 24 Ips 180hz Preto
-monitor_gamer	fumotom/42603	Monitor Gamer SuperFrame Precision Ultra V4, 23.6 Pol, Curvo, Full HD, VA, 180Hz, RGB, FreeSync/G-Sync, HDMI/DP, SFPCCB-24180-FHD
-monitor_gamer	fumotom/43719	Monitor Gamer SuperFrame Precision Ultra V4, 23.6" Pol, Curvo, Full Hd, Va, 180Hz, Rgb, FreeSync/G-Sync, Hdmi/Dp, Sfpccb-24180-Fhd 24"
-monitor_gamer	fumotom/42994	Monitor Gamer SuperFrame Precision, 23.8 Pol, Flat, Full HD, IPS, 1ms, 180Hz, 99% sRGB, FreeSync/G-Sync, HDMI/DP, SF-MN-PRE24FSIFD1B
-monitor_gamer	fumotom/42601	Monitor Gamer SuperFrame Vision, 23.8 Pol, Full Hd, Fast Ips, 240Hz, Hdr, FreeSync/G-Sync, Hdmi/Dp, Sfvsfb-24240-Fhd-Pro
-monitor_gamer	fumotom/43598	Monitor Gamer SuperFrame Wing, 27 Pol, RGB, Quad HD, MiniLED, 180Hz, FreeSync/G-Sync, HDMI/DP, SFWGFB-27180-QHD
-monitor_gamer	fumotom/43212	Monitor Gamer Tcl 24 Polegadas Mini Led Full Hd G54 100Hz Hdr400 92% Dci-P3 450 nits 24G54
-monitor_gamer	promotom/112078	Monitor Gamer Tcl 25 Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
-monitor_gamer	fumotom/42908	Monitor Gamer Tcl 25 Qd Mini Led Full Hd 300hz 2 Hdmi 25g64
-monitor_gamer	promotom/111987	Monitor Gamer Tcl 25" Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
-monitor_gamer	promotom/112129	Monitor Gamer Tcl Mini Led 25", 300Hz, 1ms, Hdr 600, Altura Ajustável - 25G64
-monitor_gamer	promotom/112131	Monitor Gigabyte Gs24f14 23.8 Pol Full Hd Ips 144hz 1ms
-monitor_gamer	promotom/112560	Monitor LG FHD Gamer & Office com telaIPS 24”, 1ms (MBR), 144Hz nativo, FreeSync, HDR10, sRGB, Modo leitura, Flicker Safe, HDMI, Black Stabilizer, Dynamic Action Sync, Preto -24U411B
-monitor_gamer	fumotom/43184	Monitor LG Gamer 32' Ultragear 32gx850a-b Oled 4k Uhd
-monitor_gamer	fumotom/43702	Monitor Lg UltraGear - Tela Va Fhd 32”, 144Hz nativo, 1ms (Mbr), Amd FreeSync, Hdr10, sRGB 99%, Preto - 32G403b
-monitor_gamer	fumotom/43365	Monitor Lg UltraGear -Tela Ips de 25”, 200Hz, 1ms (GtG), Nvidia G-Sync e Amd FreeSync Premium, Hdr10, sRGB 99%, Preto - 25G523b
-monitor_gamer	fumotom/43724	Monitor Lg UltraGear 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto - 27G411
-monitor_gamer	fumotom/44004	Monitor Lg Ultragear 27, 144hz, 1ms(mbr), Preto - 27g411b
-monitor_gamer	fumotom/42550	Monitor Lg UltraGear Curvo 34"- QuadHD 2K, UltraWide 1800R, 160Hz, 1ms (Mbr), Amd FreeSync Premium, Hdr10, MaxxAudio, Preto -34G600a
-monitor_gamer	fumotom/44639	Monitor Lg UltraGear Oled 27Gx704a-B 27" QuadHD, 0.03ms (GtG), 240Hz, Nvidia G-Sync, Amd FreeSync Premium Pro, Vesa Cle Qhd 2k
-monitor_gamer	promotom/112130	Monitor Lg Ultragear™ 24G411a-B 24",Fhd, 144Hz, 1Ms (Mbr), Nvidia G-Sync, Amd Freesync, Hdr10
-monitor_gamer	fumotom/43709	Monitor Lg UltraGear™ Oled 27Gx704a-B 27" QuadHD, 0.03ms (GtG), 240Hz
-monitor_gamer	fumotom/43599	Monitor MSI PRO MP242 E14A, 24 Pol, Full HD, IPS, 1ms, 144Hz, 121% sRGB, Adaptive-Sync, HDMI/VGA
-monitor_gamer	fumotom/43039	Monitor Philips Evnia 27 Polegadas 144Hz Widescreen 27M2n3200nf/57
-monitor_gamer	fumotom/43243	Monitor Philips Evnia 27'' 144hz 0,5ms Ips Full Hd
-monitor_gamer	fumotom/44465	Monitor Portátil Arzopa Z1fc 16.1" Full Hd 144hz Ips portatil 100% sRGB Tipo C Mini Hdmi Para Ps4/5 Steam Deck Switch Xbox Pc Mac, Z1 Fc portatil
-monitor_gamer	promotom/112482	Monitor Portátil Arzopa Z3fc 16.1" Quad Hd 2.5K 180Hz 107% sRGB
-monitor_gamer	fumotom/44377	Monitor Portátil Gamer Bettdow de 15.6" Full Hd Ips Antirreflexo com Capa
-monitor_gamer	fumotom/44243	Monitor Portátil para Jogos Arzopa de 16,1 Polegadas, 1080P 300cd/ ㎡ Tela Ips para Laptop Mac Pc Switch Ps Xbox Display Externo Z1c Cinza
-monitor_gamer	fumotom/44468	Monitor Portátil Qhd Arzopa Z3fc 16,1 polegadas 2,5 K 180 Hz 2560x1440 16:9 107% sRGB 400cd/m2 Z3 Fc Quad Hd 2k
-monitor_gamer	fumotom/43723	Monitor Samsung Odyssey Oled G5 27", Qhd, 180Hz, 0.03ms, G-sync, FreeSync, Dp, Hdmi
-monitor_gamer	fumotom/44451	Monitor Tcl 25 Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
-monitor_gamer	nerdofertas/148159	Precinho ➡️ Monitor Gamer Philips Evnia 23.8" 144Hz 0, 5Ms 24M2n3200nf
-monitor_gamer	promotom/112176	Rise Mode Monitor Gamer Curvo 32" Full HD 165Hz VA DisplayPort/HDMI, Preto
-monitor_gamer	nerdofertas/148554	➡️ Monitor Arzopa Gamer Z1FC 16.1" FHD 144HZ IPS
-monitor_gamer	nerdofertas/147535	➡️ Monitor Gamer 23.8" Acer Nitro VG0 com Tela Full HD 200Hz IPS Resposta de 1ms GtoG AMD FreeSync Premium HDR10 Cores 99% sRGB Design ZeroFrame 2 Entradas HDMI e DisplayPort VG240Y X1biip
-monitor_gamer	nerdofertas/147243	➡️ Monitor Gamer AOC 23,8" Full HD 144Hz Agon G50 IPS 0,5ms 24G50F/57 HDMI DisplayPort G-Sync
-monitor_gamer	nerdofertas/147304	➡️ Monitor Gamer AOC 24" 180Hz 0,5ms IPS Ajuste de Altura 24G4/P
-monitor_gamer	nerdofertas/148797	➡️ Monitor Gamer Aoc Agon G42 27" 200Hz 0,3Ms Ips Hdr10 Nvidia G-Sync 27G42he
-monitor_gamer	nerdofertas/148144	➡️ Monitor Gamer AOC AGON G50 27" 144Hz 0,5ms IPS HDR10 G-SYNC 27G50F
-monitor_gamer	nerdofertas/147246	➡️ Monitor Gamer Aoc Agon Quad 27" Qhd 180Hz 0,5ms Ips Hdr10 Base Ajustável Q27g4f
-monitor_gamer	nerdofertas/146954	➡️ Monitor Gamer Aoc Agon Quad 27'' 180hz Base Ajustável Q27g4f
-monitor_gamer	nerdofertas/148097	➡️ Monitor Gamer ARZOPA M1RC, 27” 2K QHD 180Hz IPS, 1ms, 115% sRGB, USB-C, HDMI, Display Port
-monitor_gamer	nerdofertas/148012	➡️ Monitor Gamer Asus ROG Strix XG27ACS, 27 Pol, Fast IPS, 180Hz,1ms,133%,HDMI/DP/USB-C,90LM09Q0-B011X1
-monitor_gamer	nerdofertas/148034	➡️ Monitor Gamer Curvo AOC AGON G4Z 27" 300Hz 0,3ms HDR10 Base Ajustável C27G4Z/P
-monitor_gamer	nerdofertas/147652	➡️ Monitor Gamer Haiz 25'' Ips Fhd 144hz 0.5ms Hdmi Dp Vesa Preto
-monitor_gamer	nerdofertas/148794	➡️ Monitor Gamer Phillips 24 Evnia Ips 144hz 0.5ms Wide Fullhd Preto 127/220v
-monitor_gamer	nerdofertas/146956	➡️ Monitor Gamer Tcl 25" Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
-monitor_gamer	nerdofertas/147534	➡️ Monitor LG UltraGear™ 24G411A-B 24",FHD, 144Hz, 1ms (MBR), NVIDIA G-SYNC, AMD FreeSync, HDR10
-monitor_gamer	nerdofertas/148137	➡️ Monitor MSI PRO MP242 E14A, 24 Pol, Full HD, IPS, 1ms, 144Hz, 121% sRGB, Adaptive-Sync, HDMI/VGA
-monitor_gamer	nerdofertas/147419	➡️ Monitor Samsung Odyssey Oled G5 27", Qhd, 180Hz, 0.03ms, G-sync, FreeSync, Dp, Hdmi
-monitor_gamer	nerdofertas/146906	➡️ Monitor WOLED QHD 240Hz XG27AQDMGR
-monitor_gamer	fullpromotion/33330	🔥 Ainda ativo! Monitor Gamer Philips Evnia 23.8" 144Hz 0, 5Ms 24M2n3200nf
-monitor_gamer	fullpromotion/33968	🔥 Lg UltraGear Monitor Gamer 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto - 27G411b
-monitor_gamer	SamuelF3lipePromo/124990	🔥 Lg UltraGear Monitor Gamer 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto 27G411b
-monitor_gamer	fullpromotion/33099	🔥 LG UltraGear Monitor Gamer 32"- VA 165Hz 1ms (MBR) QHD 2K (2560x1440) HDR10 AMD FreeSync, Preto - 32GN600
-monitor_gamer	SamuelF3lipePromo/124278	🔥 LG UltraGear Monitor Gamer 32"- VA 165Hz 1ms (MBR) QHD 2K (2560x1440) HDR10 AMD FreeSync, Preto 32GN600
-monitor_gamer	SamuelF3lipePromo/124464	🔥 Monitor 27 Aoc Gamer 27b30h3/57, Full Hd, Ips, 120hz, 1ms Cor Preto
-monitor_gamer	SamuelF3lipePromo/124932	🔥 Monitor Acer Nitro ED343CUR J0BMIIPPX 34C, 34" Tela Curva, QuadHD QHD 120Hz 1ms LED VA Tecnologia Acer Vision Care, AMD FreeSync DisplayPort(1.4) saída de áudio
-monitor_gamer	fullpromotion/33106	🔥 Monitor Acer Nitro Kg243y P1bip Ips 23.8 144hz
-monitor_gamer	SamuelF3lipePromo/124275	🔥 Monitor Aoc 23,8" 100Hz 1ms Gaming Hdmi 24B30hm2
-monitor_gamer	fullpromotion/33152	🔥 Monitor Aoc Agon G42 27" 200Hz 0,3Ms Ips Hdr10 Nvidia G-Sync 27G42he
-monitor_gamer	SamuelF3lipePromo/124860	🔥 Monitor Arzopa Gamer 27" QHD Fast IPS 180Hz 1ms HDMI DP
-monitor_gamer	SamuelF3lipePromo/124302	🔥 Monitor Gamer 27" Acer Nitro Kg0 com Tela Full Hd 144Hz Va Resposta de 1ms GtoG Amd FreeSync Game Mode 8 Modos Cores 99% sRGB Design ZeroFrame Conexões Hdmi e Vga Kg270 P0bi
-monitor_gamer	SamuelF3lipePromo/124808	🔥 Monitor Gamer Acer Nitro 23.8 200hz 2ms Fhd Hdmi Va Kg241y-X3Bip Preto
-monitor_gamer	SamuelF3lipePromo/124198	🔥 Monitor Gamer Acer Nitro Kg243y P1bip 23, 8″ Full Hd • 144Hz • 1ms Vrb • Ips • Hdmi • DisplayPort • ZeroFrame
-monitor_gamer	fullpromotion/33006	🔥 Monitor Gamer Acer Nitro Kg243y P1bip 23, 8″ | Full Hd • 144Hz • 1ms Vrb • Ips • Hdmi • DisplayPort • ZeroFrame
-monitor_gamer	SamuelF3lipePromo/124575	🔥 Monitor Gamer Acer Nitro Kg273 G0bi 27" Full Hd Ips 120Hz 1ms (Versão 27 Polegadas)
-monitor_gamer	SamuelF3lipePromo/124806	🔥 Monitor Gamer Aoc 21.5" B30 120Hz 22B30hm23 Fhd, 1Ms, Preto 22"
-monitor_gamer	SamuelF3lipePromo/124453	🔥 Monitor Gamer Aoc 22'' 22b35hm23 120hz 1ms Hdmi Vga Full Hd
-monitor_gamer	fullpromotion/32971	🔥 Monitor Gamer AOC 23,8" Full HD 144Hz Agon G50 IPS 0,5ms 24G50F/57 HDMI DisplayPort G-Sync
-monitor_gamer	SamuelF3lipePromo/124721	🔥 Monitor Gamer AOC AGON G42 27" 200Hz 0,3ms IPS HDR10
-monitor_gamer	fadapromos/14355	🔥 Monitor Gamer AOC AGON G42 27" 200Hz 0,3ms IPS HDR10 NVIDIA G-Sync 27G42HE
-monitor_gamer	SamuelF3lipePromo/124313	🔥 Monitor Gamer Aoc Agon G4s 25" 310Hz 0.3ms Hdr10 Ips Base Ajustável 25G4s/P
-monitor_gamer	SamuelF3lipePromo/124273	🔥 Monitor Gamer AOC AGON G50 27" 144Hz 0,5ms IPS HDR10 G-SYNC 27G50F
-monitor_gamer	fadapromos/14026	🔥 Monitor gamer Aoc Série B30 21.5'' Full Hd Gaming 120hz 1ms
-monitor_gamer	SamuelF3lipePromo/124276	🔥 Monitor gamer Aoc Série B30 21.5'' Full Hd Gaming 120hz 1ms 22b30hm23 cor preto
-monitor_gamer	fullpromotion/32951	🔥 Monitor Gamer Arzopa M1rc, 27” 2k QHD 180Hz IPS, 1ms, 115% sRGB, USB-C, HDMI, Display Port
-monitor_gamer	fullpromotion/32957	🔥 Monitor Gamer ASUS ROG Strix 27” (QHD, 180HZ, IPS, 1ms)
-monitor_gamer	fullpromotion/32956	🔥 Monitor Gamer Asus ROG Strix XG27ACS, 27 Pol, Fast IPS, 180Hz,1ms,133%,HDMI/DP/USB-C,90LM09Q0-B011X1
-monitor_gamer	fullpromotion/32961	🔥 Monitor Gamer Asus Tuf Gaming Series 5, 27", Full Hd, Fast IPS, 260Hz, 0.3ms, HDR10, FreeSync, Preto VG279QM5F
-monitor_gamer	SamuelF3lipePromo/124580	🔥 Monitor Gamer Curvo Aoc Agon G4z 27" 300Hz 0,3ms Hdr10 Base Ajustável C27g4z/P
-monitor_gamer	SamuelF3lipePromo/124632	🔥 Monitor Gamer Curvo Aoc Agon Quad 32" 180Hz 0,5ms Hdr10 Cq32g4e
-monitor_gamer	SamuelF3lipePromo/124413	🔥 Monitor Gamer Curvo Aoc Agon Quad 34" Ultrawide Wqhd 180Hz 0,5ms Base Ajustável U34g4c
-monitor_gamer	SamuelF3lipePromo/124406	🔥 Monitor Gamer Curvo Samsung Odyssey 34" G5 165 Hz 1ms Ultrawide Preto
-monitor_gamer	SamuelF3lipePromo/124409	🔥 Monitor Gamer Curvo Samsung Odyssey G5, 27", Qhd, 165hz Cor Preto
-monitor_gamer	fullpromotion/32987	🔥 Monitor Gamer Haiz 25'' Ips Fhd 144hz 0.5ms Hdmi Dp Vesa Preto
-monitor_gamer	SamuelF3lipePromo/124317	🔥 Monitor Gamer LG UltraGear 24" 24GS60F-B IPS Full HD 180Hz 1ms (GtG) NVIDIA G-SYNC AMD FreeSync HDR10 sRGB 99% HDMI DisplayPort
-monitor_gamer	fullpromotion/33623	🔥 Monitor Gamer Lg UltraGear 24" Ips 144Hz nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync sRGB, Preto - 24G411b
-monitor_gamer	SamuelF3lipePromo/124805	🔥 Monitor Gamer Lg UltraGear 24" Ips 144Hz nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync sRGB, Preto 24G411b
-monitor_gamer	fullpromotion/33597	🔥 Monitor Gamer Lg UltraGear 24", Full Hd, 144Hz, 1ms, Ips, G-Sync, FreeSync, Hdr10, Preto - 24G411a-B
-monitor_gamer	SamuelF3lipePromo/124775	🔥 Monitor Gamer Lg UltraGear 24", Full Hd, 144Hz, 1ms, Ips, G-Sync, FreeSync, Hdr10, Preto 24G411a-B
-monitor_gamer	fullpromotion/32843	🔥 Monitor Gamer LG UltraGear 24” IPS, Full HD, 180Hz, 1ms (GtG), HDMI, DisplayPort, HDR10, sRGB 99%, NVIDIA® G-SYNC®, AMD FreeSync™, Preto - 24GS60F-B
-monitor_gamer	fadapromos/14247	🔥 Monitor Gamer Philips Evnia 23.8" 144HZ 0, 5MS 24M2N3200NF
-monitor_gamer	SamuelF3lipePromo/124293	🔥 Monitor Gamer Philips Evnia 23.8" 200Hz 0, 3Ms 24M2n3200fq
-monitor_gamer	fullpromotion/33747	🔥 Monitor Gamer Philips Evnia 23.8" 200Hz 0,3Ms 24M2n3200fq
-monitor_gamer	fadapromos/14246	🔥 Monitor Gamer Philips EVNIA 27" IPS FHD, 144Hz, 0, 5ms, NVIDIA G-Sync - 27M2N3200NF
-monitor_gamer	SamuelF3lipePromo/124199	🔥 Monitor Gamer Philips Evnia 27'' 144hz 0, 5ms Ips Full Hd Preto 127/220v
-monitor_gamer	fullpromotion/33329	🔥 Monitor Gamer Philips Evnia 27'' 144hz 0,5ms Ips Full Hd
-monitor_gamer	SamuelF3lipePromo/124991	🔥 Monitor Gamer Phillips 24 Evnia Ips 144hz 0.5ms Wide Fullhd Preto 127/220v
-monitor_gamer	SamuelF3lipePromo/124824	🔥 Monitor Gamer Portátil 15.6 1080p Fhd Ips Com Hdmi Usb
-monitor_gamer	SamuelF3lipePromo/124815	🔥 Monitor Gamer Samsung Essential S3, 24" FHD, 120 Hz, HDMI, Preto
-monitor_gamer	fullpromotion/32952	🔥 Monitor Gamer Samsung Odyssey G5
-monitor_gamer	SamuelF3lipePromo/124306	🔥 Monitor Gamer Samsung Odyssey G5, 27, Qhd, 165hz
-monitor_gamer	SamuelF3lipePromo/124308	🔥 Monitor Gamer Samsung Odyssey G5, 32, Qhd, 165hz
-monitor_gamer	fullpromotion/33670	🔥 Monitor Gamer Superframe Precision 24 Ips 180hz Preto
-monitor_gamer	fullpromotion/32964	🔥 Monitor Gamer TCL 24" Polegadas Mini LED Full HD G54 100Hz HDR400 92% DCI-P3 450 nits 24G54
-monitor_gamer	fullpromotion/32946	🔥 Monitor Gamer TCL 25 Qd Mini Led Full Hd 300Hz 2 HDMI 25g64
-monitor_gamer	SamuelF3lipePromo/124233	🔥 Monitor Gamer Tcl 25 Qd Mini Led Full Hd 300hz 2 Hdmi 25g64, 25 POL, 1ms
-monitor_gamer	SamuelF3lipePromo/124281	🔥 Monitor Gigabyte Gs24f14 23.8 Pol Full Hd Ips 144hz 1ms
-monitor_gamer	SamuelF3lipePromo/124827	🔥 Monitor Lg Fhd Gamer & Office com telaIPS 24”, 1ms (Mbr), 144Hz nativo, FreeSync, Hdr10, sRGB
-monitor_gamer	SamuelF3lipePromo/124828	🔥 Monitor LG FHD Gamer & Office com telaIPS 24”, 1ms (MBR), 144Hz nativo, FreeSync, HDR10, sRGB, Modo leitura, Flicker Safe, HDMI, Black Stabilizer, Dynamic Action Sync, Preto -24U411B
-monitor_gamer	fullpromotion/33163	🔥 Monitor Lg UltraGear - Tela Va Fhd 32”, 144Hz nativo, 1ms (Mbr), Amd FreeSync, Hdr10, sRGB 99%, Preto - 32G403b
-monitor_gamer	fullpromotion/33323	🔥 Monitor Lg UltraGear 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto - 27G411
-monitor_gamer	SamuelF3lipePromo/124410	🔥 Monitor Lg UltraGear 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto 27G411
-monitor_gamer	fullpromotion/33456	🔥 Monitor Lg Ultragear 27, 144hz, 1ms(mbr), Preto - 27g411b
-monitor_gamer	SamuelF3lipePromo/124611	🔥 Monitor Lg Ultragear 27, 144hz, 1ms(mbr), Preto 27g411b
-monitor_gamer	fadapromos/13763	🔥 Monitor LG UltraGear G4 24'' 24GS60F (IPS, 180HZ, 1MS, 99%srgb)
-monitor_gamer	SamuelF3lipePromo/124933	🔥 Monitor Lg UltraGear Oled 27Gx704a-B 27" QuadHD, 0.03ms (GtG), 240Hz, Nvidia G-Sync, Amd FreeSync Premium Pro, Vesa Cle Qhd 2k
-monitor_gamer	SamuelF3lipePromo/124323	🔥 Monitor Lg UltraGear Tela Va Fhd 32”, 144Hz nativo, 1ms (Mbr), Amd FreeSync, Hdr10, sRGB 99%, Preto 32G403b
-monitor_gamer	SamuelF3lipePromo/124340	🔥 Monitor Lg UltraGear™ Oled 27Gx704a-B 27" QuadHD, 0.03ms (GtG), 240Hz
-monitor_gamer	fadapromos/13561	🔥 Monitor Philips 27" 120Hz 1ms Gaming Alto-falantes 271V8LAB3
-monitor_gamer	SamuelF3lipePromo/124551	🔥 Monitor Portátil Arzopa Z3fc 16.1" Quad Hd 2.5K 180Hz 107% sRGB
-monitor_gamer	fullpromotion/33627	🔥 Monitor Portátil Gamer Bettdow de 15.6" Full Hd Ips Antirreflexo com Capa
-monitor_gamer	SamuelF3lipePromo/124911	🔥 Monitor Portátil para Jogos Arzopa de 16,1 Polegadas, 1080P 300cd/ ㎡ Tela Ips para Laptop Mac Pc Switch Ps Xbox Display Externo Z1c Cinza
-monitor_gamer	SamuelF3lipePromo/124407	🔥 Monitor Samsung Odyssey Oled G5 27", Qhd, 180Hz, 0.03ms, G-sync, FreeSync, Dp, Hdmi
-monitor_gamer	SamuelF3lipePromo/124850	🔥 Monitor Superframe Precision 24 Ips 180Hz 1ms Full Hd Preto
-monitor_gamer	SamuelF3lipePromo/124845	🔥 Monitor Tcl 25 Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
+monitor	fumotom/43269	27", Qhd, 220Hz Monitor Gamer Asus Rog Strix, 0.3ms, Fast Ips, Vrr, G-Sync, FreeSync, Hdr 400, Altura Ajustável - Xg27acsr
+monitor	promotom/112445	Ainda ativo! Monitor Gamer Philips Evnia 23.8" 144Hz 0, 5Ms 24M2n3200nf
+monitor	promotom/112103	Ainda ativo! Monitor Gamer Tcl 25 Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
+monitor	fumotom/43298	Lg UltraGear Monitor Gamer 27" Ips 240Hz 1ms (GtG) Full Hd (1920x1080) sRGB 99% Hdmi 2.0 Nvidia G-Sync Amd FreeSync Premium, Preto - 27G440a
+monitor	fumotom/44732	Lg UltraGear Monitor Gamer 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto - 27G411b
+monitor	fumotom/43618	LG UltraGear Monitor Gamer 32"- VA 165Hz 1ms (MBR) QHD 2K (2560x1440) HDR10 AMD FreeSync, Preto - 32GN600
+monitor	fumotom/43150	Monitor 27 Aoc Gamer 27b30h3/57 Full Hd Ips 120hz, 1ms Preto Preto 127/220v
+monitor	fumotom/43779	Monitor 27 Aoc Gamer 27b30h3/57, Full Hd, Ips, 120hz, 1ms Cor Preto
+monitor	fumotom/43244	Monitor 27" Aoc Gamer 27b30h3/57 Full Hd Ips 120hz, 1ms Preto B30
+monitor	fumotom/43313	Monitor Acer Gamer Nitro Kg243y G0bi 23.8” Full Hd 120 Hz 1ms 24"
+monitor	fumotom/44640	Monitor Acer Nitro ED343CUR J0BMIIPPX 34C, 34" Tela Curva, QuadHD QHD 120Hz 1ms LED VA Tecnologia Acer Vision Care, AMD FreeSync DisplayPort(1.4) saída de áudio
+monitor	fumotom/43627	Monitor Acer Nitro Kg243y P1bip Ips 23.8 144hz
+monitor	fumotom/43615	Monitor Aoc 23,8" 100Hz 1ms Gaming Hdmi 24B30hm2
+monitor	fumotom/43692	Monitor Aoc Agon G42 27" 200Hz 0,3Ms Ips Hdr10 Nvidia G-Sync 27G42he
+monitor	fumotom/44365	Monitor Arzopa Gamer 27" Qhd Fast Ips 180Hz 1Ms Hdmi Dp
+monitor	fumotom/42910	Monitor Arzopa M1rc, 27" 2K Qhd 180Hz Ips, 1Ms, 115% Srgb, Usb-C, Hdmi, Display Port
+monitor	fumotom/42892	Monitor Asus Tuf Gaming Series 5, 27", Full Hd, Fast Ips, 260Hz, 0.3ms, Hdr10, FreeSync, Preto - Vg279qm5f
+monitor	fumotom/42711	Monitor Asus Tuf Gaming, 27", Ips, Full Hd, 146Hz, 1ms, FreeSync, Hdr10, Hdmi, DisplayPort, Preto - Vg279qe5a
+monitor	promotom/112098	Monitor Gamer 23.8" Acer Nitro VG0 com Tela Full HD 200Hz IPS Resposta de 1ms GtoG AMD FreeSync Premium HDR10 Cores 99% sRGB Design ZeroFrame 2 Entradas HDMI e DisplayPort VG240Y X1biip
+monitor	fumotom/42573	Monitor Gamer 24 Pol, Full HD, 1ms, 180Hz, IPS, FreeSync, HDMI/DP, DXMO24F180
+monitor	fumotom/43679	Monitor Gamer 27" Acer Nitro Kg0 com Tela Full Hd 144Hz Va Resposta de 1ms GtoG Amd FreeSync Game Mode 8 Modos Cores 99% sRGB Design ZeroFrame Conexões Hdmi e Vga Kg270 P0bi
+monitor	fumotom/42827	Monitor Gamer 34" Curvo 1ms, 165Hz, UltraWide (QHD) - 3440x1440 AMD FreeSync, HDMI, DP, HQ Premium HQ34C16
+monitor	fumotom/42980	Monitor Gamer 34" Curvo Branco 1ms, 165Hz, UltraWide (Qhd) - 3440x1440 Amd FreeSync, Hdmi, Dp, Hq Premium Hqw34c16
+monitor	fumotom/44376	Monitor Gamer Acer Nitro 23.8 200hz 2ms Fhd Hdmi Va Kg241y-X3Bip Preto
+monitor	fumotom/42893	Monitor Gamer Acer Nitro Kg241y 23.8" Full Hd Va 200Hz
+monitor	fumotom/43544	Monitor Gamer Acer Nitro Kg243y P1bip 23, 8″ | Full Hd • 144Hz • 1ms Vrb • Ips • Hdmi • DisplayPort • ZeroFrame
+monitor	fumotom/43135	Monitor Gamer Acer Nitro KG243Y P1bip 23,8″
+monitor	fumotom/43953	Monitor Gamer Acer Nitro Kg273 G0bi 27" Full Hd Ips 120Hz 1ms (Versão 27 Polegadas)
+monitor	promotom/112551	Monitor Gamer Aoc 21.5" B30 120Hz 22B30hm23 Fhd, 1Ms, Preto 22"
+monitor	promotom/112132	Monitor Gamer Aoc 23,8 Full Hd 144hz Agon G50 0,5ms
+monitor	promotom/112066	Monitor Gamer AOC 23,8" Full HD 144Hz Agon G50 IPS 0,5ms 24G50F/57 HDMI DisplayPort G-Sync
+monitor	fumotom/42833	Monitor Gamer Aoc 24" 180Hz 0,5ms Ips Ajuste de Altura 24G4/P
+monitor	fumotom/42831	Monitor Gamer Aoc 27" 180Hz 0,5ms Ips Ajuste de Altura 27G4/P
+monitor	promotom/112591	Monitor Gamer AOC AGON G42 27" 200Hz 0,3ms IPS HDR10 NVIDIA G-Sync 27G42HE
+monitor	fumotom/43691	Monitor Gamer Aoc Agon G4s 25" 310Hz 0.3ms Hdr10 Ips Base Ajustável 25G4s/P
+monitor	fumotom/42687	Monitor Gamer Aoc Agon G50 (Versão 24 Polegadas)
+monitor	fumotom/43612	Monitor Gamer AOC AGON G50 27" 144Hz 0,5ms IPS HDR10 G-SYNC 27G50F
+monitor	fumotom/43211	Monitor Gamer Aoc Agon Quad 27" Qhd 180Hz 0,5ms Ips Hdr10 Base Ajustável Q27g4f
+monitor	fumotom/43074	Monitor Gamer Aoc Agon Quad 27" Qhd 180Hz 0,5ms Ips Hdr10 Base Ajustável Q27g4f Preto
+monitor	fumotom/43248	Monitor Gamer Aoc Agon Quad 27'' 180hz Base Ajustável Q27g4f
+monitor	promotom/112075	Monitor gamer Aoc Série B30 21.5'' Full Hd Gaming 120hz 1ms 22b30hm23 cor preto
+monitor	fumotom/43220	Monitor Gamer Arzopa M1rc, 27" 2K Qhd 180Hz Ips, 1ms, 115% sRGB, Usb-C, Hdmi, Display Port
+monitor	fumotom/43601	Monitor Gamer ASRock Phantom Gaming PG27QRT1B, 27 Pol, Curvo, QHD, 1ms, 180hz, 132% sRGB, VA, FreeSync, HDMI/DP
+monitor	fumotom/42989	Monitor Gamer ASRock Phantom Gaming PGO27QFS, 27 Pol, WOLED, QHD, 0.03ms, 240hz, 129% sRGB, FreeSync Premium Pro, HDMI/DP, 90LXA0P0-A0B1A0C
+monitor	fumotom/42988	Monitor Gamer Asus ROG Strix OLED XG27ACDMS, 26.5 Pol, QHD, 0.03ms, 280Hz, HDR, G-Sync Comp, HDMI/DP/USB-C
+monitor	fumotom/42991	Monitor Gamer Asus ROG Strix XG27ACS, 27 Pol, WQHD, Fast IPS, 180Hz, 1ms, 133% sRGB, G-Sync Comp, FreeSync, HDMI/DP/USB-C, 90LM09Q0-B011X1
+monitor	fumotom/43497	Monitor Gamer Asus Tuf 27", Qhd, 255Hz, 0.3ms, Fast Ips, G-Sync Comp, FreeSync Premium, Hdr10, Som Integrado - Vg27aqme5f
+monitor	promotom/112050	Monitor Gamer Asus TUF Gaming VG27AQME5F, 27 Pol, Quad HD, 255Hz, Fast IPS, 0.3ms, G-Sync/FreeSync, HDMI/DP
+monitor	fumotom/43226	Monitor Gamer Curvo 32" Redragon Tassos Qhd 170Hz Va 1ms Mprt G-Sync FreeSync Gm32h2q
+monitor	fumotom/42826	MONITOR GAMER CURVO 34 SAMSUNG ODYSSEY ULTRA WQHD 165HZ
+monitor	promotom/112446	Monitor Gamer Curvo Aoc Agon G4z 27" 300Hz 0,3ms Hdr10 Base Ajustável C27g4z/P
+monitor	fumotom/44035	Monitor Gamer Curvo Aoc Agon Quad 32" 180Hz 0,5ms Hdr10 Cq32g4e
+monitor	fumotom/43727	Monitor Gamer Curvo Aoc Agon Quad 34" Ultrawide Wqhd 180Hz 0,5ms Base Ajustável U34g4c
+monitor	fumotom/42457	Monitor Gamer Curvo Husky Boreal 34", Wqhd, Ultrawide, 200Hz, 1ms, Adaptive Sync, DisplayPort e Hdmi, Hdr - Hmg00234pt
+monitor	fumotom/43722	Monitor Gamer Curvo Samsung Odyssey 34" G5 165 Hz 1ms Ultrawide Preto
+monitor	promotom/112307	Monitor Gamer Curvo Samsung Odyssey G5, 27", Qhd, 165hz Cor Preto
+monitor	promotom/112135	Monitor Gamer Curvo Tcl 34 Polegadas Qd-Mini Led Wqhd R83q 180hz 1ms (Gtg) Hdr 1400 Nits 34r83q
+monitor	fumotom/43097	Monitor Gamer Duex Pro 27 Qhd 180Hz 05Ms 2Hdmi 2Dp Preto
+monitor	fumotom/42947	Monitor Gamer Gigabyte 25", Fhd, 200Hz, 1ms, Ips, Vrr, FreeSync Premium, Hdr 10, Alto-falante Embutido - Gs25f2-Sa
+monitor	promotom/112260	Monitor Gamer Haiz 25'' Ips Fhd 144hz 0.5ms Hdmi Dp Vesa Preto
+monitor	fumotom/43059	Monitor Gamer LG 24" Full Hd 100Hz 5Ms Hdmi 24Ms500-B.Awzm
+monitor	fumotom/42743	Monitor Gamer Lg 25" Fhd UltraGear 200Hz 1ms 25G523b-B
+monitor	promotom/112309	Monitor Gamer LG UltraGear 24" 24GS60F-B IPS Full HD 180Hz 1ms (GtG) NVIDIA G-SYNC AMD FreeSync HDR10 sRGB 99% HDMI DisplayPort
+monitor	fumotom/44373	Monitor Gamer Lg UltraGear 24" Ips 144Hz nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync sRGB, Preto - 24G411b
+monitor	fumotom/44325	Monitor Gamer Lg UltraGear 24", Full Hd, 144Hz, 1ms, Ips, G-Sync, FreeSync, Hdr10, Preto - 24G411a-B
+monitor	promotom/112218	Monitor Gamer LG UltraGear 24” IPS, Full HD, 180Hz, 1ms (GtG), HDMI, DisplayPort, HDR10, sRGB 99%, NVIDIA® G-SYNC®, AMD FreeSync™, Preto - 24GS60F-B
+monitor	fumotom/42950	Monitor Gamer LG UltraGear 24”IPS Full HD 180Hz 1ms (GtG) NVIDIA G-SYNC AMD FreeSync HDR10 sRGB 99% HDMI DisplayPort, Preto- 24GS60F
+monitor	fumotom/43622	Monitor Gamer Mancer Horizon Z2, 27 Pol, VA, FHD, 100Hz, 1ms, HDMI/VGA, MCR-HZN27-BL2
+monitor	fumotom/43665	Monitor Gamer Mancer Valak UZ3, 31.5 Pol, VA, Curvo, FHD, 1ms, 165Hz, HDMI/DP, MCR-VLKUZ3-BL01
+monitor	fumotom/43231	Monitor Gamer Msi Mag 242C 23.6'' Full Hd 180Hz 9S6-3Bc31t-004
+monitor	fumotom/43653	Monitor Gamer MSI MAG 275QF E20, 27 Pol, WQHD, Rapid IPS, 0.5ms, 200Hz, HDR, 115% sRGB, FreeSync/G-Sync, HDMI/DP
+monitor	fumotom/43658	Monitor Gamer Ninja Tenseigan, 21.5 Pol, Full HD, 1ms, 120Hz, VA, 98% sRGB, VGA/HDMI, GN-MN-TSG21FSVFC1B
+monitor	fumotom/43218	Monitor Gamer Philips 27 Polegadas Evnia
+monitor	promotom/112134	Monitor Gamer Philips Evnia 23,8'' 144hz 0,5ms Ips Full Hd
+monitor	promotom/112298	Monitor Gamer Philips Evnia 23.8" 144Hz 0, 5Ms 24M2n3200nf
+monitor	promotom/112297	Monitor Gamer Philips Evnia 23.8" 200Hz 0, 3Ms 24M2n3200fq
+monitor	fumotom/44622	Monitor Gamer Philips Evnia 23.8" 200Hz 0,3Ms 24M2n3200fq
+monitor	fumotom/43312	Monitor Gamer Philips Evnia 23.8" 200Hz 0,3Ms 24M2n3200fq 24"
+monitor	fumotom/43545	Monitor Gamer Philips Evnia 27'' 144hz 0, 5ms Ips Full Hd Preto 127/220v
+monitor	fumotom/43730	Monitor Gamer Philips Evnia 27'' 144hz 0,5ms Ips Full Hd
+monitor	fumotom/43139	Monitor Gamer Philips Evnia 27'' Ips 144Hz 0.5ms
+monitor	fumotom/43314	Monitor Gamer Philips Evnia 27'' Ips 144Hz 0.5ms Fhd27m2n3200nf Preto
+monitor	promotom/112556	Monitor Gamer Phillips 24 Evnia Ips 144hz 0.5ms Wide Fullhd Preto 127/220v
+monitor	fumotom/42835	Monitor Gamer Phillips De 23.8 Full Hd Ips Com 200hz Preto
+monitor	fumotom/43140	Monitor Gamer Phillips de 23.8" Full HD IPS com 200Hz
+monitor	fumotom/44407	Monitor Gamer Portátil 15.6 1080p Fhd Ips Com Hdmi Usb
+monitor	fumotom/44702	Monitor Gamer Portátil Arzopa 16.1" 100% sRGB 144Hz Type C
+monitor	promotom/112174	Monitor Gamer Redragon Ombra 32" 165Hz QHD IPS 1ms MPRT DisplayPort HDMI 2.1 GMQ3222SUC
+monitor	fumotom/43011	Monitor Gamer Samsung 24" Fhd 100 Hz Hdmi Vga Preto S3
+monitor	fumotom/44386	Monitor Gamer Samsung Essential S3, 24" FHD, 120 Hz, HDMI, Preto
+monitor	fumotom/43293	Monitor Gamer Samsung Odyssey G40 27", 240 Hz, 1ms, ajuste de altura, Gsync, Freesync,Hdmi, Dp, Fhd, Preto
+monitor	fumotom/43022	Monitor Gamer Samsung Odyssey G40, 27" Fhd, 240Hz, 1ms, G-Sync, Ajuste de Altura, Preto - Ls27bg400elmzd
+monitor	fumotom/42499	Monitor Gamer Samsung Odyssey G5 32, Resolução Qhd, Taxa de atualização de 165Hz & 1ms de tempo de resposta (Mprt), Curvatura com 1000R, Hdr 10, Amd FreeSync, Eye Saver Mode & Flic
+monitor	fumotom/42466	Monitor Gamer Samsung Odyssey G5, 27, Qhd, 165hz Cor Preto
+monitor	fumotom/43684	Monitor Gamer Samsung Odyssey G5, 32, Qhd, 165hz
+monitor	fumotom/43629	Monitor Gamer SuperFrame Ace Pro, 27 Pol, Dual Mode, 4K Ultra HD 160Hz / Full HD 320Hz, IPS, 1ms, HDMI/DP, SF-MN-ACE27DLSIF2A
+monitor	fumotom/43659	Monitor Gamer SuperFrame Ace, 23.8 Pol, Full HD, IPS, 144Hz, 1ms, Flicker-Free, HDMI/VGA, SF-MN-ACE24FSIFD1B
+monitor	fumotom/42992	Monitor Gamer SuperFrame Enterprise, 49 Pol, Curvo, UltraWide, Dual Quad HD, VA, 1ms, 120Hz, FreeSync/G-Sync, SF-MN-ENT49QDVCC2C
+monitor	fumotom/44453	Monitor Gamer Superframe Precision 24 Ips 180hz Preto
+monitor	fumotom/42603	Monitor Gamer SuperFrame Precision Ultra V4, 23.6 Pol, Curvo, Full HD, VA, 180Hz, RGB, FreeSync/G-Sync, HDMI/DP, SFPCCB-24180-FHD
+monitor	fumotom/43719	Monitor Gamer SuperFrame Precision Ultra V4, 23.6" Pol, Curvo, Full Hd, Va, 180Hz, Rgb, FreeSync/G-Sync, Hdmi/Dp, Sfpccb-24180-Fhd 24"
+monitor	fumotom/42994	Monitor Gamer SuperFrame Precision, 23.8 Pol, Flat, Full HD, IPS, 1ms, 180Hz, 99% sRGB, FreeSync/G-Sync, HDMI/DP, SF-MN-PRE24FSIFD1B
+monitor	fumotom/42601	Monitor Gamer SuperFrame Vision, 23.8 Pol, Full Hd, Fast Ips, 240Hz, Hdr, FreeSync/G-Sync, Hdmi/Dp, Sfvsfb-24240-Fhd-Pro
+monitor	fumotom/43598	Monitor Gamer SuperFrame Wing, 27 Pol, RGB, Quad HD, MiniLED, 180Hz, FreeSync/G-Sync, HDMI/DP, SFWGFB-27180-QHD
+monitor	fumotom/43212	Monitor Gamer Tcl 24 Polegadas Mini Led Full Hd G54 100Hz Hdr400 92% Dci-P3 450 nits 24G54
+monitor	promotom/112078	Monitor Gamer Tcl 25 Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
+monitor	fumotom/42908	Monitor Gamer Tcl 25 Qd Mini Led Full Hd 300hz 2 Hdmi 25g64
+monitor	promotom/111987	Monitor Gamer Tcl 25" Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
+monitor	promotom/112129	Monitor Gamer Tcl Mini Led 25", 300Hz, 1ms, Hdr 600, Altura Ajustável - 25G64
+monitor	promotom/112131	Monitor Gigabyte Gs24f14 23.8 Pol Full Hd Ips 144hz 1ms
+monitor	promotom/112560	Monitor LG FHD Gamer & Office com telaIPS 24”, 1ms (MBR), 144Hz nativo, FreeSync, HDR10, sRGB, Modo leitura, Flicker Safe, HDMI, Black Stabilizer, Dynamic Action Sync, Preto -24U411B
+monitor	fumotom/43184	Monitor LG Gamer 32' Ultragear 32gx850a-b Oled 4k Uhd
+monitor	fumotom/43702	Monitor Lg UltraGear - Tela Va Fhd 32”, 144Hz nativo, 1ms (Mbr), Amd FreeSync, Hdr10, sRGB 99%, Preto - 32G403b
+monitor	fumotom/43365	Monitor Lg UltraGear -Tela Ips de 25”, 200Hz, 1ms (GtG), Nvidia G-Sync e Amd FreeSync Premium, Hdr10, sRGB 99%, Preto - 25G523b
+monitor	fumotom/43724	Monitor Lg UltraGear 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto - 27G411
+monitor	fumotom/44004	Monitor Lg Ultragear 27, 144hz, 1ms(mbr), Preto - 27g411b
+monitor	fumotom/42550	Monitor Lg UltraGear Curvo 34"- QuadHD 2K, UltraWide 1800R, 160Hz, 1ms (Mbr), Amd FreeSync Premium, Hdr10, MaxxAudio, Preto -34G600a
+monitor	fumotom/44639	Monitor Lg UltraGear Oled 27Gx704a-B 27" QuadHD, 0.03ms (GtG), 240Hz, Nvidia G-Sync, Amd FreeSync Premium Pro, Vesa Cle Qhd 2k
+monitor	promotom/112130	Monitor Lg Ultragear™ 24G411a-B 24",Fhd, 144Hz, 1Ms (Mbr), Nvidia G-Sync, Amd Freesync, Hdr10
+monitor	fumotom/43709	Monitor Lg UltraGear™ Oled 27Gx704a-B 27" QuadHD, 0.03ms (GtG), 240Hz
+monitor	fumotom/43599	Monitor MSI PRO MP242 E14A, 24 Pol, Full HD, IPS, 1ms, 144Hz, 121% sRGB, Adaptive-Sync, HDMI/VGA
+monitor	fumotom/43039	Monitor Philips Evnia 27 Polegadas 144Hz Widescreen 27M2n3200nf/57
+monitor	fumotom/43243	Monitor Philips Evnia 27'' 144hz 0,5ms Ips Full Hd
+monitor	fumotom/44465	Monitor Portátil Arzopa Z1fc 16.1" Full Hd 144hz Ips portatil 100% sRGB Tipo C Mini Hdmi Para Ps4/5 Steam Deck Switch Xbox Pc Mac, Z1 Fc portatil
+monitor	promotom/112482	Monitor Portátil Arzopa Z3fc 16.1" Quad Hd 2.5K 180Hz 107% sRGB
+monitor	fumotom/44377	Monitor Portátil Gamer Bettdow de 15.6" Full Hd Ips Antirreflexo com Capa
+monitor	fumotom/44243	Monitor Portátil para Jogos Arzopa de 16,1 Polegadas, 1080P 300cd/ ㎡ Tela Ips para Laptop Mac Pc Switch Ps Xbox Display Externo Z1c Cinza
+monitor	fumotom/44468	Monitor Portátil Qhd Arzopa Z3fc 16,1 polegadas 2,5 K 180 Hz 2560x1440 16:9 107% sRGB 400cd/m2 Z3 Fc Quad Hd 2k
+monitor	fumotom/43723	Monitor Samsung Odyssey Oled G5 27", Qhd, 180Hz, 0.03ms, G-sync, FreeSync, Dp, Hdmi
+monitor	fumotom/44451	Monitor Tcl 25 Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
+monitor	nerdofertas/148159	Precinho ➡️ Monitor Gamer Philips Evnia 23.8" 144Hz 0, 5Ms 24M2n3200nf
+monitor	promotom/112176	Rise Mode Monitor Gamer Curvo 32" Full HD 165Hz VA DisplayPort/HDMI, Preto
+monitor	nerdofertas/148554	➡️ Monitor Arzopa Gamer Z1FC 16.1" FHD 144HZ IPS
+monitor	nerdofertas/147535	➡️ Monitor Gamer 23.8" Acer Nitro VG0 com Tela Full HD 200Hz IPS Resposta de 1ms GtoG AMD FreeSync Premium HDR10 Cores 99% sRGB Design ZeroFrame 2 Entradas HDMI e DisplayPort VG240Y X1biip
+monitor	nerdofertas/147243	➡️ Monitor Gamer AOC 23,8" Full HD 144Hz Agon G50 IPS 0,5ms 24G50F/57 HDMI DisplayPort G-Sync
+monitor	nerdofertas/147304	➡️ Monitor Gamer AOC 24" 180Hz 0,5ms IPS Ajuste de Altura 24G4/P
+monitor	nerdofertas/148797	➡️ Monitor Gamer Aoc Agon G42 27" 200Hz 0,3Ms Ips Hdr10 Nvidia G-Sync 27G42he
+monitor	nerdofertas/148144	➡️ Monitor Gamer AOC AGON G50 27" 144Hz 0,5ms IPS HDR10 G-SYNC 27G50F
+monitor	nerdofertas/147246	➡️ Monitor Gamer Aoc Agon Quad 27" Qhd 180Hz 0,5ms Ips Hdr10 Base Ajustável Q27g4f
+monitor	nerdofertas/146954	➡️ Monitor Gamer Aoc Agon Quad 27'' 180hz Base Ajustável Q27g4f
+monitor	nerdofertas/148097	➡️ Monitor Gamer ARZOPA M1RC, 27” 2K QHD 180Hz IPS, 1ms, 115% sRGB, USB-C, HDMI, Display Port
+monitor	nerdofertas/148012	➡️ Monitor Gamer Asus ROG Strix XG27ACS, 27 Pol, Fast IPS, 180Hz,1ms,133%,HDMI/DP/USB-C,90LM09Q0-B011X1
+monitor	nerdofertas/148034	➡️ Monitor Gamer Curvo AOC AGON G4Z 27" 300Hz 0,3ms HDR10 Base Ajustável C27G4Z/P
+monitor	nerdofertas/147652	➡️ Monitor Gamer Haiz 25'' Ips Fhd 144hz 0.5ms Hdmi Dp Vesa Preto
+monitor	nerdofertas/148794	➡️ Monitor Gamer Phillips 24 Evnia Ips 144hz 0.5ms Wide Fullhd Preto 127/220v
+monitor	nerdofertas/146956	➡️ Monitor Gamer Tcl 25" Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
+monitor	nerdofertas/147534	➡️ Monitor LG UltraGear™ 24G411A-B 24",FHD, 144Hz, 1ms (MBR), NVIDIA G-SYNC, AMD FreeSync, HDR10
+monitor	nerdofertas/148137	➡️ Monitor MSI PRO MP242 E14A, 24 Pol, Full HD, IPS, 1ms, 144Hz, 121% sRGB, Adaptive-Sync, HDMI/VGA
+monitor	nerdofertas/147419	➡️ Monitor Samsung Odyssey Oled G5 27", Qhd, 180Hz, 0.03ms, G-sync, FreeSync, Dp, Hdmi
+monitor	nerdofertas/146906	➡️ Monitor WOLED QHD 240Hz XG27AQDMGR
+monitor	fullpromotion/33330	🔥 Ainda ativo! Monitor Gamer Philips Evnia 23.8" 144Hz 0, 5Ms 24M2n3200nf
+monitor	fullpromotion/33968	🔥 Lg UltraGear Monitor Gamer 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto - 27G411b
+monitor	SamuelF3lipePromo/124990	🔥 Lg UltraGear Monitor Gamer 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto 27G411b
+monitor	fullpromotion/33099	🔥 LG UltraGear Monitor Gamer 32"- VA 165Hz 1ms (MBR) QHD 2K (2560x1440) HDR10 AMD FreeSync, Preto - 32GN600
+monitor	SamuelF3lipePromo/124278	🔥 LG UltraGear Monitor Gamer 32"- VA 165Hz 1ms (MBR) QHD 2K (2560x1440) HDR10 AMD FreeSync, Preto 32GN600
+monitor	SamuelF3lipePromo/124464	🔥 Monitor 27 Aoc Gamer 27b30h3/57, Full Hd, Ips, 120hz, 1ms Cor Preto
+monitor	SamuelF3lipePromo/124932	🔥 Monitor Acer Nitro ED343CUR J0BMIIPPX 34C, 34" Tela Curva, QuadHD QHD 120Hz 1ms LED VA Tecnologia Acer Vision Care, AMD FreeSync DisplayPort(1.4) saída de áudio
+monitor	fullpromotion/33106	🔥 Monitor Acer Nitro Kg243y P1bip Ips 23.8 144hz
+monitor	SamuelF3lipePromo/124275	🔥 Monitor Aoc 23,8" 100Hz 1ms Gaming Hdmi 24B30hm2
+monitor	fullpromotion/33152	🔥 Monitor Aoc Agon G42 27" 200Hz 0,3Ms Ips Hdr10 Nvidia G-Sync 27G42he
+monitor	SamuelF3lipePromo/124860	🔥 Monitor Arzopa Gamer 27" QHD Fast IPS 180Hz 1ms HDMI DP
+monitor	SamuelF3lipePromo/124302	🔥 Monitor Gamer 27" Acer Nitro Kg0 com Tela Full Hd 144Hz Va Resposta de 1ms GtoG Amd FreeSync Game Mode 8 Modos Cores 99% sRGB Design ZeroFrame Conexões Hdmi e Vga Kg270 P0bi
+monitor	SamuelF3lipePromo/124808	🔥 Monitor Gamer Acer Nitro 23.8 200hz 2ms Fhd Hdmi Va Kg241y-X3Bip Preto
+monitor	SamuelF3lipePromo/124198	🔥 Monitor Gamer Acer Nitro Kg243y P1bip 23, 8″ Full Hd • 144Hz • 1ms Vrb • Ips • Hdmi • DisplayPort • ZeroFrame
+monitor	fullpromotion/33006	🔥 Monitor Gamer Acer Nitro Kg243y P1bip 23, 8″ | Full Hd • 144Hz • 1ms Vrb • Ips • Hdmi • DisplayPort • ZeroFrame
+monitor	SamuelF3lipePromo/124575	🔥 Monitor Gamer Acer Nitro Kg273 G0bi 27" Full Hd Ips 120Hz 1ms (Versão 27 Polegadas)
+monitor	SamuelF3lipePromo/124806	🔥 Monitor Gamer Aoc 21.5" B30 120Hz 22B30hm23 Fhd, 1Ms, Preto 22"
+monitor	SamuelF3lipePromo/124453	🔥 Monitor Gamer Aoc 22'' 22b35hm23 120hz 1ms Hdmi Vga Full Hd
+monitor	fullpromotion/32971	🔥 Monitor Gamer AOC 23,8" Full HD 144Hz Agon G50 IPS 0,5ms 24G50F/57 HDMI DisplayPort G-Sync
+monitor	SamuelF3lipePromo/124721	🔥 Monitor Gamer AOC AGON G42 27" 200Hz 0,3ms IPS HDR10
+monitor	fadapromos/14355	🔥 Monitor Gamer AOC AGON G42 27" 200Hz 0,3ms IPS HDR10 NVIDIA G-Sync 27G42HE
+monitor	SamuelF3lipePromo/124313	🔥 Monitor Gamer Aoc Agon G4s 25" 310Hz 0.3ms Hdr10 Ips Base Ajustável 25G4s/P
+monitor	SamuelF3lipePromo/124273	🔥 Monitor Gamer AOC AGON G50 27" 144Hz 0,5ms IPS HDR10 G-SYNC 27G50F
+monitor	fadapromos/14026	🔥 Monitor gamer Aoc Série B30 21.5'' Full Hd Gaming 120hz 1ms
+monitor	SamuelF3lipePromo/124276	🔥 Monitor gamer Aoc Série B30 21.5'' Full Hd Gaming 120hz 1ms 22b30hm23 cor preto
+monitor	fullpromotion/32951	🔥 Monitor Gamer Arzopa M1rc, 27” 2k QHD 180Hz IPS, 1ms, 115% sRGB, USB-C, HDMI, Display Port
+monitor	fullpromotion/32957	🔥 Monitor Gamer ASUS ROG Strix 27” (QHD, 180HZ, IPS, 1ms)
+monitor	fullpromotion/32956	🔥 Monitor Gamer Asus ROG Strix XG27ACS, 27 Pol, Fast IPS, 180Hz,1ms,133%,HDMI/DP/USB-C,90LM09Q0-B011X1
+monitor	fullpromotion/32961	🔥 Monitor Gamer Asus Tuf Gaming Series 5, 27", Full Hd, Fast IPS, 260Hz, 0.3ms, HDR10, FreeSync, Preto VG279QM5F
+monitor	SamuelF3lipePromo/124580	🔥 Monitor Gamer Curvo Aoc Agon G4z 27" 300Hz 0,3ms Hdr10 Base Ajustável C27g4z/P
+monitor	SamuelF3lipePromo/124632	🔥 Monitor Gamer Curvo Aoc Agon Quad 32" 180Hz 0,5ms Hdr10 Cq32g4e
+monitor	SamuelF3lipePromo/124413	🔥 Monitor Gamer Curvo Aoc Agon Quad 34" Ultrawide Wqhd 180Hz 0,5ms Base Ajustável U34g4c
+monitor	SamuelF3lipePromo/124406	🔥 Monitor Gamer Curvo Samsung Odyssey 34" G5 165 Hz 1ms Ultrawide Preto
+monitor	SamuelF3lipePromo/124409	🔥 Monitor Gamer Curvo Samsung Odyssey G5, 27", Qhd, 165hz Cor Preto
+monitor	fullpromotion/32987	🔥 Monitor Gamer Haiz 25'' Ips Fhd 144hz 0.5ms Hdmi Dp Vesa Preto
+monitor	SamuelF3lipePromo/124317	🔥 Monitor Gamer LG UltraGear 24" 24GS60F-B IPS Full HD 180Hz 1ms (GtG) NVIDIA G-SYNC AMD FreeSync HDR10 sRGB 99% HDMI DisplayPort
+monitor	fullpromotion/33623	🔥 Monitor Gamer Lg UltraGear 24" Ips 144Hz nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync sRGB, Preto - 24G411b
+monitor	SamuelF3lipePromo/124805	🔥 Monitor Gamer Lg UltraGear 24" Ips 144Hz nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync sRGB, Preto 24G411b
+monitor	fullpromotion/33597	🔥 Monitor Gamer Lg UltraGear 24", Full Hd, 144Hz, 1ms, Ips, G-Sync, FreeSync, Hdr10, Preto - 24G411a-B
+monitor	SamuelF3lipePromo/124775	🔥 Monitor Gamer Lg UltraGear 24", Full Hd, 144Hz, 1ms, Ips, G-Sync, FreeSync, Hdr10, Preto 24G411a-B
+monitor	fullpromotion/32843	🔥 Monitor Gamer LG UltraGear 24” IPS, Full HD, 180Hz, 1ms (GtG), HDMI, DisplayPort, HDR10, sRGB 99%, NVIDIA® G-SYNC®, AMD FreeSync™, Preto - 24GS60F-B
+monitor	fadapromos/14247	🔥 Monitor Gamer Philips Evnia 23.8" 144HZ 0, 5MS 24M2N3200NF
+monitor	SamuelF3lipePromo/124293	🔥 Monitor Gamer Philips Evnia 23.8" 200Hz 0, 3Ms 24M2n3200fq
+monitor	fullpromotion/33747	🔥 Monitor Gamer Philips Evnia 23.8" 200Hz 0,3Ms 24M2n3200fq
+monitor	fadapromos/14246	🔥 Monitor Gamer Philips EVNIA 27" IPS FHD, 144Hz, 0, 5ms, NVIDIA G-Sync - 27M2N3200NF
+monitor	SamuelF3lipePromo/124199	🔥 Monitor Gamer Philips Evnia 27'' 144hz 0, 5ms Ips Full Hd Preto 127/220v
+monitor	fullpromotion/33329	🔥 Monitor Gamer Philips Evnia 27'' 144hz 0,5ms Ips Full Hd
+monitor	SamuelF3lipePromo/124991	🔥 Monitor Gamer Phillips 24 Evnia Ips 144hz 0.5ms Wide Fullhd Preto 127/220v
+monitor	SamuelF3lipePromo/124824	🔥 Monitor Gamer Portátil 15.6 1080p Fhd Ips Com Hdmi Usb
+monitor	SamuelF3lipePromo/124815	🔥 Monitor Gamer Samsung Essential S3, 24" FHD, 120 Hz, HDMI, Preto
+monitor	fullpromotion/32952	🔥 Monitor Gamer Samsung Odyssey G5
+monitor	SamuelF3lipePromo/124306	🔥 Monitor Gamer Samsung Odyssey G5, 27, Qhd, 165hz
+monitor	SamuelF3lipePromo/124308	🔥 Monitor Gamer Samsung Odyssey G5, 32, Qhd, 165hz
+monitor	fullpromotion/33670	🔥 Monitor Gamer Superframe Precision 24 Ips 180hz Preto
+monitor	fullpromotion/32964	🔥 Monitor Gamer TCL 24" Polegadas Mini LED Full HD G54 100Hz HDR400 92% DCI-P3 450 nits 24G54
+monitor	fullpromotion/32946	🔥 Monitor Gamer TCL 25 Qd Mini Led Full Hd 300Hz 2 HDMI 25g64
+monitor	SamuelF3lipePromo/124233	🔥 Monitor Gamer Tcl 25 Qd Mini Led Full Hd 300hz 2 Hdmi 25g64, 25 POL, 1ms
+monitor	SamuelF3lipePromo/124281	🔥 Monitor Gigabyte Gs24f14 23.8 Pol Full Hd Ips 144hz 1ms
+monitor	SamuelF3lipePromo/124827	🔥 Monitor Lg Fhd Gamer & Office com telaIPS 24”, 1ms (Mbr), 144Hz nativo, FreeSync, Hdr10, sRGB
+monitor	SamuelF3lipePromo/124828	🔥 Monitor LG FHD Gamer & Office com telaIPS 24”, 1ms (MBR), 144Hz nativo, FreeSync, HDR10, sRGB, Modo leitura, Flicker Safe, HDMI, Black Stabilizer, Dynamic Action Sync, Preto -24U411B
+monitor	fullpromotion/33163	🔥 Monitor Lg UltraGear - Tela Va Fhd 32”, 144Hz nativo, 1ms (Mbr), Amd FreeSync, Hdr10, sRGB 99%, Preto - 32G403b
+monitor	fullpromotion/33323	🔥 Monitor Lg UltraGear 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto - 27G411
+monitor	SamuelF3lipePromo/124410	🔥 Monitor Lg UltraGear 27" Ips, 144Hz Nativo, 1ms (Mbr), Full Hd (1920x1080), Hdr10, Nvidia G-Sync, Amd FreeSync, Preto 27G411
+monitor	fullpromotion/33456	🔥 Monitor Lg Ultragear 27, 144hz, 1ms(mbr), Preto - 27g411b
+monitor	SamuelF3lipePromo/124611	🔥 Monitor Lg Ultragear 27, 144hz, 1ms(mbr), Preto 27g411b
+monitor	fadapromos/13763	🔥 Monitor LG UltraGear G4 24'' 24GS60F (IPS, 180HZ, 1MS, 99%srgb)
+monitor	SamuelF3lipePromo/124933	🔥 Monitor Lg UltraGear Oled 27Gx704a-B 27" QuadHD, 0.03ms (GtG), 240Hz, Nvidia G-Sync, Amd FreeSync Premium Pro, Vesa Cle Qhd 2k
+monitor	SamuelF3lipePromo/124323	🔥 Monitor Lg UltraGear Tela Va Fhd 32”, 144Hz nativo, 1ms (Mbr), Amd FreeSync, Hdr10, sRGB 99%, Preto 32G403b
+monitor	SamuelF3lipePromo/124340	🔥 Monitor Lg UltraGear™ Oled 27Gx704a-B 27" QuadHD, 0.03ms (GtG), 240Hz
+monitor	fadapromos/13561	🔥 Monitor Philips 27" 120Hz 1ms Gaming Alto-falantes 271V8LAB3
+monitor	SamuelF3lipePromo/124551	🔥 Monitor Portátil Arzopa Z3fc 16.1" Quad Hd 2.5K 180Hz 107% sRGB
+monitor	fullpromotion/33627	🔥 Monitor Portátil Gamer Bettdow de 15.6" Full Hd Ips Antirreflexo com Capa
+monitor	SamuelF3lipePromo/124911	🔥 Monitor Portátil para Jogos Arzopa de 16,1 Polegadas, 1080P 300cd/ ㎡ Tela Ips para Laptop Mac Pc Switch Ps Xbox Display Externo Z1c Cinza
+monitor	SamuelF3lipePromo/124407	🔥 Monitor Samsung Odyssey Oled G5 27", Qhd, 180Hz, 0.03ms, G-sync, FreeSync, Dp, Hdmi
+monitor	SamuelF3lipePromo/124850	🔥 Monitor Superframe Precision 24 Ips 180Hz 1ms Full Hd Preto
+monitor	SamuelF3lipePromo/124845	🔥 Monitor Tcl 25 Polegadas Qd-Mini Led Full Hd G64 300hz 1ms (Gtg) Freesync Hdr 600 Nits 25g64
 placa_de_video	fumotom/43366	Gigabyte Placa de vídeo Radeon Rx 9050 Gaming Oc 8G 8Gb Gddr6 Windforce Cooling with Hawk Fan Boost Clock 2760MHz
 placa_de_video	promotom/112286	INNO3D GPU Geforce Rtx 5060 Twin X2 8GB 128BITS GDDR7 N50602-08D7-195071N
 placa_de_video	promotom/112012	Open Box Nvidia Msi Rtx 5060 Ventus 2x 8Gb Gddr7 Oc
@@ -1180,8 +1186,8 @@ ssd	fadapromos/13972	🔥 SSD SATA3 De 2,5 480GB
 ssd	fadapromos/13585	🔥 SSD SATA3 De 2,5 Polegadas 480GB
 ssd	fadapromos/14364	🔥 Ssd Wd Green 2.5 2tb Sata Iii 545 Mb/s - Wds200t5g0a
 ssd	SamuelF3lipePromo/124883	🔥 Ssd Wd Green 2.5 2tb Sata Iii 545 Mb/s Wds200t5g0a
-monitor_gamer	fadapromos/13793	🔥 Acer Nitro Kg270 P0bi 27" IPSFull Hd 144hz
-monitor_gamer	fumotom/42581	Samsung Odyssey G5 2.7 Qhd 180 Hz 0,03 ms G-sync Freesync
+monitor	fadapromos/13793	🔥 Acer Nitro Kg270 P0bi 27" IPSFull Hd 144hz
+monitor	fumotom/42581	Samsung Odyssey G5 2.7 Qhd 180 Hz 0,03 ms G-sync Freesync
 	fumotom/44484	Fone de Ouvido Intra-Auricular Sem Fio Jbl Wave Buds 2
 	fumotom/43479	Cadeira De Escritório Ergonômica LuvinCo Genebra B500 G500 Executiva Suporte Lombar Tela Mesh 200kg
 	fumotom/43189	Caixa Amplificada Cm-400-l 400w Rms Preta Mondial Bivolt Preto

@@ -141,17 +141,18 @@ CUPOM_LIMITE_SUPERIOR_S = 30 * 60
 
 # ── CURADORIA: hardware só passa com aval (pipeline.curadoria) ──────
 # Decisão do Léo (03/11/2026). Placa de vídeo, fonte, cooler/fans, monitor
-# gamer, processador, placa-mãe, memória, SSD e gabinete
+# (todo monitor de computador desde 17/12/2026), processador, placa-mãe,
+# memória, SSD e gabinete
 # (pipeline.curadoria_categoria) de TODA fonte monitorada que não seja
 # isenta só vão ao canal quando o MESMO produto, na MESMA loja (ASIN da
 # Amazon, código MLB do Mercado Livre, loja+item da Shopee), sai num canal
 # avalista até CURADORIA_JANELA_S antes ou depois — pelas DATAS originais
 # das mensagens no Telegram. Sem aval, a mensagem fica segurada; o aval que
-# chega dentro da janela a solta. Notebook, PC gamer e os outros monitores
-# passam normal. Passam sem aval: LISTA de produtos distintos com preço
-# próprio, frase de DESTAQUE no texto da mensagem ("Ainda ativo!", "Bom
-# preço!" — pipeline.destaque) e retorno de oferta ("Voltando!" —
-# pipeline.reativacao). Quem passa por exceção NUNCA vira aval.
+# chega dentro da janela a solta. Notebook e PC gamer passam normal.
+# Passam sem aval: LISTA de produtos distintos com preço próprio, frase de
+# DESTAQUE no texto da mensagem ("Ainda ativo!", "Bom preço!" —
+# pipeline.destaque) e retorno de oferta ("Voltando!" — pipeline.reativacao).
+# Quem passa por exceção NUNCA vira aval.
 #
 # Medido nas prévias públicas (27/10 → 03/11): quando o Nerd posta o mesmo
 # produto que Promotom/Fumotom, é quase sempre o mesmo anúncio, de 0 a 8 min
