@@ -261,7 +261,10 @@ def link(asin):
 MON_LG = 'Monitor Gamer LG UltraGear 27GS60F 27" 180Hz IPS\n\nR$ 999'
 MON_SS = 'Monitor Gamer Samsung Odyssey G5 32" 165Hz\n\nR$ 1299'
 MON_AOC = "Monitor Gamer AOC 24G15N 180Hz\n\nR$ 699"
-MON_COMUM = "Monitor LG 24MR400 IPS Full HD 100Hz\n\nR$ 499"
+# Âncora NÃO vigiada com "monitor" no título (o comentário "nos monitores" a
+# nomeia). Era o monitor comum, que deixou de passar em 17/12/2026 (decisão
+# do Léo: todo monitor de computador é vigiado); o suporte continua passando.
+MON_NAO_VIGIADO = "Suporte Articulado para Monitor 17 a 32 Pistão a Gás\n\nR$ 199"
 
 
 def tv(n):
@@ -587,7 +590,7 @@ def test_08_ancora_antiga_nao_responde_antes_do_alvo_novo(r):
     s = {}
 
     async def corpo(mundo):
-        velho = await monitor(mundo, "promotom", MON_COMUM, "B0ANCO0001")   # não vigiado: sai
+        velho = await monitor(mundo, "promotom", MON_NAO_VIGIADO, "B0ANCO0001")   # não vigiado: sai
         novo = await monitor(mundo, "promotom", MON_LG, "B0ANCO0002")       # vigiado: segura
         s["antes"] = (len(tc.posts(mundo)), tc.retida("promotom", novo))
         await comenta(mundo, "promotom", "Precin nos monitores")
@@ -603,7 +606,7 @@ def test_08_ancora_antiga_nao_responde_antes_do_alvo_novo(r):
     s2 = {}
 
     async def corpo2(mundo):
-        velho = await monitor(mundo, "promotom", MON_COMUM, "B0ANCO0003")
+        velho = await monitor(mundo, "promotom", MON_NAO_VIGIADO, "B0ANCO0003")
         novo = await monitor(mundo, "promotom", MON_SS, "B0ANCO0004")
         await comenta(mundo, "promotom", "Monitores esgotados")
         await asyncio.sleep(0.15)
