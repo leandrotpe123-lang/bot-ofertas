@@ -18,7 +18,14 @@ quando o preço vale. Decisão do Léo (03/11): placa de vídeo, fonte,
 cooler/fans, monitor, processador, placa-mãe, memória, SSD e gabinete só
 passam com aval; notebook e PC gamer passam normal.
 
-MONITOR: TODO monitor de computador (decisão do Léo, 17/12/2026). Até
+MONITOR: todo monitor de computador (decisão do Léo, 17/12/2026) — o que o
+título NOMEIA como monitor: a palavra monitor/monitores, "extensor de tela"
+(monitor portátil) ou uma linha que só existe como monitor (Odyssey,
+UltraGear, Agon, Evnia, Nitro KG/VG, Predator XB, Alienware AW, ROG Swift,
+TUF VG). Linha comum só pelo modelo, sem a palavra ("ViewFinity S5 34" sem
+"monitor"), NÃO é reconhecida: nos 14.721 títulos reais (outubro + 03/11 a
+17/12) não há nenhum — tests/dados/curadoria_monitor_canal.tsv; se aparecer,
+entra com o caso real e o teste, nunca por regex genérica. Até
 então só o monitor GAMER era vigiado, e só com a prova no título (gamer,
 linha gamer, ≥ 144 Hz…): de 17/11 a 17/12 passaram direto 54 monitores
 que o dono não queria sem aval — Samsung ViewFinity S5 34", LG UltraWide
@@ -147,6 +154,11 @@ _VOCABULARIO: Tuple[Tuple[str, str], ...] = (
     # notebook): "Suporte Articulado para Monitor 17 a 35", "Suporte Mesa
     # Articulado Rm-il-02-w Para 2 Monitores".
     (MONITOR, _SUPORTE_PARA + r"monitor(?:es)?\b"),
+    # Monitor portátil vendido como "extensor de tela" (o "extensor" de cabo
+    # é _FORA): "Novante Extensor de Tela Duplo para Notebook 14" 2 Telas
+    # Fhd 1080P Ips Monitor Portátil" (12/12/2026). O de CELULAR é lupa.
+    (MONITOR, r"\bextensor(?:es)?\s+de\s+telas?\b"
+              r"(?!\s+(?:\S+\s+){0,2}?(?:celular\w*|smartphones?|telefones?)\b)"),
     # Linhas que SÓ existem como monitor gamer, para o título sem a palavra
     # "monitor" ("Samsung Odyssey G5 27 180 Hz", "Acer Nitro KG270 144hz").
     (MONITOR, r"\bodyssey\s+(?:g\d|oled|neo|ark)\b|\bultragear\b|\bagon\b|\bevnia\b"

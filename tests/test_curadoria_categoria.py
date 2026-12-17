@@ -44,6 +44,14 @@ hardware), contra títulos REAIS do @fullpromotion de 03/11 a 17/12:
   13  notebook passa, com tela, Hz, RTX, SSD ou suporte no título
   14  fan e cooler de PC vigiados (o "360L" do water cooler é o radiador);
       fan de torcedor e a moto "Fan" passam
+  15  AUDITORIA REPRODUZÍVEL no canal real (tests/dados/curadoria_monitor_
+      canal.tsv, 476 títulos únicos do @fullpromotion de 03/11 a 17/12,
+      conferidos à mão): todo título com "monitor", todo vigiado como
+      monitor, todo suporte de hardware e TODO título com sinal de tela (Hz,
+      polegadas, painel, HDMI…) SEM a palavra "monitor" — a busca do monitor
+      que passaria por não ter a palavra: nenhum (são notebook, TV, cabo,
+      hub, caixa de som…). O monitor sem a palavra só é reconhecido pelas
+      linhas nomeadas (Odyssey, UltraGear…) e por "extensor de tela"
 
 Execução (standalone, stdlib):  python3 tests/test_curadoria_categoria.py
 """
@@ -555,6 +563,10 @@ SUPORTES_DE_HARDWARE = [
     ("Suporte para Gpu Rise Mode, Argb, 500mm, Aura V2, Branco - Rm-Spvg-02-Argb-W",
      "placa_de_video"),
     ("🔥 Suporte para gabinete modelo sc-20bk preto c3 tech", "gabinete"),
+    # monitor portátil vendido como "extensor de tela" (real, 12/12/2026)
+    ('🔥 Novante Extensor de Tela Duplo para Notebook 14" 2 Telas Fhd 1080P Ips Monitor '
+     "Portátil Usb‑C", "monitor"),
+    ("Extensor de Tela para Notebook 15.6 Triplo Full HD", "monitor"),
 ]
 SUPORTES_QUE_PASSAM = [
     "🔥 ELG Suporte para Notebook 10 a 17,3 Polegadas Dobrável 10 Alturas Branco",
@@ -574,6 +586,12 @@ SUPORTES_QUE_PASSAM = [
     "Suporte para Gabinete de Banheiro com Cuba",
     "Suporte para Monitor de Pressão Arterial",
     "🔥 Base de Carregamento PlayStation DualSense para 2 Controles – Branco",
+    # "extensor de tela" de CELULAR é lupa; extensor de cabo é cabo
+    "Extensor de Tela para Celular 12 Polegadas 3D",
+    "Extensor de Tela 3D para Smartphone com Suporte",
+    "Extensor de Tela Lupa 3D Celular 14 Polegadas",
+    "Ampliador de Tela para Celular 12 Polegadas",
+    "Cabo Extensor HDMI 2.0 5 Metros",
 ]
 
 
@@ -624,6 +642,31 @@ FANS_E_COOLERS = [
 def test_14_fan_e_cooler(r):
     errados = [(t, e, categoria(t)) for t, e in FANS_E_COOLERS if categoria(t) != e]
     r.check(errados == [], "14.fan_e_cooler", "\n".join(map(str, errados)))
+
+
+_MONITOR_CANAL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dados",
+                              "curadoria_monitor_canal.tsv")
+
+
+def test_15_auditoria_de_monitor_no_canal_real(r):
+    linhas = []
+    with open(_MONITOR_CANAL, encoding="utf-8") as f:
+        for linha in f:
+            linha = linha.rstrip("\n")
+            if linha and not linha.startswith("#"):
+                linhas.append(linha.split("\t"))
+    errados = [(o, esp, categoria(t), t) for esp, o, t in linhas if categoria(t) != esp]
+    r.check(errados == [], "15.cada_titulo_do_canal", "\n".join(map(str, errados[:20])))
+    cont = collections.Counter(esp or "-" for esp, _, _ in linhas)
+    r.check(cont == {"monitor": 170, "-": 304, "gabinete": 1, "placa_de_video": 1},
+            "15.contagem", str(dict(cont)))
+    # Monitor SEM a palavra "monitor": só pelas linhas nomeadas (Odyssey…) —
+    # nenhum outro título com sinal de tela é monitor no canal real.
+    sem = [t for esp, _, t in linhas
+           if esp == "monitor" and "monitor" not in cc._normalizar(t)
+           and "extensor de tela" not in cc._normalizar(t)]
+    r.check(len(sem) == 6 and all("odyssey" in cc._normalizar(t) for t in sem),
+            "15.sem_a_palavra_so_linha_nomeada", str(sem))
 
 
 def test_07_modulo_puro(r):
