@@ -12,8 +12,9 @@ produto, na MESMA loja, sai também no Fada Promoções ou no Nerd Ofertas.
 ═══════════════════════════════════════════════════════════════════
 A REGRA
 ═══════════════════════════════════════════════════════════════════
-  · categoria vigiada: pipeline.curadoria_categoria (notebook, PC gamer e
-    monitor comum ficam de fora);
+  · categoria vigiada: pipeline.curadoria_categoria (notebook e PC gamer
+    ficam de fora; monitor é TODO monitor de computador — decisão do Léo,
+    17/12/2026);
   · vale para todo post que não é CUPOM: produto e também "evento" (a
     natureza do post sem identidade de produto — campanha, busca,
     encurtador que não abriu, produto sem código); cupom segue o fluxo de

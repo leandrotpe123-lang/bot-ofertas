@@ -2,17 +2,21 @@
 CURADORIA — CATEGORIA VIGIADA (pipeline.curadoria_categoria), contra
 títulos REAIS e contra produtos PARECIDOS que não podem ser segurados.
 
-Decisão do Léo (03/11/2026): placa de vídeo, fonte, cooler/fans, monitor
-GAMER, processador, placa-mãe, memória, SSD e gabinete só passam com aval
-(Fada Promoções ou Nerd Ofertas). Notebook e PC gamer passam normal. Os
-outros monitores passam normal. "Tem que pegar a categoria certa e não
-pegar outras categorias de produto."
+Decisão do Léo (03/11/2026): placa de vídeo, fonte, cooler/fans, monitor,
+processador, placa-mãe, memória, SSD e gabinete só passam com aval (Fada
+Promoções ou Nerd Ofertas). Notebook e PC gamer passam normal. "Tem que
+pegar a categoria certa e não pegar outras categorias de produto."
+MONITOR (decisão do Léo, 17/12/2026): TODO monitor de computador — até
+então só o gamer, e de 17/11 a 17/12 passaram direto 54 monitores comuns e
+portáteis no canal. O que não é tela segue fora.
 
   01  os 1.575 títulos reais de tests/dados/curadoria_titulos_reais.tsv
-      (prévia pública dos canais, 26/10 → 03/11), um a um: 956 vigiados
-      nas 9 categorias, 619 que passam — cada linha conferida à mão
+      (prévia pública dos canais, 26/10 → 03/11), um a um: 984 vigiados
+      nas 9 categorias, 591 que passam — cada linha conferida à mão (eram
+      956/619: as 28 linhas de monitor comum, portátil e cabeçalho de
+      monitores passaram a vigiadas em 17/12/2026, uma a uma)
   02  as 9 categorias aparecem no conjunto real, e cada uma com volume
-  03  PARECIDOS que passam: monitor comum, monitor que não é tela, fonte
+  03  PARECIDOS que passam: monitor que não é tela, fonte
       de notebook/LED/água, cooler de praia, ventilador, SSD externo,
       gabinete de banheiro, processador de alimentos, cartão de memória,
       celular/TV/tablet que citam processador ou memória, notebook e PC
@@ -68,7 +72,7 @@ def test_01_titulos_reais_um_a_um(r):
                for n, cat, origem, texto in reais if categoria(texto) != cat]
     r.check(errados == [], "01.cada_titulo_real", "\n".join(map(str, errados[:20])))
     vig = sum(1 for _, cat, _, _ in reais if cat)
-    r.check(vig == 956 and len(reais) - vig == 619, "01.vigiados_e_livres",
+    r.check(vig == 984 and len(reais) - vig == 591, "01.vigiados_e_livres",
             f"vigiados={vig} livres={len(reais) - vig}")
 
 
@@ -85,15 +89,19 @@ def test_02_as_nove_categorias_no_real(r):
 # Produtos PARECIDOS que precisam passar normal (escritos à mão, como o
 # dono pediu: "coloca o nome de outros produtos parecidos").
 PASSAM = [
-    # monitor que não é gamer (decisão do dono: os outros monitores passam)
-    'Monitor LG 24MR400 24" IPS Full HD 100Hz FreeSync',
-    "Monitor Dell 27 P2725H Full HD 100Hz IPS",
-    "Monitor Samsung ViewFinity S6 27 QHD 100Hz",
-    "Monitor Samsung 32 UHD 60Hz FreeSync Game Mode",
-    "Monitor Philips 23,8 75Hz Full HD VGA HDMI",
-    "Monitor Portátil 15.6 Full HD USB-C",
-    "Smart Monitor Samsung M5 32 Full HD Tizen",
-    "Monitor AOC 24B30HM2 100Hz 1ms",
+    # parecidos REAIS do @fullpromotion (17/11 → 17/12/2026) — no lugar dos
+    # 8 monitores comuns que saíram daqui (decisão do Léo, 17/12/2026)
+    "Monitores De Áudio Ativo Edifier R980t 24w Rms Home Studio Rca Cor Preto",
+    "Toyster - Jogo de Memória: Stitch - Toyster - Disney - JAK - 4 Anos +",
+    "10 etiquetas NFC NTAG215 NFC adesivos programáveis NFC etiqueta preta NFC | "
+    "Compatível com memória Android e",
+    "Processador Triturador De Alimentos New Oggi Mallory Cor Preto",
+    "PetSafe Drinkwell Filtros de carbono de substituição, cerâmica para cães e "
+    "gatos e filtros de fonte de água",
+    "Vangoa Pedal de guitarra com fonte de alimentação isolada, pedaleira dobrável "
+    "portátil de alumínio PD-M com",
+    "Ssd Externo Portátil SanDisk Portable Drive 1Tb Usb-C 600Mb/s - Sdssde10-1T00-G25",
+    "Ssd Portátil Sdssde30-2t00-g26 2 Tb Preto Sandisk",
     # "monitor" que não é tela
     "Monitor de Pressão Arterial de Braço Omron HEM-7156",
     "Monitor Cardíaco Polar H10",
@@ -197,13 +205,37 @@ SEGURA = [
     ("Air Cooler DeepCool AK400", "cooler"),
     ("Kit 3 Fans ARGB 120mm", "cooler"),
     ("Ventoinha Corsair 140mm", "cooler"),
-    ("Monitor Gamer LG UltraGear 27 180Hz", "monitor_gamer"),
-    ("Monitor Samsung Odyssey G5 27 QHD", "monitor_gamer"),
-    ("Monitor AOC 24G2 144Hz IPS", "monitor_gamer"),
-    ("Monitor Dell Alienware AW2725DF 360Hz", "monitor_gamer"),
-    ("Monitor Asus TUF VG249Q1A", "monitor_gamer"),
-    ("Monitor Philips 27 0,5ms Gaming", "monitor_gamer"),
-    ("Samsung Odyssey G5 2.7 Qhd 180 Hz 0,03 ms G-sync Freesync", "monitor_gamer"),
+    ("Monitor Gamer LG UltraGear 27 180Hz", "monitor"),
+    ("Monitor Samsung Odyssey G5 27 QHD", "monitor"),
+    ("Monitor AOC 24G2 144Hz IPS", "monitor"),
+    ("Monitor Dell Alienware AW2725DF 360Hz", "monitor"),
+    ("Monitor Asus TUF VG249Q1A", "monitor"),
+    ("Monitor Philips 27 0,5ms Gaming", "monitor"),
+    ("Samsung Odyssey G5 2.7 Qhd 180 Hz 0,03 ms G-sync Freesync", "monitor"),
+    # todo monitor de computador (decisão do Léo, 17/12/2026): os comuns que
+    # antes passavam e os REAIS que passaram no @fullpromotion de 17/11 a 17/12
+    ('Monitor LG 24MR400 24" IPS Full HD 100Hz FreeSync', "monitor"),
+    ("Monitor Dell 27 P2725H Full HD 100Hz IPS", "monitor"),
+    ("Monitor Samsung ViewFinity S6 27 QHD 100Hz", "monitor"),
+    ("Monitor Samsung 32 UHD 60Hz FreeSync Game Mode", "monitor"),
+    ("Monitor Philips 23,8 75Hz Full HD VGA HDMI", "monitor"),
+    ("Monitor Portátil 15.6 Full HD USB-C", "monitor"),
+    ("Smart Monitor Samsung M5 32 Full HD Tizen", "monitor"),
+    ("Monitor AOC 24B30HM2 100Hz 1ms", "monitor"),
+    ("🔥 Monitor Samsung ViewFinity S5 34” Uwqhd Va Ls34c500galmzd 100Hz 5(Gtg) Hdmi", "monitor"),
+    ("🔥 Monitor Tcl 24 Mini Led 24g54 Fhd 100hz branco", "monitor"),
+    ('🔥 Monitor Lg UltraWide - Tela Ips de 29", 21:9, Hdr10, sRGB 99%, 100Hz, Preto- 29Wq500b',
+     "monitor"),
+    ('🔥 Monitor Aoc 27" 4K Uhd Ips 125% sRGB 97% Dci-P3 Alto-falantes U27b3a', "monitor"),
+    ('🔥 Monitor AOC 21" 22B30HM23 FHD, 120Hz, 1MS, Preto', "monitor"),
+    ('🔥 Monitor Tcl 25G64 25" Full Hd Preto', "monitor"),
+    ("🔥 Monitor Lg 32 MyView Smart 32Sr50f-W com Tela Ips, Full Hd, WebOs", "monitor"),
+    ('🔥 Arzopa Z1c Cinza-Monitor Portátil Com Suporte 100 % sRGB De 16.1 ", 1080P Fhd',
+     "monitor"),
+    ("🔥 Bettdow Monitor De Tela Dupla De 15.4 Polegadas Dobrável 315 Graus Portátil", "monitor"),
+    # water cooler e kit ARGB com o tamanho em "L" (antes: lidos como litros)
+    ("🔥 Water Cooler Cooler Master MasterLiquid 360L Core, Argb, 360mm, Branco", "cooler"),
+    ("🔥 Kit 3 Cooler + Controladora Argb 120mm Pcyes Sangue Frio 3 L Led Rgb", "cooler"),
     ("Processador AMD Ryzen 5 5600", "processador"),
     ("AMD Ryzen 7 5700X3D", "processador"),
     ("Intel Core i5-12400F", "processador"),
@@ -236,7 +268,7 @@ def test_04_vigiados_de_outro_jeito(r):
 
 def test_05_qual_linha_e_o_titulo(r):
     r.check(categoria("40% OFF AMAZON APROVEITAA\n➡️ Monitor Gamer AOC AGON G42 27\" "
-                      "200Hz") == "monitor_gamer", "05.cabecalho_e_produto_embaixo")
+                      "200Hz") == "monitor", "05.cabecalho_e_produto_embaixo")
     r.check(categoria("-Ainda ativo, bom preço em 12x sem juros\n🔥 Processador Amd Am4 "
                       "Ryzen 7 5700x Novo") == "processador", "05.aviso_e_produto_embaixo")
     r.check(categoria("WD-40 Fórmula Original\n\nR$ 29\n-Anúncio\n\nhttps://x.y/z\n\n"
