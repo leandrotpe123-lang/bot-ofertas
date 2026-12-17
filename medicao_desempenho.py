@@ -12,7 +12,11 @@ fechada de caracteres [A-Za-z0-9_.:,-] (URL, caminho, @, espaço, token
 longo → `?`). Os `ms` são de time.monotonic().
 
   ⏱ [MIDIA_MS]   ms bytes resultado=ok|timeout|vazio|pequeno|erro tipo
-                 — download_media da imagem a publicar (montagem_imagem)
+                 — download_media da imagem a publicar (montagem_imagem).
+                 A foto da publicação nova vai direto, sem download
+                 (pipeline.foto_da_fonte): MIDIA_MS fica para o plano B,
+                 a troca de imagem e a mídia que não é foto. Como a foto
+                 saiu está em `foto=` do ⏱ [ENVIO_MS]
   ⏱ [CONV_MS]    plat ms resultado=ok|ausente motivo <etapa>=ms:ok|falha…
                  — uma por chamada a plataforma.afilia (cache do core não
                  conta); etapas reais: ML expandir/descoberta/createlink,

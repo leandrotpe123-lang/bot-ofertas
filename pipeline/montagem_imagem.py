@@ -5,6 +5,12 @@ de origem — download com timeout, validação de tamanho mínimo e
 buffer nomeado. Toda falha degrada para None: imagem é opcional e
 nunca derruba a publicação.
 
+[Foto direto, 17/12/2026] Na PUBLICAÇÃO NOVA a foto comum da fonte não é
+baixada: vai direto ao canal por referência (foto_referenciavel →
+pipeline.foto_da_fonte.FotoDaFonte), e o download daqui vira o plano B,
+que a saída só chama se o Telegram recusar. Troca de imagem, mídia que
+não é foto, conteúdo protegido e foto pequena: os bytes, como sempre.
+
 NÃO renderiza texto, NÃO conhece emoji, papel, cupom nem marcação:
 isso é pipeline.montagem_texto. Não importa aquele módulo, nem é
 importado por ele.
@@ -24,7 +30,13 @@ from typing import Optional
 
 import medicao_desempenho
 from logger import log_enr
+from pipeline.foto_da_fonte import FotoDaFonte
 from pipeline.mensagem_normalizada import MensagemNormalizada
+
+# Abaixo disso a imagem não é publicada (o download devolve "pequeno"). A
+# foto direto da fonte segue a MESMA regra, pelo tamanho que o Telegram
+# declara (foto_referenciavel).
+_MINIMO_BYTES = 500
 
 # ─────────────────────────────────────────────────────────────────
 # IMAGENS
@@ -67,7 +79,7 @@ async def preparar_imagem_tg(media_obj) -> Optional[object]:
 
         buf.seek(0)
 
-        if buf.getbuffer().nbytes < 500:
+        if buf.getbuffer().nbytes < _MINIMO_BYTES:
             medicao_desempenho.midia(t0, buf.getbuffer().nbytes, "pequeno", media_obj)
             return None
 
@@ -84,11 +96,75 @@ async def preparar_imagem_tg(media_obj) -> Optional[object]:
         return None
 
 
+def _maior_tamanho(foto) -> Optional[int]:
+    """O tamanho, em bytes, da maior versão da foto que o Telegram declara
+    — a que o download traria. None quando ele não declara (aí a foto vai
+    direto: o tamanho não é motivo para baixar)."""
+    def inteiro(n) -> bool:
+        return isinstance(n, int) and not isinstance(n, bool)
+
+    tamanhos = []
+    for tam in getattr(foto, "sizes", None) or []:
+        n = getattr(tam, "size", None)                            # PhotoSize
+        if inteiro(n):
+            tamanhos.append(n)
+        tamanhos += [n for n in (getattr(tam, "sizes", None) or [])  # Progressive
+                     if inteiro(n)]
+    return max(tamanhos) if tamanhos else None
+
+
+def foto_referenciavel(media_obj):
+    """O Photo da mensagem de origem que pode ir DIRETO para o canal, ou
+    None — e aí a imagem segue o caminho de sempre (baixar e reenviar).
+
+    Vai direto só a FOTO comum (MessageMediaPhoto com um Photo): é o que
+    a versão de 04/2026 mandava (`event.message.photo`). Ficam no caminho
+    de sempre, sem mudança nenhuma:
+      · documento, vídeo, imagem enviada como arquivo;
+      · foto vazia (PhotoEmpty) ou temporária (ttl_seconds);
+      · mensagem PROTEGIDA (noforwards): o Telegram recusa reaproveitar a
+        mídia de conteúdo protegido — baixar e reenviar é o que funciona;
+      · foto menor que _MINIMO_BYTES pelo tamanho declarado (a mesma regra
+        do download, que a devolvia como "pequeno").
+    Pura: só lê atributos do objeto que o Telethon já entregou. O Photo é
+    reconhecido pelo NOME do tipo, como em medicao_desempenho e em
+    pipeline.saida (sem importar o Telethon)."""
+    try:
+        midia = getattr(media_obj, "media", None)
+        if type(midia).__name__ != "MessageMediaPhoto":
+            return None
+        if getattr(midia, "ttl_seconds", None):
+            return None
+        foto = getattr(midia, "photo", None)
+        if type(foto).__name__ != "Photo":
+            return None
+        if getattr(media_obj, "noforwards", False):
+            return None
+        tamanho = _maior_tamanho(foto)
+        if tamanho is not None and tamanho < _MINIMO_BYTES:
+            return None
+        return foto
+    except Exception:                                   # noqa: BLE001
+        return None
+
+
 async def _resolver_imagem(
     norm: MensagemNormalizada,
+    referencia: bool = False,
 ) -> object:
+    """A imagem publicável da mensagem. `referencia=True` (só a publicação
+    nova — Portão B de pipeline.publicacao): a foto comum vai DIRETO da
+    fonte (FotoDaFonte), sem baixar; o download fica como plano B, feito
+    pela saída só se o Telegram recusar. Sem `referencia`, ou mídia que
+    não vai direto: os bytes, baixados como sempre."""
 
     if norm.tem_midia:
+
+        if referencia:
+            foto = foto_referenciavel(norm.media_obj)
+            if foto is not None:
+                media_obj = norm.media_obj
+                return FotoDaFonte(foto, lambda: preparar_imagem_tg(media_obj))
 
         img = await preparar_imagem_tg(norm.media_obj)
 

@@ -638,8 +638,12 @@ async def _enviar_inner(montada: MensagemMontada,
                         # materialização falhar, não há redecisão: o
                         # próprio aplicador degrada para envio sem
                         # imagem, como já fazia.
+                        # [Foto direto] Publicação nova: a foto da fonte
+                        # vai direto (pipeline.foto_da_fonte); baixar é o
+                        # plano B da saída.
                         montada = replace(
-                            montada, imagem=await materializar_imagem(norm))
+                            montada, imagem=await materializar_imagem(
+                                norm, referencia=True))
                         return await _aplicar_novo_envio(
                             montada, norm, ofertas_renasce, score,
                             identity, exibidas=exibidas_msg,
@@ -697,7 +701,11 @@ async def _enviar_inner(montada: MensagemMontada,
     # tolera norm=None e devolve None sem tocar a rede.
     if _criacao_reservada(montada, norm, ofertas):
         return True
-    montada = replace(montada, imagem=await materializar_imagem(norm))
+    # [Foto direto] A foto da fonte vai direto ao canal, sem baixar e sem
+    # reenviar os bytes (pipeline.foto_da_fonte); o download é o plano B da
+    # saída, só se o Telegram recusar a referência.
+    montada = replace(montada, imagem=await materializar_imagem(
+        norm, referencia=True))
     return await _aplicar_novo_envio(
         montada, norm, ofertas, score, identity,
         exibidas=exibidas_msg,
