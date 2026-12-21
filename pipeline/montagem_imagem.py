@@ -5,11 +5,12 @@ de origem — download com timeout, validação de tamanho mínimo e
 buffer nomeado. Toda falha degrada para None: imagem é opcional e
 nunca derruba a publicação.
 
-[Foto direto, 17/12/2026] Na PUBLICAÇÃO NOVA a foto comum da fonte não é
-baixada: vai direto ao canal por referência (foto_referenciavel →
-pipeline.foto_da_fonte.FotoDaFonte), e o download daqui vira o plano B,
-que a saída só chama se o Telegram recusar. Troca de imagem, mídia que
-não é foto, conteúdo protegido e foto pequena: os bytes, como sempre.
+[Foto direto, 17–21/12/2026] Na PUBLICAÇÃO NOVA nada é baixado na
+materialização: a foto comum vai direto ao canal por referência
+(foto_referenciavel → pipeline.foto_da_fonte.FotoDaFonte) e o download
+daqui vira o plano B, que a saída só chama quando a legenda cabe e a foto
+direto foi recusada ou não existe (mídia que não é foto, protegida,
+pequena). Troca de imagem (Portão A): os bytes, como sempre.
 
 NÃO renderiza texto, NÃO conhece emoji, papel, cupom nem marcação:
 isso é pipeline.montagem_texto. Não importa aquele módulo, nem é
@@ -153,18 +154,18 @@ async def _resolver_imagem(
     referencia: bool = False,
 ) -> object:
     """A imagem publicável da mensagem. `referencia=True` (só a publicação
-    nova — Portão B de pipeline.publicacao): a foto comum vai DIRETO da
-    fonte (FotoDaFonte), sem baixar; o download fica como plano B, feito
-    pela saída só se o Telegram recusar. Sem `referencia`, ou mídia que
-    não vai direto: os bytes, baixados como sempre."""
+    nova — Portão B de pipeline.publicacao): uma FotoDaFonte, SEM baixar
+    nada — a foto comum vai direto da fonte; a mídia que não pode ir direto
+    (foto None) e a recusa ficam com o plano B, que a saída só chama quando
+    a legenda cabe (texto que não cabe sai só texto: baixar seria à toa).
+    Sem `referencia` (Portão A, troca de imagem): os bytes, como sempre."""
 
     if norm.tem_midia:
 
         if referencia:
-            foto = foto_referenciavel(norm.media_obj)
-            if foto is not None:
-                media_obj = norm.media_obj
-                return FotoDaFonte(foto, lambda: preparar_imagem_tg(media_obj))
+            media_obj = norm.media_obj
+            return FotoDaFonte(foto_referenciavel(media_obj),
+                               lambda: preparar_imagem_tg(media_obj))
 
         img = await preparar_imagem_tg(norm.media_obj)
 

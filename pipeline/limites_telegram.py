@@ -1,35 +1,38 @@
-"""LIMITES DO TELEGRAM para a publicação nova: a legenda que a CONTA pode
+"""LIMITES DO TELEGRAM para a publicação nova: a legenda que a conta pode
 mandar e o texto que cabe numa mensagem.
 
-LEGENDA — depende da conta (pipeline.saida decide foto + legenda ou só texto)
-------------------------------------------------------------------------------
-  · `client.get_me()` diz se a sessão é bot e se é Premium;
-  · os valores DINÂMICOS vêm do Telegram: `help.getAppConfig` traz
-    caption_length_limit_default e caption_length_limit_premium (é lá que o
-    Telegram publica as duas chaves); `help.getConfig` traz caption_length_max,
-    usado como o padrão quando o app config não tem a chave;
-  · sem valor dinâmico: comum 1024, Premium 4096;
-  · bot, sessão que não se identifica ou Premium que não se confirma: 1024
-    (conservador). Nunca se presume Premium.
-O resultado fica guardado (6 h confirmado; 5 min quando não deu para
-confirmar). O log diz só o tipo de conta, o limite e de onde veio — nunca
-sessão, id, telefone, @ ou credencial.
+A CONTA DE PRODUÇÃO É COMUM (decisão do dono, 21/12/2026): não há Premium,
+nem consulta de assinatura, nem 4096 de legenda. O limite é o que o
+Telegram publica para a conta comum, com a unidade que CADA FONTE declara:
+
+  1. help.getAppConfig → caption_length_limit_default — "UTF-8 length":
+     medido em BYTES UTF-8 do texto final;
+  2. sem ele, help.getConfig → caption_length_max — "UTF-8 codepoints":
+     medido em CODE POINTS do texto final;
+  3. sem nenhum dos dois: 1024, medido em BYTES (o mais conservador —
+     bytes nunca são menos que code points).
+
+Guardado 6 h quando veio do Telegram; 5 min quando caiu no 1024 (tenta de
+novo logo). Prazo de 10 s por consulta. O log diz só o limite, a unidade e a
+fonte. A rede de segurança fica na saída: se o Telegram ainda assim
+responder que a legenda é longa demais, o post sai só texto.
 
 MEDIDA — sempre sobre o texto FINAL: o markdown já interpretado pelo próprio
-Telethon (parse_mode="md"), que é o que o Telegram recebe e conta.
-  · legenda: bytes UTF-8 (pedido do dono: o Telegram conta code points,
-    e bytes ≥ code points — a medida nunca deixa passar o que não cabe);
-  · mensagem de texto: até 4096 unidades UTF-16 (≥ code points; é a unidade
-    das entidades) E até 35.000 bytes UTF-8 (o limite documentado pelo
-    Telethon em send_message) e até 100 entidades por mensagem.
+Telethon (parse_mode="md"), que é o que o Telegram recebe.
+  · mensagem de texto: até 4096 CARACTERES (code points) e até 35.000 bytes
+    UTF-8 (o limite documentado pelo Telethon em send_message), e até 100
+    entidades por mensagem (o padrão do Telethon para dividir);
+  · as entidades do Telethon contam em unidades UTF-16: os DESLOCAMENTOS
+    continuam em UTF-16, a contagem de caracteres é em code points.
 
-DIVISÃO do texto que não cabe (dividir): nada se perde — as partes, juntas,
-têm todo o conteúdo, na ordem (só o espaço em branco do ponto de corte vira
-a separação entre mensagens); a formatação acompanha (a entidade que
-atravessa o corte vira duas); o corte é no último fim de linha, senão no
-último espaço, senão entre dois caracteres — nunca no meio de um emoji
-(surrogate, ZWJ, seletor de variação, tom de pele) nem antes de um acento
-combinante.
+DIVISÃO do texto que não cabe numa mensagem (dividir): nada se perde — as
+partes, juntas, têm todo o conteúdo, na ordem (só o espaço em branco do ponto
+de corte vira a separação entre mensagens); a formatação acompanha (a
+entidade que atravessa o corte vira uma por parte); o corte é no último fim
+de linha, senão no último espaço, senão entre dois caracteres — e NUNCA
+dentro de um caractere composto: bandeira (par de indicadores regionais e
+bandeira por tags), keycap, sequência com ZWJ, tom de pele, seletor de
+variação, acento combinante, CR+LF.
 """
 from __future__ import annotations
 
@@ -37,28 +40,37 @@ import asyncio
 import copy
 import time
 import unicodedata
-from typing import List, Optional, Tuple
+from typing import List, NamedTuple, Optional, Tuple
 
 from logger import log_sys
 
-LEGENDA_PADRAO = 1024        # conta comum (e o conservador)
-LEGENDA_PREMIUM = 4096       # conta Premium, sem valor dinâmico
-TEXTO_MAX_UNIDADES = 4096    # mensagem de texto: unidades UTF-16
+LEGENDA_PADRAO = 1024        # sem resposta do Telegram (em bytes: conservador)
+TEXTO_MAX_CARACTERES = 4096  # mensagem de texto: code points
 TEXTO_MAX_BYTES = 35000      # mensagem de texto: bytes UTF-8 (Telethon)
 MAX_ENTIDADES = 100          # entidades por mensagem (padrão do Telethon)
 
-_TTL_S = 6 * 3600.0          # limite confirmado vale por 6 h
-_TTL_INCERTO_S = 300.0       # sem confirmação: 1024 e nova consulta em 5 min
+BYTES = "bytes_utf8"         # a unidade do app config ("UTF-8 length") e do 1024
+CODEPOINTS = "codepoints"    # a unidade do help.getConfig ("UTF-8 codepoints")
+
+_TTL_S = 6 * 3600.0          # limite vindo do Telegram vale por 6 h
+_TTL_PADRAO_S = 300.0        # caiu no 1024: nova consulta em 5 min
 _TIMEOUT_S = 10.0            # por chamada ao Telegram
 
-__all__ = ["LEGENDA_PADRAO", "LEGENDA_PREMIUM", "TEXTO_MAX_UNIDADES",
-           "TEXTO_MAX_BYTES", "MAX_ENTIDADES", "limite_da_conta",
-           "limite_legenda", "analisar", "bytes_utf8", "unidades_utf16",
-           "cabe_numa_mensagem", "dividir"]
+__all__ = ["LEGENDA_PADRAO", "TEXTO_MAX_CARACTERES", "TEXTO_MAX_BYTES",
+           "MAX_ENTIDADES", "BYTES", "CODEPOINTS", "Limite", "limite_da_conta",
+           "limite_legenda", "tamanho", "analisar", "bytes_utf8",
+           "unidades_utf16", "cabe_numa_mensagem", "dividir"]
+
+
+class Limite(NamedTuple):
+    """O limite da legenda e a unidade em que ele é medido."""
+    valor: int
+    unidade: str
+    fonte: str
 
 
 # ─────────────────────────────────────────────────────────────────
-# 1. Limite da legenda pela conta
+# 1. Limite da legenda da conta comum
 # ─────────────────────────────────────────────────────────────────
 def _inteiro_valido(v) -> Optional[int]:
     """O número do Telegram (JsonNumber vem como float) como int, ou None."""
@@ -70,33 +82,17 @@ def _inteiro_valido(v) -> Optional[int]:
     return n if 1 <= n <= 100_000 else None
 
 
-def limite_da_conta(me, app_config: Optional[dict],
-                    caption_length_max=None) -> Tuple[int, str, str]:
-    """PURA. (limite em bytes, conta, fonte) a partir do que o Telegram
-    respondeu. `me` é o User de get_me() (None = não respondeu);
-    `app_config` o dict de help.getAppConfig; `caption_length_max` o campo
-    de help.getConfig."""
-    if me is None:
-        return LEGENDA_PADRAO, "desconhecida", "conservador"
-    if getattr(me, "bot", False) is True:
-        return LEGENDA_PADRAO, "bot", "conservador"
-    premium = getattr(me, "premium", None)
-    app = app_config or {}
-    if premium is True:
-        v = _inteiro_valido(app.get("caption_length_limit_premium"))
-        return (v, "premium", "app_config") if v else (LEGENDA_PREMIUM, "premium", "padrao")
-    if premium is False:
-        # O User do servidor traz `premium` sempre como bool (Telethon 1.45:
-        # bool(flags & 1<<28)): False é conta comum CONFIRMADA. None (não
-        # veio) não confirma nada: cai no conservador abaixo.
-        v = _inteiro_valido(app.get("caption_length_limit_default"))
-        if v:
-            return v, "comum", "app_config"
-        v = _inteiro_valido(caption_length_max)
-        if v:
-            return v, "comum", "config"
-        return LEGENDA_PADRAO, "comum", "padrao"
-    return LEGENDA_PADRAO, "desconhecida", "conservador"
+def limite_da_conta(app_config: Optional[dict], caption_length_max=None) -> Limite:
+    """PURA. O limite da legenda da conta comum: o caption_length_limit_default
+    do app config (bytes), senão o caption_length_max do config (code
+    points), senão 1024 (bytes). Nunca lê chave de Premium."""
+    v = _inteiro_valido((app_config or {}).get("caption_length_limit_default"))
+    if v:
+        return Limite(v, BYTES, "app_config")
+    v = _inteiro_valido(caption_length_max)
+    if v:
+        return Limite(v, CODEPOINTS, "config")
+    return Limite(LEGENDA_PADRAO, BYTES, "padrao")
 
 
 def _json(valor):
@@ -114,55 +110,53 @@ def _json(valor):
     return None
 
 
-_CACHE = {"limite": None, "ate": 0.0, "rotulo": None}
+_GUARDADO = {"limite": None, "ate": 0.0}
 
 
 def _resetar_para_teste() -> None:
-    _CACHE.update(limite=None, ate=0.0, rotulo=None)
+    _GUARDADO.update(limite=None, ate=0.0)
 
 
 async def _chamar(coro):
     return await asyncio.wait_for(coro, _TIMEOUT_S)
 
 
-async def limite_legenda(client=None) -> int:
-    """O limite da legenda (bytes UTF-8) da conta desta sessão. Guardado;
-    nunca levanta: na dúvida, 1024."""
+async def limite_legenda(client=None) -> Limite:
+    """O limite da legenda da conta (guardado). Nunca levanta: na dúvida,
+    1024 em bytes."""
     agora = time.monotonic()
-    if _CACHE["limite"] is not None and agora < _CACHE["ate"]:
-        return _CACHE["limite"]
+    if _GUARDADO["limite"] is not None and agora < _GUARDADO["ate"]:
+        return _GUARDADO["limite"]
     if client is None:
         from client import client
-    me = app = cml = None
+    app = cml = None
     try:
-        me = await _chamar(client.get_me())
+        from telethon.tl import functions
+        r = await _chamar(client(functions.help.GetAppConfigRequest(hash=0)))
+        app = _json(getattr(r, "config", None))
+        app = app if isinstance(app, dict) else None
     except Exception as e:                              # noqa: BLE001
-        log_sys.warning(f"⚠️ [LIMITE_LEGENDA] get_me falhou: {type(e).__name__} — 1024")
-    if me is not None and getattr(me, "bot", False) is not True:
+        log_sys.warning(f"⚠️ [LIMITE_LEGENDA] getAppConfig falhou: {type(e).__name__}")
+    if not (app and _inteiro_valido(app.get("caption_length_limit_default"))):
         try:
             from telethon.tl import functions
-            r = await _chamar(client(functions.help.GetAppConfigRequest(hash=0)))
-            app = _json(getattr(r, "config", None))
-            app = app if isinstance(app, dict) else None
+            cfg = await _chamar(client(functions.help.GetConfigRequest()))
+            cml = getattr(cfg, "caption_length_max", None)
         except Exception as e:                          # noqa: BLE001
-            log_sys.warning(f"⚠️ [LIMITE_LEGENDA] getAppConfig falhou: {type(e).__name__}")
-        if getattr(me, "premium", None) is not True and not (
-                app and _inteiro_valido(app.get("caption_length_limit_default"))):
-            try:
-                from telethon.tl import functions
-                cfg = await _chamar(client(functions.help.GetConfigRequest()))
-                cml = getattr(cfg, "caption_length_max", None)
-            except Exception as e:                      # noqa: BLE001
-                log_sys.warning(f"⚠️ [LIMITE_LEGENDA] getConfig falhou: {type(e).__name__}")
-    limite, conta, fonte = limite_da_conta(me, app, cml)
-    confirmado = conta in ("comum", "premium")
-    _CACHE["limite"] = limite
-    _CACHE["ate"] = agora + (_TTL_S if confirmado else _TTL_INCERTO_S)
-    rotulo = (conta, limite, fonte)
-    if rotulo != _CACHE["rotulo"]:
-        _CACHE["rotulo"] = rotulo
-        log_sys.info(f"🧾 [LIMITE_LEGENDA] conta={conta} limite={limite} fonte={fonte}")
+            log_sys.warning(f"⚠️ [LIMITE_LEGENDA] getConfig falhou: {type(e).__name__}")
+    limite = limite_da_conta(app, cml)
+    anterior = _GUARDADO["limite"]
+    _GUARDADO["limite"] = limite
+    _GUARDADO["ate"] = agora + (_TTL_PADRAO_S if limite.fonte == "padrao" else _TTL_S)
+    if limite != anterior:
+        log_sys.info(f"🧾 [LIMITE_LEGENDA] limite={limite.valor} unidade={limite.unidade} "
+                     f"fonte={limite.fonte}")
     return limite
+
+
+def tamanho(texto: str, unidade: str) -> int:
+    """O tamanho do texto FINAL na unidade do limite."""
+    return len(texto) if unidade == CODEPOINTS else bytes_utf8(texto)
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -188,7 +182,7 @@ def unidades_utf16(texto: str) -> int:
 
 
 def cabe_numa_mensagem(texto: str, entidades=None) -> bool:
-    return (unidades_utf16(texto) <= TEXTO_MAX_UNIDADES
+    return (len(texto) <= TEXTO_MAX_CARACTERES
             and bytes_utf8(texto) <= TEXTO_MAX_BYTES
             and len(entidades or []) <= MAX_ENTIDADES)
 
@@ -199,13 +193,36 @@ def cabe_numa_mensagem(texto: str, entidades=None) -> bool:
 _ZWJ = "\u200d"
 
 
-def _cola_no_anterior(c: str) -> bool:
-    """Caractere que não pode abrir uma parte: continua o anterior (acento
-    combinante, ZWJ, seletor de variação, tom de pele, tag de emoji)."""
+def _estende(c: str) -> bool:
+    """Caractere que CONTINUA o anterior (não pode abrir uma parte): marca
+    combinante, envolvente ou de espaçamento (Mn/Me/Mc — acento combinante,
+    seletor de variação U+FE0F, keycap U+20E3), ZWJ, tom de pele
+    (U+1F3FB–1F3FF) e tag de bandeira (U+E0020–E007F)."""
     o = ord(c)
-    return (unicodedata.combining(c) != 0 or c == _ZWJ
-            or 0xFE00 <= o <= 0xFE0F or 0x1F3FB <= o <= 0x1F3FF
-            or 0xE0020 <= o <= 0xE007F)
+    return (unicodedata.category(c) in ("Mn", "Me", "Mc") or c == _ZWJ
+            or 0x1F3FB <= o <= 0x1F3FF or 0xE0020 <= o <= 0xE007F)
+
+
+def _indicador_regional(c: str) -> bool:
+    return 0x1F1E6 <= ord(c) <= 0x1F1FF
+
+
+def _pode_cortar(cps: list, k: int) -> bool:
+    """O corte ENTRE cps[k-1] e cps[k] não parte nenhum caractere composto."""
+    if k <= 0 or k >= len(cps):
+        return True
+    a, b = cps[k - 1], cps[k]
+    if a == "\r" and b == "\n":
+        return False
+    if _estende(b) or a == _ZWJ:
+        return False
+    if _indicador_regional(a) and _indicador_regional(b):
+        n, j = 0, k - 1
+        while j >= 0 and _indicador_regional(cps[j]):
+            n += 1
+            j -= 1
+        return n % 2 == 0                 # bandeira = PAR de indicadores
+    return True
 
 
 def _com(ent, offset: int, length: int):
@@ -233,11 +250,13 @@ def _aparar_pontas(texto: str, ents: list) -> Tuple[str, list]:
     return texto[ini:fim], out
 
 
-def dividir(texto: str, entidades=None, *, limite_unidades: int = TEXTO_MAX_UNIDADES,
+def dividir(texto: str, entidades=None, *, limite_caracteres: int = TEXTO_MAX_CARACTERES,
             limite_bytes: int = TEXTO_MAX_BYTES,
             max_entidades: int = MAX_ENTIDADES) -> List[Tuple[str, list]]:
-    """Partes (texto, entidades) que cabem, cada uma, numa mensagem. PURA.
-    Entidades em unidades UTF-16 (as do Telethon), reposicionadas por parte."""
+    """Partes (texto, entidades) que cabem, cada uma, numa mensagem: até
+    `limite_caracteres` code points, `limite_bytes` bytes UTF-8 e
+    `max_entidades` entidades. PURA. As entidades entram e saem em unidades
+    UTF-16 (as do Telethon), reposicionadas por parte."""
     entidades = list(entidades or [])
     cps = list(texto)
     n = len(cps)
@@ -260,11 +279,10 @@ def dividir(texto: str, entidades=None, *, limite_unidades: int = TEXTO_MAX_UNID
     partes = []
     s = 0
     while s < n:
-        # maior fim e: cabe em unidades, em bytes e no número de entidades
-        e = s
-        while e < n and (pre16[e + 1] - pre16[s] <= limite_unidades
-                         and pre8[e + 1] - pre8[s] <= limite_bytes):
-            e += 1
+        # maior fim e: cabe em caracteres, em bytes e no número de entidades
+        e = min(n, s + limite_caracteres)
+        while e > s and pre8[e] - pre8[s] > limite_bytes:
+            e -= 1
         e = max(e, s + 1)        # sempre avança (um caractere maior que o limite: nunca trava)
         inicios = sorted(x.offset for x in entidades
                          if x.offset + x.length > pre16[s] and x.offset < pre16[e])
@@ -275,16 +293,14 @@ def dividir(texto: str, entidades=None, *, limite_unidades: int = TEXTO_MAX_UNID
         else:
             def ultimo(cond, de):
                 for k in range(e, de, -1):
-                    if cond(cps[k - 1]):
+                    if cond(cps[k - 1]) and _pode_cortar(cps, k):
                         return k
                 return None
             meio = s + (e - s) // 2   # corte na 2ª metade da janela: nada de parte minúscula
             c = (ultimo(lambda ch: ch == "\n", meio) or ultimo(str.isspace, meio)
                  or ultimo(lambda ch: ch == "\n", s) or ultimo(str.isspace, s))
             if c is None:                             # entre dois caracteres
-                c = e
-                while c > s + 1 and (_cola_no_anterior(cps[c]) or cps[c - 1] == _ZWJ):
-                    c -= 1
+                c = next((k for k in range(e, s, -1) if _pode_cortar(cps, k)), e)
         a16, b16 = pre16[s], pre16[c]
         ents = []
         for x in entidades:

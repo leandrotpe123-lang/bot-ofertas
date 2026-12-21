@@ -69,10 +69,11 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from datetime import datetime, timedelta, timezone
 from typing import NamedTuple, Optional
 
 from telethon.errors import (FloodWaitError, MessageIdInvalidError,
-                             MessageNotModifiedError)
+                             MessageNotModifiedError, RPCError)
 
 import config
 import medicao_edicao
@@ -159,42 +160,68 @@ async def _enviar_msg_no_sem(texto: str, img, *,
 # ─────────────────────────────────────────────────────────────────
 # [Foto direto] PUBLICAÇÃO NOVA — foto + legenda, ou só o texto
 #
-# Regra do dono (18/12/2026):
-#   · o texto FINAL (o markdown interpretado pelo Telethon) cabe na legenda
-#     da CONTA (pipeline.limites_telegram) → UMA mensagem: a foto e a
-#     legenda juntas. A foto comum vai direto da fonte (plano A, sem
-#     baixar); recusada, o plano B manda os bytes;
-#   · não cabe → NÃO sai foto (nem foto sem legenda seguida de texto): só
-#     o texto. Texto que não cabe numa mensagem sai dividido em partes;
+# Conta COMUM (decisão do dono, 21/12/2026):
+#   · o texto FINAL cabe na legenda da conta (limites_telegram: o valor e a
+#     unidade da fonte) → UMA mensagem, a foto e a legenda juntas. A foto
+#     comum vai direto da fonte (plano A, sem baixar); RECUSADA pelo
+#     Telegram, o plano B baixa e manda os bytes;
+#   · não cabe → SÓ o texto, sem baixar nada (nunca foto sem legenda +
+#     texto). Texto acima do limite de mensagem: partes;
+#   · RECUSA × INCERTO: só o erro que o Telegram RESPONDEU (RPCError) ou que
+#     o Telethon levantou ANTES de mandar (TypeError, ValueError) prova que
+#     nada saiu. Queda de conexão, prazo estourado ou qualquer outro erro é
+#     INCERTO: o Telegram pode ter aceitado. Nada sai de novo — nem o plano
+#     B, nem a mesma mensagem — antes de CONFERIR no canal (_conferir_no_sem:
+#     as últimas mensagens); sem conseguir conferir, não reenvia;
 #   · FloodWait sobe na hora: quem chama (_aplicar_novo_envio) espera o
 #     prazo e tenta de novo, com o MESMO EnvioNovo — nada que o Telegram já
 #     aceitou sai de novo.
 # ─────────────────────────────────────────────────────────────────
 FOTO_DIRETA = "direta"                  # a foto da fonte, sem baixar
-FOTO_BAIXADA = "baixada"                # os bytes (plano B ou mídia que não vai direto)
+FOTO_BAIXADA = "baixada"                # os bytes (plano B, ou mídia que não vai direto)
 FOTO_OMITIDA = "omitida_legenda"        # o texto não cabe na legenda: só o texto, de propósito
 FOTO_RECUSADA = "recusada"              # o Telegram recusou a foto (direta e bytes): só o texto
-FOTO_SEM_IMAGEM = "sem_imagem"          # recusada direta e o download falhou: só o texto
+FOTO_SEM_IMAGEM = "sem_imagem"          # recusada e o download falhou: só o texto
 _SO_TEXTO = (FOTO_OMITIDA, FOTO_RECUSADA, FOTO_SEM_IMAGEM)
+TEXTO = "texto"
+
+# O Telegram RESPONDEU com erro, ou o Telethon recusou ANTES de mandar:
+# nada saiu. Todo o resto é incerto.
+_ERROS_SEGUROS = (RPCError, TypeError, ValueError)
+_CONFERE_N = 20               # últimas mensagens do canal lidas para conferir
+_FOLGA_RELOGIO_S = 30         # a mensagem conferida é desta tentativa (data ≥ início − folga)
+
+
+def _legenda_longa(erro: str) -> bool:
+    """O Telegram disse que a LEGENDA não cabe (MEDIA_CAPTION_TOO_LONG): o
+    problema é o texto, não a foto — sai só o texto, sem plano B."""
+    return erro == "MediaCaptionTooLongError"
+
+
+class EnvioIncerto(Exception):
+    """O envio pode ter sido aceito pelo Telegram: nada sai de novo antes de
+    conferir no canal (EnvioNovo.incerto guarda o que conferir)."""
 
 
 class EnvioNovo:
     """O estado de UMA publicação nova através das novas tentativas de
     _aplicar_novo_envio: o limite de legenda usado, como a foto saiu (ou por
-    que não saiu) e as partes do texto — com quantas o Telegram já aceitou,
-    que nunca saem de novo. `primeira` é a mensagem que vale como o post
-    quando o post é só texto (a 1ª parte)."""
+    que não saiu), as partes do texto — com quantas o Telegram já aceitou,
+    que nunca saem de novo — e o envio INCERTO a conferir. `primeira` é a
+    mensagem que vale como o post quando o post é só texto (a 1ª parte)."""
 
-    __slots__ = ("limite", "foto", "texto_bytes", "partes", "aceitas", "primeira", "ids")
+    __slots__ = ("limite", "foto", "legenda_tam", "partes", "aceitas", "primeira",
+                 "ids", "incerto")
 
     def __init__(self):
-        self.limite: Optional[int] = None
+        self.limite = None                       # limites_telegram.Limite
         self.foto: Optional[str] = None
-        self.texto_bytes: Optional[int] = None
-        self.partes: list = []
+        self.legenda_tam: Optional[int] = None   # o texto final na unidade do limite
+        self.partes: list = []                   # (a enviar, entidades|None, esperado no canal)
         self.aceitas = 0
         self.primeira = None
         self.ids: list = []
+        self.incerto: Optional[tuple] = None     # (rótulo, esperado, com_midia, desde)
 
     def aceitar(self, mensagem) -> None:
         self.aceitas += 1
@@ -204,62 +231,112 @@ class EnvioNovo:
 
     def com_midia(self) -> bool:
         """O post saiu COM a foto: o send_file da foto (direta ou bytes)
-        voltou sem erro. Fato do caminho percorrido — o que foi PUBLICADO,
-        não o que foi preparado."""
+        voltou — ou foi CONFERIDO no canal. Fato do caminho percorrido: o
+        que foi PUBLICADO, não o que foi preparado."""
         return self.foto in (FOTO_DIRETA, FOTO_BAIXADA)
 
 
-async def _foto_direta_no_sem(client, destino, texto: str,
-                              foto: FotoDaFonte) -> Optional[object]:
-    """PLANO A — a foto da fonte por referência, com a legenda (que já se
-    sabe que cabe): o Telegram reaproveita o arquivo que já tem, sem
-    download e sem upload (como o bot fazia em 04/2026). Devolve a Message,
-    ou None quando o Telegram RECUSOU (nada saiu no canal): quem chama segue
-    para o plano B. FloodWait não é recusa: sobe na hora, sem baixar e sem
-    mais envios durante o bloqueio."""
+def _desde() -> datetime:
+    return datetime.now(timezone.utc) - timedelta(seconds=_FOLGA_RELOGIO_S)
+
+
+def _incerto(envio: EnvioNovo, rotulo: str, esperado: str, com_midia: bool,
+             desde: datetime, erro: BaseException) -> EnvioIncerto:
+    envio.incerto = (rotulo, esperado, com_midia, desde)
+    log_out.warning(f"⚠️ [ENVIO_INCERTO] {rotulo} erro={type(erro).__name__} — "
+                    f"confere no canal antes de qualquer reenvio")
+    return EnvioIncerto(rotulo)
+
+
+def _tem_midia(m) -> bool:
+    media = getattr(m, "media", None)
+    return media is not None and type(media).__name__ != "MessageMediaWebPage"
+
+
+async def _conferir_no_sem(client, destino, envio: EnvioNovo):
+    """O envio INCERTO saiu? Lê as últimas mensagens do canal e procura a
+    desta tentativa: o mesmo texto final, com (ou sem) mídia, nossa, desde o
+    início da tentativa. Achou: é ela (nada sai de novo). Não achou: pode
+    enviar. Não conseguiu ler: EnvioIncerto de novo — não reenvia."""
+    rotulo, esperado, com_midia, desde = envio.incerto
     try:
-        return await client.send_file(destino, foto.foto, caption=texto,
-                                      parse_mode="md", force_document=False)
+        recentes = await client.get_messages(destino, limit=_CONFERE_N)
     except FloodWaitError:
         raise
     except Exception as e:
-        foto.recusa = type(e).__name__
-        log_out.warning(f"🖼 [FOTO_DIRETA_RECUSADA] erro={foto.recusa} — "
-                        f"plano B: baixa e reenvia")
-        return None
+        log_out.warning(f"⚠️ [ENVIO_INCERTO] {rotulo} — não deu para conferir "
+                        f"({type(e).__name__}): não reenvia")
+        raise EnvioIncerto(rotulo) from e
+    for m in recentes or []:
+        if getattr(m, "out", True) is False:
+            continue
+        data = getattr(m, "date", None)
+        if data is not None and data < desde:
+            continue
+        if (getattr(m, "message", "") or "").strip() == esperado and _tem_midia(m) == com_midia:
+            envio.incerto = None
+            log_out.info(f"🔎 [ENVIO_CONFERIDO] {rotulo} saiu (id={getattr(m, 'id', '?')}) "
+                         f"— não reenvia")
+            return m
+    envio.incerto = None
+    log_out.info(f"🔎 [ENVIO_CONFERIDO] {rotulo} não saiu — pode enviar")
+    return None
+
+
+async def _foto_no_sem(client, destino, texto: str, arquivo, envio: EnvioNovo,
+                       rotulo: str, esperado: str):
+    """A foto (o Photo da fonte ou os bytes) com a legenda, que já se sabe
+    que cabe. (Message, "") quando saiu; (None, erro) quando o Telegram
+    RECUSOU — nada saiu. FloodWait sobe. Resultado incerto: EnvioIncerto."""
+    desde = _desde()
+    try:
+        msg = await client.send_file(destino, arquivo, caption=texto,
+                                     parse_mode="md", force_document=False)
+    except FloodWaitError:
+        raise
+    except _ERROS_SEGUROS as e:
+        return None, type(e).__name__
+    except Exception as e:
+        raise _incerto(envio, rotulo, esperado, True, desde, e) from e
+    envio.foto = rotulo
+    return msg, ""
 
 
 async def _texto_no_sem(client, destino, texto: str, envio: EnvioNovo) -> object:
-    """Só o texto. Cabe numa mensagem (4096 unidades UTF-16 e 35.000 bytes
-    do texto final): o envio de sempre, idêntico. Não cabe: as partes de
-    limites_telegram.dividir, com a formatação em entidades — calculadas
-    UMA vez (guardadas no EnvioNovo) e enviadas a partir da primeira que o
-    Telegram ainda não aceitou. Sem o parser do Telethon (nunca em
-    produção), mede e divide o markdown cru, que nunca é menor, e cada
-    parte vai com parse_mode="md" (o corte prefere o fim de linha)."""
+    """Só o texto. Cabe numa mensagem (4096 caracteres e 35.000 bytes do texto
+    final): o envio de sempre, idêntico. Não cabe: as partes de
+    limites_telegram.dividir, com a formatação em entidades — calculadas UMA
+    vez (guardadas no EnvioNovo) e enviadas a partir da primeira que o
+    Telegram ainda não aceitou. Sem o parser do Telethon (nunca em produção),
+    mede e divide o markdown cru, que nunca é menor, e cada parte vai com
+    parse_mode="md" (o corte prefere o fim de linha)."""
     if not envio.partes:
         analise = limites_telegram.analisar(texto)
-        plano, ents = analise if analise is not None else (texto, [])
+        plano, ents = analise if analise is not None else (texto.strip(), [])
         if limites_telegram.cabe_numa_mensagem(plano, ents):
-            envio.partes = [None]                 # uma mensagem: o envio de sempre
+            envio.partes = [(texto, None, plano)]        # uma mensagem: o envio de sempre
         else:
-            partes = limites_telegram.dividir(plano, ents)
-            envio.partes = [(t, e if analise is not None else None) for t, e in partes]
+            envio.partes = [(t, e if analise is not None else None, t)
+                            for t, e in limites_telegram.dividir(plano, ents)]
             log_out.info(f"✂️ [TEXTO_DIVIDIDO] partes={len(envio.partes)} "
-                         f"unidades={limites_telegram.unidades_utf16(plano)} "
-                         f"bytes={limites_telegram.bytes_utf8(plano)}")
+                         f"caracteres={len(plano)} bytes={limites_telegram.bytes_utf8(plano)}")
     for i in range(envio.aceitas, len(envio.partes)):
-        parte = envio.partes[i]
-        if parte is None:
-            msg = await client.send_message(destino, texto,
-                                            parse_mode="md", link_preview=True)
-        elif parte[1] is None:
-            msg = await client.send_message(destino, parte[0],
-                                            parse_mode="md", link_preview=(i == 0))
-        else:
-            msg = await client.send_message(destino, parte[0],
-                                            formatting_entities=parte[1],
-                                            parse_mode=None, link_preview=(i == 0))
+        enviar, ents, esperado = envio.partes[i]
+        desde = _desde()
+        try:
+            if ents is None:
+                msg = await client.send_message(destino, enviar,
+                                                parse_mode="md", link_preview=(i == 0))
+            else:
+                msg = await client.send_message(destino, enviar,
+                                                formatting_entities=ents,
+                                                parse_mode=None, link_preview=(i == 0))
+        except FloodWaitError:
+            raise
+        except _ERROS_SEGUROS:
+            raise                       # o Telegram recusou: nada saiu
+        except Exception as e:
+            raise _incerto(envio, TEXTO, esperado, False, desde, e) from e
         envio.aceitar(msg)
     return envio.primeira
 
@@ -268,38 +345,52 @@ async def _publicar_no_sem(texto: str, img, *, destino, envio: EnvioNovo) -> obj
     """A PUBLICAÇÃO NOVA, sem adquirir _SEM_ENVIO (a pública _enviar_msg
     segura a vaga). Devolve a Message que vale como o post."""
     from client import client
+    if envio.incerto is not None:
+        rotulo = envio.incerto[0]
+        achada = await _conferir_no_sem(client, destino, envio)
+        if achada is not None:
+            if rotulo != TEXTO:
+                envio.foto = rotulo
+                return achada
+            envio.aceitar(achada)
+        # não saiu: segue de onde parou (a foto não foi recusada — o mesmo plano)
     if envio.aceitas or envio.foto in _SO_TEXTO or not img:
         return await _texto_no_sem(client, destino, texto, envio)
     analise = limites_telegram.analisar(texto)
-    plano = analise[0] if analise is not None else texto
-    envio.texto_bytes = limites_telegram.bytes_utf8(plano)
-    limite = envio.limite or limites_telegram.LEGENDA_PADRAO
-    if envio.texto_bytes > limite:
+    plano = analise[0] if analise is not None else texto.strip()
+    lim = envio.limite or limites_telegram.limite_da_conta(None, None)
+    envio.legenda_tam = limites_telegram.tamanho(plano, lim.unidade)
+    if envio.legenda_tam > lim.valor:
         envio.foto = FOTO_OMITIDA
-        log_out.info(f"🖼 [FOTO_OMITIDA_LEGENDA] texto={envio.texto_bytes}B > "
-                     f"legenda_max={limite}B — sai só o texto")
+        log_out.info(f"🖼 [FOTO_OMITIDA_LEGENDA] legenda={envio.legenda_tam} > "
+                     f"legenda_max={lim.valor} ({lim.unidade}) — sai só o texto")
         return await _texto_no_sem(client, destino, texto, envio)
     if isinstance(img, FotoDaFonte):
-        if not img.recusa:                  # recusada numa tentativa anterior: direto ao plano B
-            enviada = await _foto_direta_no_sem(client, destino, texto, img)
-            if enviada is not None:
-                envio.foto = FOTO_DIRETA
-                return enviada
-        img = await img.baixar()
-        if img is None:
+        if img.foto is not None and not img.recusa:
+            msg, recusa = await _foto_no_sem(client, destino, texto, img.foto, envio,
+                                             FOTO_DIRETA, plano)
+            if msg is not None:
+                return msg
+            img.recusa = recusa
+            if _legenda_longa(recusa):
+                envio.foto = FOTO_OMITIDA
+                log_out.warning(f"🖼 [FOTO_OMITIDA_LEGENDA] o Telegram recusou a legenda "
+                                f"({recusa}) — sai só o texto")
+                return await _texto_no_sem(client, destino, texto, envio)
+            log_out.warning(f"🖼 [FOTO_DIRETA_RECUSADA] erro={recusa} — plano B: baixa e reenvia")
+        arquivo = await img.baixar()
+        if arquivo is None:
             envio.foto = FOTO_SEM_IMAGEM
             return await _texto_no_sem(client, destino, texto, envio)
-    try:
-        enviada = await client.send_file(destino, img, caption=texto,
-                                         parse_mode="md", force_document=False)
-    except FloodWaitError:
-        raise
-    except Exception as e:
-        envio.foto = FOTO_RECUSADA
-        log_out.warning(f"⚠️ [FOTO_RECUSADA] erro={type(e).__name__} — sai só o texto")
-        return await _texto_no_sem(client, destino, texto, envio)
-    envio.foto = FOTO_BAIXADA
-    return enviada
+    else:
+        arquivo = img
+    msg, recusa = await _foto_no_sem(client, destino, texto, arquivo, envio,
+                                     FOTO_BAIXADA, plano)
+    if msg is not None:
+        return msg
+    envio.foto = FOTO_OMITIDA if _legenda_longa(recusa) else FOTO_RECUSADA
+    log_out.warning(f"⚠️ [FOTO_RECUSADA] erro={recusa} — sai só o texto")
+    return await _texto_no_sem(client, destino, texto, envio)
 
 
 async def responder(msg_id_dest: int, texto: str) -> object:

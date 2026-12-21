@@ -1,25 +1,27 @@
 """LIMITES DO TELEGRAM (pipeline/limites_telegram.py) contra o Telethon REAL
-1.45.0 — os tipos verdadeiros (User, JsonObject, help.AppConfig, as
-entidades) e o parser de markdown verdadeiro (telethon.extensions.markdown),
-o mesmo que o send_file/send_message usa com parse_mode="md".
+1.45.0 — os tipos verdadeiros (JsonObject, help.AppConfig, MessageEntity*) e
+o parser de markdown verdadeiro (telethon.extensions.markdown), o mesmo que
+o send_file/send_message usa com parse_mode="md".
 
-NÃO usa tests/_harness_e5.py (Telethon FALSO): como tests/test_ack_imediato.py.
+A conta de produção é COMUM (21/12/2026): nada de Premium nem de get_me.
 
-  01  limite pela conta: comum, Premium, bot, sem resposta, Premium não
-      confirmado; o valor DINÂMICO (help.getAppConfig, help.getConfig) vence
-      o padrão; valor inválido cai no padrão; nunca presume Premium
+NÃO usa tests/_harness_e5.preparar (Telethon FALSO): como test_ack_imediato.
+
+  01  limite da conta comum: caption_length_limit_default do app config
+      (bytes), senão caption_length_max do config (code points), senão 1024
+      (bytes); a chave de Premium nunca é lida; valor inválido cai adiante
   02  _json: o JSONValue do Telegram vira dict/list/número
-  03  limite_legenda(): consulta a conta e o app config de verdade (cliente
-      falso respondendo tipos reais), guarda o resultado, bot não consulta o
-      app config, falha = 1024 por pouco tempo; o log não traz id, telefone,
-      @ nem nome
+  03  limite_legenda(): só help.getAppConfig e, sem a chave, help.getConfig —
+      nunca get_me; guarda o resultado; 1024 por pouco tempo quando falha
   04  analisar: o texto FINAL e as entidades do parser real
-  05  medidas: bytes UTF-8 e unidades UTF-16 com acentos e emojis
-  06  cabe_numa_mensagem: 4096 unidades, 35.000 bytes, 100 entidades
+  05  medidas: bytes UTF-8, unidades UTF-16 e tamanho() na unidade da fonte
+  06  cabe_numa_mensagem: 4096 CARACTERES (code points), 35.000 bytes, 100
+      entidades
   07  dividir (parser real): partes no limite, nada some, formatação inteira,
-      entidades dentro da parte, corte no fim de linha
-  08  dividir: corte duro nunca quebra emoji (ZWJ, tom de pele, seletor) nem
-      separa o acento combinante
+      entidades em UTF-16 dentro da parte, corte no fim de linha
+  08  dividir: o corte duro nunca parte caractere composto — bandeira (par
+      regional e por tags), keycap, ZWJ, tom de pele, seletor, acento
+      combinante, CR+LF
   09  dividir: o limite de bytes e o de entidades também mandam
   10  dividir: a entidade que atravessa o corte vira uma por parte
 
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import pathlib
 import sys
 import types as pytypes
@@ -81,43 +84,24 @@ def _app(**chaves):
         for k, v in chaves.items()]))
 
 
-def _user(**kw):
-    base = dict(id=777000111, first_name="Leo Nome Real", username="usuario_secreto",
-                phone="5511988887777", access_hash=123456789)
-    base.update(kw)
-    return types.User(**base)
-
-
 # ══════════════════════════════════════════════════════════════════
-def test_01_limite_pela_conta(r):
-    comum = _user(premium=False)
-    premium = _user(premium=True)
-    r.check(L.limite_da_conta(comum, {"caption_length_limit_default": 1024.0})
-            == (1024, "comum", "app_config"), "01.comum_app_config")
-    r.check(L.limite_da_conta(comum, None, 1024) == (1024, "comum", "config"), "01.comum_config")
-    r.check(L.limite_da_conta(comum, None, None) == (1024, "comum", "padrao"), "01.comum_padrao")
-    r.check(L.limite_da_conta(comum, {"caption_length_limit_default": 2048.0})[0] == 2048,
-            "01.comum_dinamico_vence")
-    r.check(L.limite_da_conta(premium, {"caption_length_limit_premium": 4096.0})
-            == (4096, "premium", "app_config"), "01.premium_app_config")
-    r.check(L.limite_da_conta(premium, {"caption_length_limit_premium": 2048.0})[0] == 2048,
-            "01.premium_dinamico_vence")
-    r.check(L.limite_da_conta(premium, None) == (4096, "premium", "padrao"), "01.premium_padrao")
-    r.check(L.limite_da_conta(premium, {"caption_length_limit_default": 1024.0})[0] == 4096,
-            "01.premium_nao_usa_o_padrao_da_comum")
-    r.check(L.limite_da_conta(_user(bot=True, premium=True), {"caption_length_limit_premium": 4096.0})
-            == (1024, "bot", "conservador"), "01.bot")
-    r.check(L.limite_da_conta(None, {"caption_length_limit_premium": 4096.0})
-            == (1024, "desconhecida", "conservador"), "01.sem_resposta")
-    r.check(L.limite_da_conta(_user(), None)[0] == 1024
-            and L.limite_da_conta(_user(), None)[1] == "desconhecida", "01.premium_nao_confirmado")
+def test_01_limite_da_conta_comum(r):
+    B, C = L.BYTES, L.CODEPOINTS
+    r.check(L.limite_da_conta({"caption_length_limit_default": 1024.0})
+            == (1024, B, "app_config"), "01.app_config_em_bytes")
+    r.check(L.limite_da_conta(None, 1024) == (1024, C, "config"), "01.config_em_codepoints")
+    r.check(L.limite_da_conta({"outra": 1.0}, 1024) == (1024, C, "config"), "01.sem_a_chave_usa_o_config")
+    r.check(L.limite_da_conta(None, None) == (1024, B, "padrao"), "01.padrao_1024_em_bytes")
+    r.check(L.limite_da_conta({"caption_length_limit_default": 2048.0})[0] == 2048,
+            "01.dinamico_vence")
+    r.check(L.limite_da_conta({"caption_length_limit_premium": 4096.0}, None) == (1024, B, "padrao"),
+            "01.nunca_le_premium")
+    r.check(L.limite_da_conta({"caption_length_limit_premium": 4096.0}, 1024) == (1024, C, "config"),
+            "01.premium_ignorado_vai_ao_config")
     for ruim in (0, -5, 1.5, "4096", True, 10 ** 9, None):
-        r.check(L.limite_da_conta(premium, {"caption_length_limit_premium": ruim})[0] == 4096,
+        r.check(L.limite_da_conta({"caption_length_limit_default": ruim}, ruim) == (1024, B, "padrao"),
                 f"01.invalido_{ruim!r}")
-        r.check(L.limite_da_conta(comum, {"caption_length_limit_default": ruim}, ruim)[0] == 1024,
-                f"01.invalido_comum_{ruim!r}")
-    # o User do servidor: premium vem como bool
-    r.check(_user(premium=False).premium is False, "01.flag_bool")
+    r.check(not hasattr(L, "LEGENDA_PREMIUM"), "01.sem_constante_premium")
 
 
 def test_02_json_do_app_config(r):
@@ -133,15 +117,13 @@ def test_02_json_do_app_config(r):
 
 
 class _Cliente:
-    def __init__(self, me, app=None, cfg=None, erro_me=None):
-        self.me, self.app, self.cfg, self.erro_me = me, app, cfg, erro_me
+    def __init__(self, app=None, cfg=None):
+        self.app, self.cfg = app, cfg
         self.chamadas = []
 
-    async def get_me(self):
+    async def get_me(self):                     # nunca deve ser chamado
         self.chamadas.append("get_me")
-        if self.erro_me:
-            raise self.erro_me
-        return self.me
+        return None
 
     async def __call__(self, req):
         nome = type(req).__name__
@@ -165,39 +147,27 @@ def _rodar(cliente):
 
 
 def test_03_limite_legenda_consulta_e_guarda(r):
-    c = _Cliente(_user(premium=True), app=_app(caption_length_limit_premium=4096,
-                                              caption_length_limit_default=1024))
+    c = _Cliente(app=_app(caption_length_limit_default=1024, caption_length_limit_premium=4096))
     v, log = _rodar(c)
-    r.check(v == 4096 and c.chamadas == ["get_me", "GetAppConfigRequest"], "03.premium",
-            f"{v} {c.chamadas}")
-    r.check(log == ["🧾 [LIMITE_LEGENDA] conta=premium limite=4096 fonte=app_config"],
+    r.check(v == (1024, L.BYTES, "app_config") and c.chamadas == ["GetAppConfigRequest"],
+            "03.app_config", f"{v} {c.chamadas}")
+    r.check(log == ["🧾 [LIMITE_LEGENDA] limite=1024 unidade=bytes_utf8 fonte=app_config"],
             "03.log_exato", str(log))
-    r.check(all(s not in " ".join(log) for s in ("777000111", "usuario_secreto", "5511988887777",
-                                                   "Leo Nome Real", "123456789")),
-            "03.log_sem_dado_da_conta")
     v2 = asyncio.run(L.limite_legenda(c))
-    r.check(v2 == 4096 and c.chamadas == ["get_me", "GetAppConfigRequest"], "03.guardado",
-            str(c.chamadas))
-    # comum sem a chave no app config → help.getConfig
-    c = _Cliente(_user(premium=False), app=_app(outra=1),
+    r.check(v2 == v and c.chamadas == ["GetAppConfigRequest"], "03.guardado", str(c.chamadas))
+    # sem a chave da conta comum (só a de Premium): o config, em code points
+    c = _Cliente(app=_app(caption_length_limit_premium=4096),
                  cfg=pytypes.SimpleNamespace(caption_length_max=1024))
     v, log = _rodar(c)
-    r.check(v == 1024 and c.chamadas == ["get_me", "GetAppConfigRequest", "GetConfigRequest"]
-            and "fonte=config" in log[-1], "03.comum_config", f"{c.chamadas} {log}")
-    # bot: nem consulta o app config
-    c = _Cliente(_user(bot=True))
+    r.check(v == (1024, L.CODEPOINTS, "config")
+            and c.chamadas == ["GetAppConfigRequest", "GetConfigRequest"], "03.config",
+            f"{v} {c.chamadas}")
+    # as duas falham: 1024 em bytes, e nova consulta logo
+    c = _Cliente()
     v, log = _rodar(c)
-    r.check(v == 1024 and c.chamadas == ["get_me"] and "conta=bot" in log[-1], "03.bot", str(c.chamadas))
-    # get_me falha: 1024 e nova consulta em pouco tempo (não fica 6 h)
-    c = _Cliente(None, erro_me=ConnectionError("rede"))
-    v, log = _rodar(c)
-    r.check(v == 1024 and "conta=desconhecida" in log[-1], "03.falha_1024", str(log))
-    r.check(L._CACHE["ate"] - __import__("time").monotonic() <= L._TTL_INCERTO_S + 1,
-            "03.falha_tenta_de_novo_logo")
-    # Premium sem app config: o padrão 4096
-    c = _Cliente(_user(premium=True), app=None)
-    v, log = _rodar(c)
-    r.check(v == 4096 and "fonte=padrao" in log[-1], "03.premium_padrao", str(log))
+    r.check(v == (1024, L.BYTES, "padrao") and "fonte=padrao" in log[-1], "03.padrao", str(log))
+    r.check(L._GUARDADO["ate"] - time.monotonic() <= L._TTL_PADRAO_S + 1, "03.padrao_tenta_de_novo_logo")
+    r.check("get_me" not in c.chamadas, "03.nunca_get_me", str(c.chamadas))
 
 
 def test_04_analisar_com_o_parser_real(r):
@@ -210,15 +180,19 @@ def test_04_analisar_com_o_parser_real(r):
 
 
 def test_05_medidas(r):
-    r.check((L.bytes_utf8("ção"), L.unidades_utf16("ção")) == (5, 3), "05.acentos")
-    r.check((L.bytes_utf8("😀"), L.unidades_utf16("😀")) == (4, 2), "05.emoji")
+    r.check((L.bytes_utf8("ção"), L.unidades_utf16("ção"), len("ção")) == (5, 3, 3), "05.acentos")
+    r.check((L.bytes_utf8("😀"), L.unidades_utf16("😀"), len("😀")) == (4, 2, 1), "05.emoji")
     fam = "👨‍👩‍👧"
     r.check((L.bytes_utf8(fam), L.unidades_utf16(fam), len(fam)) == (18, 8, 5), "05.familia")
+    r.check(L.tamanho("ção", L.BYTES) == 5 and L.tamanho("ção", L.CODEPOINTS) == 3,
+            "05.tamanho_na_unidade_da_fonte")
 
 
 def test_06_cabe_numa_mensagem(r):
     r.check(L.cabe_numa_mensagem("a" * 4096) and not L.cabe_numa_mensagem("a" * 4097), "06.4096")
-    r.check(not L.cabe_numa_mensagem("😀" * 2049), "06.emoji_conta_2_unidades")
+    r.check(L.cabe_numa_mensagem("😀" * 4096), "06.emoji_conta_1_caractere",
+            "4096 emojis = 4096 code points (8192 unidades UTF-16): cabe")
+    r.check(not L.cabe_numa_mensagem("😀" * 4097), "06.4097_emojis_nao")
     r.check(L.cabe_numa_mensagem("ç" * 4096), "06.4096_cedilhas_8192_bytes")
     ents = [types.MessageEntityBold(offset=i, length=1) for i in range(101)]
     r.check(not L.cabe_numa_mensagem("a" * 200, ents), "06.101_entidades")
@@ -240,12 +214,12 @@ def test_07_dividir_com_o_parser_real(r):
               f"[🛒 Comprar](https://leoind.com.br/c{i})" for i in range(160)]
     md = "\n".join(linhas)
     t, e = markdown.parse(md)
-    r.check(U(t) > 4096 and len(e) > 100, "07.cenario", f"{U(t)} {len(e)}")
+    r.check(len(t) > 4096 and len(e) > 100, "07.cenario", f"{len(t)} {len(e)}")
     partes = L.dividir(t, e)
     r.check(len(partes) >= 2, "07.partes", str(len(partes)))
     for i, (pt, pe) in enumerate(partes):
-        r.check(U(pt) <= 4096 and L.bytes_utf8(pt) <= 35000 and len(pe) <= 100,
-                f"07.parte{i}.limites", f"{U(pt)} {L.bytes_utf8(pt)} {len(pe)}")
+        r.check(len(pt) <= 4096 and L.bytes_utf8(pt) <= 35000 and len(pe) <= 100,
+                f"07.parte{i}.limites", f"{len(pt)} {L.bytes_utf8(pt)} {len(pe)}")
         r.check(all(0 <= x.offset and x.length > 0 and x.offset + x.length <= U(pt) for x in pe),
                 f"07.parte{i}.entidades_dentro")
         r.check(pt == pt.strip(), f"07.parte{i}.aparada")
@@ -256,22 +230,31 @@ def test_07_dividir_com_o_parser_real(r):
             str([p[-12:] for p, _ in partes]))
 
 
-def test_08_corte_duro_nao_quebra_emoji_nem_acento(r):
-    """Sem espaço nem fim de linha, o corte é entre caracteres. Um "x" na
-    frente desalinha a sequência do limite de 4096 unidades: o corte cairia
-    NO MEIO dela, e tem de recuar até a fronteira."""
-    casos = [("familia_zwj", "👨\u200d👩\u200d👧", 700), ("tom_de_pele", "👍🏽", 1500),
-             ("acento_combinante", "e\u0301", 3000), ("seletor", "❤\ufe0f", 2500)]
+def test_08_corte_duro_nao_quebra_caractere_composto(r):
+    """Sem espaço nem fim de linha, o corte é entre caracteres. O prefixo de
+    1, 2, … "x" desloca a sequência em relação ao limite de 4096 code points:
+    o corte cai em CADA posição interna dela e tem de recuar até a fronteira."""
+    casos = [("bandeira", "🇧🇷", 2500),
+             ("bandeira_por_tags", "🏴\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F", 800),
+             ("keycap", "1\ufe0f\u20e3", 1500), ("familia_zwj", "👨\u200d👩\u200d👧", 900),
+             ("tom_de_pele", "👍🏽", 2100), ("seletor", "❤\ufe0f", 2100),
+             ("acento_combinante", "e\u0301", 2100)]
     for nome, seq, k in casos:
-        t = "x" + seq * k
-        partes = L.dividir(t, [])
-        r.check(len(partes) >= 2 and "".join(p for p, _ in partes) == t, f"08.{nome}.nada_some",
-                str([len(p) for p, _ in partes]))
-        corpo = [p[1:] if i == 0 else p for i, (p, _) in enumerate(partes)]
-        r.check(all(c == seq * (len(c) // len(seq)) for c in corpo), f"08.{nome}.sequencias_inteiras",
-                str([(len(c), c[:3], c[-3:]) for c in corpo]))
-        r.check(all(U(p) <= 4096 for p, _ in partes), f"08.{nome}.no_limite")
-    r.check([U(p) for p, _ in L.dividir("a" * 5000, [])] == [4096, 904], "08.palavra_unica")
+        for desloc in range(1, len(seq) + 1):
+            t = "x" * desloc + seq * k
+            partes = L.dividir(t, [])
+            chave = f"08.{nome}.d{desloc}"
+            r.check(len(partes) >= 2 and "".join(p for p, _ in partes) == t,
+                    f"{chave}.nada_some", str([len(p) for p, _ in partes]))
+            corpo = [p[desloc:] if i == 0 else p for i, (p, _) in enumerate(partes)]
+            r.check(all(c == seq * (len(c) // len(seq)) for c in corpo), f"{chave}.inteiros",
+                    str([(len(c), repr(c[:4]), repr(c[-4:])) for c in corpo])[:200])
+            r.check(all(len(p) <= 4096 for p, _ in partes), f"{chave}.no_limite")
+    t = "x" + "a\r\n" * 1400
+    partes = L.dividir(t, [])
+    r.check("".join("".join(p.split()) for p, _ in partes) == "".join(t.split())
+            and all(not p.startswith("\n") for p, _ in partes), "08.crlf")
+    r.check([len(p) for p, _ in L.dividir("a" * 5000, [])] == [4096, 904], "08.palavra_unica")
 
 
 def test_09_limite_de_bytes_e_de_entidades(r):

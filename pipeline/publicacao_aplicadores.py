@@ -67,6 +67,7 @@ from logger import log_out, log_sys
 # Message devolvido pelo Telegram realmente saiu com mídia.
 from pipeline.ingestao import chave_midia
 from pipeline.saida import (
+    EnvioIncerto,
     EnvioNovo,
     _enviar_msg,
     editar_msg,
@@ -78,6 +79,10 @@ from pipeline.vida_oferta import estampar
 
 # Contrato INTERNO da camada — ver cabeçalho de publicacao_estado.
 from pipeline.publicacao_estado import _marcar
+
+# [Foto direto] Envio incerto: espera antes de conferir no canal (o Telegram
+# tem tempo de registrar o que aceitou).
+_ESPERA_CONFERIR_S = 2.0
 
 
 async def _editar_medido(rastro, msg_id_dest, texto, imagem, *,
@@ -340,10 +345,18 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
             sent = await _enviar_msg(montada.texto, img, canal=canal, envio=envio); break
         except FloodWaitError as e:
             await asyncio.sleep(e.seconds)
+        except EnvioIncerto:
+            # O Telegram pode ter aceitado: a próxima tentativa CONFERE no
+            # canal antes de qualquer reenvio (e nunca troca para texto puro).
+            await asyncio.sleep(_ESPERA_CONFERIR_S)
         except Exception as e:
             log_out.error(f"❌ envio t={t}: {e}")
             if t == 1: img = None
             elif t < 3: await asyncio.sleep(2 ** t)
+    if not sent and envio.incerto is not None:
+        log_out.error(
+            f"❌ [ENVIO_INCERTO] @{montada.chat} id={montada.msg_id} — não deu para conferir "
+            f"em {t} tentativas: nada foi reenviado (o post pode estar no canal sem registro)")
     if not sent and envio.primeira is not None:
         # O texto saiu em partes e uma das seguintes não entrou nas 3
         # tentativas: a 1ª já está no canal e é o post. Registrar evita o
@@ -364,15 +377,18 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
     # `foto`: direta (a foto da fonte, sem baixar), baixada (os bytes),
     # omitida_legenda (o texto não cabe na legenda da conta: só o texto, de
     # propósito), recusada / sem_imagem (só o texto) ou - (sem imagem).
-    # `legenda_max`: o limite da conta; `texto_bytes`: o texto final medido;
-    # `partes`: mensagens de texto do post (0 = foto com legenda).
+    # `legenda_max`/`legenda_unidade`: o limite da conta comum e a unidade
+    # da fonte; `legenda`: o texto final nessa unidade; `partes`: mensagens
+    # de texto do post (0 = foto com legenda).
     log_sys.info(
         f"⏱ [ENVIO_MS] destino={canal} op=publicar "
         f"ms={round((time.monotonic() - t_envio) * 1000)} "
         f"resultado={'ok' if sent else 'falha'} tentativas={t} "
         f"midia={'sim' if publicou_midia else 'nao'} "
-        f"foto={envio.foto or '-'} legenda_max={envio.limite or '-'} "
-        f"texto_bytes={envio.texto_bytes if envio.texto_bytes is not None else '-'} "
+        f"foto={envio.foto or '-'} "
+        f"legenda_max={envio.limite.valor if envio.limite else '-'} "
+        f"legenda_unidade={envio.limite.unidade if envio.limite else '-'} "
+        f"legenda={envio.legenda_tam if envio.legenda_tam is not None else '-'} "
         f"partes={envio.aceitas}")
 
     if not sent:

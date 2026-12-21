@@ -13,16 +13,17 @@ Telegram reaproveita o arquivo que já tem: nenhum byte trafega.
 O QUE É
 -------
 `FotoDaFonte` carrega o Photo da mensagem de origem (o Telethon monta o
-InputMediaPhoto com id, access_hash e file_reference) e o PLANO B: a
-corrotina que baixa os bytes pelo caminho de sempre
+InputMediaPhoto com id, access_hash e file_reference) — ou None, quando a
+mídia não pode ir direto (protegida, documento, vídeo, pequena…) — e o
+PLANO B: a corrotina que baixa os bytes pelo caminho de sempre
 (montagem_imagem.preparar_imagem_tg). Só pipeline.montagem_imagem cria
 uma FotoDaFonte — e só para a PUBLICAÇÃO NOVA (Portão B de
 pipeline.publicacao). Edição e troca de imagem (Portão A) seguem com os
 bytes, como sempre.
 
-Quem decide foto + legenda ou só texto, e registra como o post saiu, é
-pipeline.saida (EnvioNovo), pelo limite de legenda da conta
-(pipeline.limites_telegram).
+NADA é baixado antes da decisão: quem decide foto + legenda ou só texto
+(pipeline.saida, pelo limite de legenda da conta — limites_telegram) só
+chama baixar() quando a legenda cabe e a foto direto não deu (ou não há).
 
 Folha do grafo: só a stdlib. Não conhece Telethon, banco nem canal.
 """
@@ -42,7 +43,7 @@ class FotoDaFonte:
     __slots__ = ("foto", "recusa", "_baixar", "_bytes", "_baixou")
 
     def __init__(self, foto, baixar: Callable[[], Awaitable[Optional[object]]]):
-        self.foto = foto               # o types.Photo da fonte
+        self.foto = foto               # o types.Photo da fonte (None: só o plano B)
         self.recusa: str = ""          # a classe do erro do plano A (só o nome)
         self._baixar = baixar
         self._bytes = None
