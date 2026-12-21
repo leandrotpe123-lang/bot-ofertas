@@ -67,11 +67,12 @@ from logger import log_out, log_sys
 # Message devolvido pelo Telegram realmente saiu com mídia.
 from pipeline.ingestao import chave_midia
 from pipeline.saida import (
+    EnvioNovo,
     _enviar_msg,
     editar_msg,
     _substituir_post_com_midia,
 )
-from pipeline import canais, espelho_cupons, foto_da_fonte, transferencia
+from pipeline import canais, espelho_cupons, transferencia
 from pipeline.score_escala import V_CONTEUDO
 from pipeline.vida_oferta import estampar
 
@@ -330,29 +331,49 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
     canal = espelho_cupons.canal_da_natureza(chaves)
     t_envio = time.monotonic()
     sent = None
+    # [Foto direto] UM estado para todas as tentativas: o limite de legenda
+    # da conta, como a foto saiu e as partes do texto que o Telegram já
+    # aceitou — a nova tentativa (FloodWait ou falha) nunca as reenvia.
+    envio = EnvioNovo()
     for t in range(1, 4):
         try:
-            sent = await _enviar_msg(montada.texto, img, canal=canal); break
+            sent = await _enviar_msg(montada.texto, img, canal=canal, envio=envio); break
         except FloodWaitError as e:
             await asyncio.sleep(e.seconds)
         except Exception as e:
             log_out.error(f"❌ envio t={t}: {e}")
             if t == 1: img = None
             elif t < 3: await asyncio.sleep(2 ** t)
-    # [Foto direto] A foto da fonte que terminou SEM IMAGEM (o Telegram
-    # recusou a referência e o download do plano B falhou) vale None: o
-    # mesmo que o download falho devolvia antes de existir a foto direto.
-    img = foto_da_fonte.efetiva(img)
+    if not sent and envio.primeira is not None:
+        # O texto saiu em partes e uma das seguintes não entrou nas 3
+        # tentativas: a 1ª já está no canal e é o post. Registrar evita o
+        # post órfão (e o duplicado na próxima mensagem); o que faltou fica
+        # no log, nunca em silêncio.
+        sent = envio.primeira
+        log_out.error(
+            f"❌ [TEXTO_INCOMPLETO] @{montada.chat} id={montada.msg_id} "
+            f"partes={envio.aceitas}/{len(envio.partes)} no ar — o post é a 1ª parte")
+    # [Foto direto] A MÍDIA PUBLICADA, não a preparada: o post saiu com a
+    # foto só se o send_file dela voltou sem erro (EnvioNovo.com_midia). O
+    # texto que não cabe na legenda sai sem foto, de propósito; a recusa
+    # também pode tirá-la. A PROVA de mídia segue exigindo, além disso, o
+    # Message devolvido (chave_midia) — E4.0.
+    publicou_midia = bool(sent) and envio.com_midia()
     # Medição: só o envio ao Telegram (fila do _SEM_ENVIO, upload, SendMedia
     # e espera automática do Telethon) — sem texto, link ou destino real.
-    # `foto`: direta (a foto da fonte, sem baixar), baixada (os bytes de
-    # sempre), sem_imagem (recusada e sem download) ou - (sem imagem).
+    # `foto`: direta (a foto da fonte, sem baixar), baixada (os bytes),
+    # omitida_legenda (o texto não cabe na legenda da conta: só o texto, de
+    # propósito), recusada / sem_imagem (só o texto) ou - (sem imagem).
+    # `legenda_max`: o limite da conta; `texto_bytes`: o texto final medido;
+    # `partes`: mensagens de texto do post (0 = foto com legenda).
     log_sys.info(
         f"⏱ [ENVIO_MS] destino={canal} op=publicar "
         f"ms={round((time.monotonic() - t_envio) * 1000)} "
         f"resultado={'ok' if sent else 'falha'} tentativas={t} "
-        f"midia={'sim' if montada.imagem is not None else 'nao'} "
-        f"foto={foto_da_fonte.via(montada.imagem)}")
+        f"midia={'sim' if publicou_midia else 'nao'} "
+        f"foto={envio.foto or '-'} legenda_max={envio.limite or '-'} "
+        f"texto_bytes={envio.texto_bytes if envio.texto_bytes is not None else '-'} "
+        f"partes={envio.aceitas}")
 
     if not sent:
         log_out.error(f"❌ Envio falhou | @{montada.chat}")
@@ -372,32 +393,35 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
             #   "<chat>" → o post nasceu COM mídia, desta origem
             #   ""       → o post nasceu SEM mídia (aceita a primeira)
             # NULL fica reservado ao legado pré-Fase 2 e nunca é
-            # gravado de propósito. `img` (e não montada.imagem) porque
-            # o retry pode ter enviado sem imagem.
+            # gravado de propósito. [Foto direto] Pela mídia PUBLICADA
+            # (publicou_midia): o retry, a legenda que não cabe e a recusa
+            # podem ter mandado só o texto.
             db_registrar_post(
                 chave, ofertas, score, montada.texto,
                 montada.plat, norm.chat if norm else "",
                 janela_fim, 0,
                 chat_origem=norm.chat if norm else "",
                 msg_id_origem=montada.msg_id,
-                midia_chat=((norm.chat if norm else "") if img else ""),
+                midia_chat=((norm.chat if norm else "") if publicou_midia else ""),
                 score_versao=V_CONTEUDO,
                 exibidas=(ofertas if exibidas is None else exibidas),
                 superar=superar,
                 lider_msg=montada.msg_id)
             if pos_escrita is not None:
                 pos_escrita(chave)
-            # [E4.0] `img` diz o que TENTAMOS enviar; chave_midia(sent)
-            # diz o que o Telegram REALMENTE publicou. _enviar_msg_no_sem
-            # tem fallback que devolve um send_message puro — nesse caso
-            # img é truthy e o post no ar não tem mídia. Só o Message
-            # devolvido é prova.
-            if img and chave_midia(sent):
+            # [E4.0] Só o Message devolvido é prova: chave_midia(sent) diz o
+            # que o Telegram REALMENTE publicou. Post só de texto
+            # (publicou_midia False) não grava prova de mídia.
+            if publicou_midia and chave_midia(sent):
                 g.midia_aceita_set(chave, getattr(norm, "midia_key", ""))
             log_out.info(
                 f"🧭 TL | id={montada.msg_id} "
                 f"chat={norm.chat if norm else ''} | JANELA_CRIADA | "
                 f"dest={chave} dur={janela_fim - agora_v:.0f}s score={score}")
+            if envio.aceitas > 1:
+                # O texto saiu em partes: o post é a 1ª; as outras ficam
+                # rastreáveis aqui (só ids de mensagem).
+                log_out.info(f"✂️ [TEXTO_PARTES] dest={chave} partes={envio.ids}")
         except Exception as e:
             log_sys.error(
                 f"❌ db_registrar_post FALHOU pós-envio: {e}", exc_info=True)

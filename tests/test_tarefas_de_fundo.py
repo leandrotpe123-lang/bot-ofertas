@@ -232,6 +232,11 @@ _INVENTARIO = {
     ("pipeline/orchestrator_fila.py", "_enfileirar", "add_done_callback"): "CALLBACK: g._buf.discard",
     ("pipeline/normalizacao_links.py", "resolver_e_afiliar", "gather"): "AGUARDADA (copia o contexto: vê o pedido transitório, de propósito)",
     ("pipeline/montagem_imagem.py", "preparar_imagem_tg", "wait_for"): "AGUARDADA",
+    # [Foto direto] prazo das consultas do limite de legenda da conta
+    # (get_me, help.getAppConfig, help.getConfig): RPC comum — o Telethon
+    # confere o cancelamento no _handle_rpc_result (diferente do pong do
+    # heartbeat), então o prazo pode cancelar sem perder o contêiner
+    ("pipeline/limites_telegram.py", "_chamar", "wait_for"): "AGUARDADA com prazo (RPC comum)",
     ("pipeline/completude.py", "_agendar", "create_task"): "handler: observar vem antes de processar (sem pedido aberto)",
     ("pipeline/sucessao.py", "agendar", "create_task"): "da exclusão (sem pedido aberto)",
     ("pipeline/sucessao.py", "agendar", "add_done_callback"): "CALLBACK: _EM_CURSO.pop",
