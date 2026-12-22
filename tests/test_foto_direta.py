@@ -27,8 +27,9 @@ A REGRA DO DONO (conta COMUM, 21–22/12/2026):
     transmissões (client.identidade_do_envio); o Telegram descarta a cópia.
     Trocar de requisição (plano B, só texto) só depois de recusa definitiva
     (400/403) sem transmissão incerta antes. Incerto → repete a MESMA
-    identidade (o Telegram devolve a mensagem que já criou); a procura no
-    canal é o último recurso, e só achar é prova;
+    identidade, até 5 vezes (o Telegram devolve a mensagem que já criou); o
+    canal nunca é lido para adotar mensagem — sem a resposta da identidade,
+    fica incerto;
   · midia=/midia_chat/prova pela mídia PUBLICADA.
 
 O cliente falso imita o Telegram: registra a identidade de cada envio e,
@@ -52,8 +53,8 @@ processamento, RANDOM_ID_DUPLICATE) — nunca cria a cópia.
       registrado com a foto
   11  queda ANTES de aceitar → a MESMA identidade de novo (a foto direta, não
       o plano B) — uma mensagem
-  12  sem conseguir ler o canal → a mesma identidade devolve o post; com a
-      anterior em processamento nas 3 tentativas: uma mensagem, nada
+  12  a mesma identidade devolve o post (o canal nunca é lido); com a
+      anterior em processamento nas 5 tentativas: uma mensagem, nada
       registrado, aviso
   13  recusa efetiva da foto (400) → plano B: baixa uma vez, bytes + legenda,
       OUTRA identidade
@@ -76,9 +77,10 @@ processamento, RANDOM_ID_DUPLICATE) — nunca cria a cópia.
   25  ESTRUTURA (nada de Premium nem get_me; Portões; caminhos; sem divisão)
   26  FotoDaFonte: sempre verdadeira, baixa uma vez, aceita foto None
   27  RENASCER (publicação nova) → foto direto
-  28  a procura no canal (o último recurso) não confunde mensagem antiga, só
-      texto, de outro, com outra foto ou — no envio só texto — a mesma com
-      foto; duas iguais → nenhuma é adotada; post já registrado não conta
+  28  nenhuma mensagem do canal é adotada sem a resposta da identidade: com
+      iguais (foto, só texto, outra foto, documento, uma já registrada), a
+      publicação incerta não adota nenhuma nem lê o canal
+  29  sem o limite carregado, o padrão da documentação (1024)
 
 Execução (standalone):  python3 tests/test_foto_direta.py
 """
@@ -122,10 +124,10 @@ FADA = "-1002"
 
 _init_db()
 
-# A espera antes de procurar no canal (2 s em produção) não tem o que medir
-# aqui: o cliente falso responde na hora.
+# As esperas antes de repetir a identidade (2, 4, 8, 8 s em produção) não
+# têm o que medir aqui: o cliente falso responde na hora.
 import pipeline.publicacao_aplicadores as _aplicadores             # noqa: E402
-_aplicadores._ESPERA_CONFERIR_S = 0.0
+_aplicadores._ESPERAS_INCERTO_S = (0.0, 0.0, 0.0, 0.0)
 
 
 def U(t):
@@ -589,7 +591,7 @@ def publicar_direto(c, texto, img_fn):
                                                envio=envio), envio
             except (saida.EnvioIncerto, FloodWaitError):
                 continue
-        return await saida.conferir_envio(envio, canal=canais.PRINCIPAL), envio
+        return None, envio
     with Captura("SISTEMA", "ENVIO") as cap:
         msg, envio = cenario(corpo)
     return msg, envio, cap
@@ -771,19 +773,20 @@ def test_11_queda_antes_de_aceitar_a_mesma_identidade_de_novo(r: Resultado):
 
 
 def test_12_sem_conseguir_ler_o_canal_a_mesma_identidade(r: Resultado):
-    # o canal não pode ser lido: a mesma identidade devolve o post
+    # o canal nunca é lido (aqui, nem poderia): a mesma identidade devolve o post
     c = instalar(ClienteFake(incerto_file_apos=1, falha_leitura=True))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61016)))
     r.check(ok is True and len(c.msgs) == 1 and _uma_identidade(c)
             and db_get_post(c.msgs[0].id) is not None, "12.a_mesma_identidade_devolve_o_post",
             f"{c.no_ar} {c.identidades}")
-    # e com a anterior em processamento (RANDOM_ID_DUPLICATE) nas 3 tentativas
+    # e com a anterior em processamento (RANDOM_ID_DUPLICATE) nas 5 tentativas
     c = instalar(ClienteFake(incerto_file_apos=1, falha_leitura=True, em_voo=True))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61031)))
     r.check(len(c.msgs) == 1 and c.tentativas_texto == [] and c.downloads == 0,
             "12.nada_duplicado", f"{c.no_ar} {c.tentativas_file}")
-    r.check(len(c.tentativas_file) == 3 and _uma_identidade(c), "12.as_tres_com_a_mesma_identidade",
+    r.check(len(c.tentativas_file) == 5 and _uma_identidade(c), "12.as_cinco_com_a_mesma_identidade",
             str(c.identidades))
+    r.check(c.leituras == 0, "12.sem_ler_o_canal")
     r.check(ok is False and db_get_post(c.msgs[0].id) is None, "12.nao_registra_o_que_nao_achou")
     r.check(any("sem confirmação" in lin for lin in cap.com("[ENVIO_INCERTO]")),
             "12.aviso_final", str(cap.com("[ENVIO_INCERTO]")))
@@ -1058,6 +1061,15 @@ def test_25_estrutura(r: Resultado):
             "25.publicacao_nova_pela_regra_nova")
     r.check(_chama("pipeline/saida.py", "_enviar_msg_no_sem", "_substituir_inner_no_sem") != [],
             "25.substituicao_pelo_caminho_de_sempre")
+    # a publicação nova não lê o canal nem consulta o banco para escolher
+    # a mensagem: só a resposta da identidade prova
+    for funcao in ("_publicar_no_sem", "_executar_no_sem", "_transmitir_no_sem"):
+        r.check(_chama("pipeline/saida.py", "get_messages", funcao) == []
+                and _chama("pipeline/saida.py", "iter_messages", funcao) == [],
+                f"25.{funcao}_nao_le_o_canal")
+    r.check(_chama("pipeline/publicacao_aplicadores.py", "get_messages", "_aplicar_novo_envio") == []
+            and _chama("pipeline/publicacao_aplicadores.py", "db_get_post", "_aplicar_novo_envio") == [],
+            "25.aplicador_nao_le_canal_nem_banco_para_escolher")
     # a identidade do envio: só na transmissão do passo, nunca no caminho de bytes
     usos = _chama("pipeline/saida.py", "identidade_do_envio")
     r.check(len(usos) == 1 and _chama("pipeline/saida.py", "identidade_do_envio",
@@ -1101,97 +1113,66 @@ def test_27_renascer_vai_direto(r: Resultado):
     r.check([o for o, _ in c.tentativas_file] == ["ref"] and c.downloads == 0, "27.direto")
 
 
-def test_28_procura_nao_confunde_mensagem_antiga_nem_outra(r: Resultado):
-    """A procura no canal (o ÚLTIMO recurso, saida._conferir_no_sem) só aceita
-    a mensagem DESTA identidade: nossa (out=True), o mesmo texto final, COM
-    foto quando o passo é de foto (no plano A, o MESMO Photo) e publicada a
-    partir da 1ª transmissão (folga de 2 s)."""
-    from datetime import timedelta
+def test_28_nenhuma_mensagem_do_canal_e_adotada_sem_a_identidade(r: Resultado):
+    """A única prova de que uma mensagem é desta publicação é a resposta do
+    Telegram à identidade dela. O canal tem, nossas e de agora, mensagens
+    com o MESMO texto: com a foto, só texto, com outra foto e um documento —
+    uma delas já registrada como outro post. A publicação incerta (a
+    anterior em processamento até o fim) não adota NENHUMA, nem lê o canal;
+    a que se confirma é registrada pela mensagem da própria identidade."""
     texto = "Fritadeira Mondial 4L R$ 199,90 oferta relâmpago"
-    agora = datetime.now(timezone.utc)
 
-    def procura(c, passo):
-        with Captura("SISTEMA", "ENVIO"):
-            return cenario(lambda: saida._conferir_no_sem(c, "x", passo))
+    def canal_com_iguais(c, foto_id):
+        iguais = [c._publicar(True, texto, foto_id=foto_id), c._publicar(False, texto),
+                  c._publicar(True, texto, foto_id=999)]
+        doc = c._publicar(False, texto)
+        doc.media = MessageMediaDocument(document=types.SimpleNamespace(id=5))
+        iguais.append(doc)
+        _post_vivo(iguais[0].id, [f"amazon|B0IGUAL{iguais[0].id}"], 5, "outro post", FADA, FADA)
+        return iguais
 
-    def passo_foto(foto_id=31):
-        p = saida.Passo(saida.FOTO_DIRETA, texto, texto, arquivo=Photo(foto_id), foto_id=foto_id)
-        p.desde = agora
-        return p
+    async def leitura_proibida(*a, **k):
+        raise AssertionError("a publicação leu o canal")
+    for img, foto_id in ((lambda c: foto_nova(c, 31)(), 31), (lambda c: None, None)):
+        tipo = "foto" if foto_id else "texto"
+        c = instalar(ClienteFake(incerto_file_apos=1, em_voo=True))
+        c.get_messages = leitura_proibida
+        iguais = canal_com_iguais(c, foto_id or 32)
+        if foto_id is None:
+            c.incerto_texto_apos_em = {1}
+        msg, envio, cap = publicar_direto(c, texto, img(c))
+        r.check(msg is None and envio.mensagem is None and envio.pendente(),
+                f"28.{tipo}.incerta_nada_adotado", f"msg={getattr(msg, 'id', None)}")
+        r.check(db_get_post(iguais[0].id)["texto"] == "outro post"
+                and all(db_get_post(m.id) is None for m in iguais[1:]), f"28.{tipo}.iguais_intocadas")
+    # a que se confirma: o post é a mensagem da identidade, nunca uma das iguais
+    c = instalar(ClienteFake(incerto_file_apos=1))
+    c.get_messages = leitura_proibida
+    iguais = canal_com_iguais(c, 33)
+    msg, envio, _ = publicar_direto(c, texto, foto_nova(c, 33))
+    r.check(msg is not None and msg.id not in [m.id for m in iguais]
+            and c.por_identidade.get(c.identidades[0][1]) is msg, "28.confirmada_pela_identidade")
 
-    def passo_texto():
-        p = saida.Passo(saida.TEXTO, texto, texto)
-        p.desde = agora
-        return p
-    # controle positivo: a nossa, agora, com a mesma foto
-    c = instalar(ClienteFake())
-    nossa = c._publicar(True, texto, foto_id=31)
-    r.check(procura(c, passo_foto()) is nossa, "28.controle_acha_a_nossa")
-    # (a) a MESMA legenda e foto, 5 segundos antes da 1ª transmissão
-    c = instalar(ClienteFake())
-    velha = c._publicar(True, texto, foto_id=31)
-    velha.date = agora - timedelta(seconds=5)
-    r.check(procura(c, passo_foto()) is None, "28a.antiga_nao_e_a_nossa")
-    # (b) o MESMO texto, agora, mas SEM foto
-    c = instalar(ClienteFake())
-    c._publicar(False, texto)
-    r.check(procura(c, passo_foto()) is None, "28b.so_texto_nao_e_a_foto")
-    # (c) de outro remetente (out=False)
-    c = instalar(ClienteFake())
-    c._publicar(True, texto, foto_id=31).out = False
-    r.check(procura(c, passo_foto()) is None, "28c.de_outro_nao_e_a_nossa")
-    # (d) nossa, o mesmo texto, OUTRA foto (plano A)
-    c = instalar(ClienteFake())
-    c._publicar(True, texto, foto_id=999)
-    r.check(procura(c, passo_foto()) is None, "28d.outra_foto_nao_e_a_nossa")
-    # (e) sem o atributo `out` (não se sabe de quem é)
-    c = instalar(ClienteFake())
-    del c._publicar(True, texto, foto_id=31).out
-    r.check(procura(c, passo_foto()) is None, "28e.sem_out_nao_e_a_nossa")
-    # (f) o passo SÓ TEXTO e, no canal, o mesmo texto COM foto
-    c = instalar(ClienteFake())
-    c._publicar(True, texto, foto_id=36)
-    r.check(procura(c, passo_texto()) is None, "28f.texto_nao_e_a_foto")
-    c = instalar(ClienteFake())
-    so_texto = c._publicar(False, texto)
-    r.check(procura(c, passo_texto()) is so_texto, "28f.controle_texto_acha")
-    # (g) a leitura falha: None, nunca uma exceção que troque a identidade
-    c = instalar(ClienteFake(falha_leitura=True))
-    c._publicar(True, texto, foto_id=31)
-    r.check(procura(c, passo_foto()) is None, "28g.leitura_falha_none")
-    # (h) DUAS candidatas iguais (plano B: sem o Photo para distinguir) —
-    # nenhuma é adotada: melhor sem registro do que o post errado
-    def passo_bytes():
-        p = saida.Passo(saida.FOTO_BAIXADA, texto, texto, arquivo=io.BytesIO(b"x"))
-        p.desde = agora
-        return p
-    c = instalar(ClienteFake())
-    c._publicar(True, texto, foto_id=41)
-    c._publicar(True, texto, foto_id=42)
-    r.check(procura(c, passo_bytes()) is None, "28h.duas_iguais_nenhuma_adotada")
-    c = instalar(ClienteFake())
-    c._publicar(False, texto)
-    c._publicar(False, texto)
-    r.check(procura(c, passo_texto()) is None, "28h.dois_textos_iguais_nenhum_adotado")
-    # (i) a que já é OUTRO post registrado não conta: a outra é a única — é a nossa
-    c = instalar(ClienteFake())
-    outro_post = c._publicar(True, texto, foto_id=43)
-    nossa_b = c._publicar(True, texto, foto_id=44)
-    ja = {outro_post.id}
 
-    def excluir(mid):
-        return mid in ja
+def test_29_limite_sem_consulta_usa_o_padrao(r: Resultado):
+    """_publicar_no_sem sem o limite carregado (EnvioNovo.limite None) usa o
+    padrão da documentação — limites_telegram.limite_da_conta(None)."""
+    def publica(texto, ident):
+        c = instalar(ClienteFake())
 
-    def procura_excl(c, passo):
-        with Captura("SISTEMA", "ENVIO"):
-            return cenario(lambda: saida._conferir_no_sem(c, "x", passo, excluir=excluir))
-    r.check(procura_excl(c, passo_bytes()) is nossa_b, "28i.post_registrado_nao_conta")
-    # (j) só o post registrado: nada é adotado
-    c = instalar(ClienteFake())
-    outro_post = c._publicar(True, texto, foto_id=45)
-    ja = {outro_post.id}
-    r.check(procura_excl(c, passo_bytes()) is None, "28j.so_o_post_registrado_nada")
-
+        async def corpo():
+            envio = saida.EnvioNovo()
+            try:
+                msg = await saida._publicar_no_sem(texto, foto_nova(c, ident)(), destino="x", envio=envio)
+            except Exception as e:                          # noqa: BLE001
+                return None, envio, c, f"{type(e).__name__}: {e}"
+            return msg, envio, c, ""
+        return cenario(corpo)
+    msg, envio, c, erro = publica("a" * 1024, 41)
+    r.check(msg is not None and envio.foto == "direta" and envio.limite is None, "29.1024_com_foto", erro)
+    msg, envio, c, erro = publica("a" * 1025, 42)
+    r.check(msg is not None and envio.foto == "omitida_legenda" and c.downloads == 0, "29.1025_so_texto",
+            erro)
 
 if __name__ == "__main__":
     sys.exit(rodar(globals(), "FOTO DIRETO + LIMITE DA CONTA COMUM · árvore real"))

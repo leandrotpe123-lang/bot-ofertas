@@ -16,7 +16,9 @@ O SERVIDOR é um modelo do que o Telegram documenta para estes métodos:
     (core.telegram.org/api/updates, "updateMessageID updates") — a mesma
     identidade de novo NÃO cria mensagem: DEVOLVE a mensagem da chamada
     anterior (duplicata="devolve", o padrão) ou, se a anterior ainda está em
-    processamento, responde 500 RANDOM_ID_DUPLICATE (duplicata="em_voo");
+    processamento, responde 500 RANDOM_ID_DUPLICATE (duplicata="em_voo":
+    sempre; duplicata="em_voo:N": as N primeiras repetições, depois devolve —
+    a chamada anterior terminou);
     a resposta é Updates com updateMessageID(id, random_id) +
     updateNewChannelMessage;
   · sendMedia com InputMediaPhoto: a foto existente (id, access_hash,
@@ -123,7 +125,9 @@ class Servidor:
     def __init__(self, relogio: Relogio, *, canal_id=1777000001, access_hash=4242,
                  limite_legenda=1024, app_config=None, duplicata="devolve"):
         self.relogio = relogio
-        self.duplicata = duplicata          # "devolve" (documentado) ou "em_voo"
+        self.duplicata = duplicata          # "devolve" (documentado), "em_voo" ou "em_voo:N"
+        self._em_voo_resta = (int(duplicata.split(":", 1)[1]) if duplicata.startswith("em_voo:")
+                              else None)
         self.canal = types.Channel(id=canal_id, title="destino", photo=types.ChatPhotoEmpty(),
                                    date=relogio.data(), access_hash=access_hash,
                                    broadcast=True, creator=True)
@@ -156,12 +160,14 @@ class Servidor:
     def em(self, nome: str, *acoes):
         self.roteiro.setdefault(nome, []).extend(acoes)
 
-    def publicar_alheia(self, texto: str, *, out=False, segundos_atras=0.0, com_foto=None):
-        """Uma mensagem que o canal já tem (de outro administrador, ou nossa)."""
+    def publicar_alheia(self, texto: str, *, out=False, segundos_atras=0.0, com_foto=None,
+                        media=None):
+        """Uma mensagem que o canal já tem (de outro administrador, ou nossa).
+        `media`: qualquer outra mídia (documento, vídeo) no lugar da foto."""
         data = dt.datetime.fromtimestamp(int(self.relogio.agora() - segundos_atras),
                                          tz=dt.timezone.utc)
-        media = (types.MessageMediaPhoto(photo=self.fotos[com_foto][0])
-                 if com_foto is not None else None)
+        if com_foto is not None:
+            media = types.MessageMediaPhoto(photo=self.fotos[com_foto][0])
         return self._criar(texto, media, out=out, data=data)
 
     # ── o que o teste lê ─────────────────────────────────────────
@@ -197,10 +203,14 @@ class Servidor:
         """Executa sendMessage/sendMedia. (mensagem, None) ou (None, erro)."""
         rid = req.random_id
         if rid in self.random_ids:
-            if self.duplicata == "devolve":
-                anterior = next(m for m in self.mensagens if m.id == self.random_ids[rid])
-                return anterior, None
-            return None, self._erro(500, "RANDOM_ID_DUPLICATE", req)
+            em_voo = self.duplicata == "em_voo"
+            if self._em_voo_resta:
+                self._em_voo_resta -= 1
+                em_voo = True
+            if em_voo:
+                return None, self._erro(500, "RANDOM_ID_DUPLICATE", req)
+            anterior = next(m for m in self.mensagens if m.id == self.random_ids[rid])
+            return anterior, None
         if isinstance(req, functions.messages.SendMessageRequest):
             if len(req.message) > 4096:
                 return None, self._erro(400, "MESSAGE_TOO_LONG", req)

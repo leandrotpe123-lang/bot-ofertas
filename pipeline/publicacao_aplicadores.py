@@ -60,7 +60,7 @@ from telethon.errors import FloodWaitError
 import globals as g
 import medicao_edicao
 
-from database import db_get_post, db_ofertas_de_post, db_registrar_post, db_remover_post
+from database import db_ofertas_de_post, db_registrar_post, db_remover_post
 from logger import log_out, log_sys
 # [E4.0] chave_midia é PURA (só lê atributos de um Message já
 # desserializado). Aqui ela tem um único uso: EVIDÊNCIA de que o
@@ -70,7 +70,6 @@ from pipeline.saida import (
     EnvioIncerto,
     EnvioNovo,
     _enviar_msg,
-    conferir_envio,
     editar_msg,
     _substituir_post_com_midia,
 )
@@ -81,9 +80,14 @@ from pipeline.vida_oferta import estampar
 # Contrato INTERNO da camada — ver cabeçalho de publicacao_estado.
 from pipeline.publicacao_estado import _marcar
 
-# [Foto direto] Envio incerto: espera antes de procurar no canal e repetir a
-# MESMA identidade (o Telegram tem tempo de registrar o que aceitou).
-_ESPERA_CONFERIR_S = 2.0
+# [Foto direto] A publicação nova: 3 tentativas; com um passo INCERTO (ou
+# aceito sem a mensagem), até 5 — todas com a MESMA identidade, que é a única
+# prova de que a mensagem é desta publicação: se ela já entrou, o Telegram a
+# devolve. As esperas crescem (2, 4, 8, 8 s) para a chamada anterior, se ainda
+# está em processamento (RANDOM_ID_DUPLICATE), terminar.
+_TENTATIVAS_ENVIO = 3
+_TENTATIVAS_IDENTIDADE = 5
+_ESPERAS_INCERTO_S = (2.0, 4.0, 8.0, 8.0)
 
 
 async def _editar_medido(rastro, msg_id_dest, texto, imagem, *,
@@ -343,7 +347,9 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
     # falha) repete o MESMO passo — o Telegram descarta a cópia do que já
     # aceitou — e nunca troca de plano sem uma recusa definitiva.
     envio = EnvioNovo()
-    for t in range(1, 4):
+    t = 0
+    while t < _TENTATIVAS_ENVIO or (envio.pendente() and t < _TENTATIVAS_IDENTIDADE):
+        t += 1
         try:
             sent = await _enviar_msg(montada.texto, img, canal=canal, envio=envio); break
         except FloodWaitError as e:
@@ -351,31 +357,27 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
                             f"e repete o MESMO envio")
             await asyncio.sleep(e.seconds)
         except EnvioIncerto:
-            # O Telegram pode ter aceitado: a próxima tentativa procura no
-            # canal e repete a MESMA identidade (nunca troca de plano).
-            await asyncio.sleep(_ESPERA_CONFERIR_S)
+            # O Telegram pode ter aceitado: a próxima tentativa repete a MESMA
+            # identidade — se já entrou, a resposta traz a mensagem (nunca
+            # troca de plano, nunca adota mensagem lida do canal).
+            if t < _TENTATIVAS_IDENTIDADE:
+                await asyncio.sleep(_ESPERAS_INCERTO_S[min(t, len(_ESPERAS_INCERTO_S)) - 1])
         except Exception as e:
             log_out.error(f"❌ envio t={t}: {e}")
             if t == 1: img = None
-            elif t < 3: await asyncio.sleep(2 ** t)
+            elif t < _TENTATIVAS_ENVIO: await asyncio.sleep(2 ** t)
     if not sent and envio.pendente():
-        def _ja_e_post(mid) -> bool:
-            # A mensagem que já é OUTRO post registrado nunca é a nossa:
-            # adotá-la ligaria esta origem ao post errado.
-            return mid is not None and db_get_post(canais.chave(canal, mid)) is not None
-        try:
-            sent = await conferir_envio(envio, canal=canal, excluir=_ja_e_post)
-        except Exception as e:                          # noqa: BLE001
-            log_out.warning(f"⚠️ [ENVIO_CONFERIDO] última procura falhou: {type(e).__name__}")
-        if not sent:
-            log_out.error(
-                f"❌ [ENVIO_INCERTO] @{montada.chat} id={montada.msg_id} "
-                f"{'aceito sem a mensagem' if envio.aceito_sem_id else 'sem confirmação'} "
-                f"em {t} tentativas: nada saiu com outra identidade (o post pode estar no "
-                f"canal sem registro)")
+        passo = envio.passo
+        desde = passo.desde.strftime("%H:%M:%S") if passo.desde else "?"
+        log_out.error(
+            f"❌ [ENVIO_INCERTO] @{montada.chat} id={montada.msg_id} {passo.rotulo} "
+            f"{'aceito sem a mensagem' if envio.aceito_sem_id else 'sem confirmação'} "
+            f"em {t} tentativas (1ª transmissão {desde} UTC): nada saiu com outra "
+            f"identidade e nenhuma mensagem do canal foi adotada sem a resposta dela — "
+            f"o post pode estar no canal sem registro")
     # [Foto direto] A MÍDIA PUBLICADA, não a preparada: o post saiu com a
-    # foto só se o passo da foto foi aceito — ou achado no canal
-    # (EnvioNovo.com_midia). O texto que não cabe na legenda sai sem foto, de
+    # foto só se o passo da foto foi aceito — a resposta da identidade dele
+    # trouxe a mensagem (EnvioNovo.com_midia). O texto que não cabe na legenda sai sem foto, de
     # propósito; a recusa também pode tirá-la. A PROVA de mídia segue
     # exigindo, além disso, o Message devolvido (chave_midia) — E4.0.
     publicou_midia = bool(sent) and envio.com_midia()

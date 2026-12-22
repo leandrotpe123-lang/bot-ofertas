@@ -32,8 +32,7 @@ CONTRATO DE AQUISIÇÃO — uma operação de saída, UMA aquisição:
 
   PÚBLICAS (ADQUIREM o semáforo; por isso NUNCA podem ser chamadas
   de dentro de outra pública):
-      _enviar_msg, conferir_envio  ([Foto direto] a publicação nova e a
-                                   última procura do passo pendente)
+      _enviar_msg                  ([Foto direto] a publicação nova)
       editar_msg
       _substituir_post_com_midia
       apagar_post                 ([Frente 8] remoção do post fundido)
@@ -46,8 +45,7 @@ CONTRATO DE AQUISIÇÃO — uma operação de saída, UMA aquisição:
 
   INTERNAS (NÃO adquirem; uso EXCLUSIVO de dentro de uma pública):
       _enviar_msg_no_sem
-      _publicar_no_sem, _executar_no_sem, _transmitir_no_sem,
-      _candidatas_no_sem, _conferir_no_sem
+      _publicar_no_sem, _executar_no_sem, _transmitir_no_sem
       _editar_inner_no_sem
       _substituir_inner_no_sem
 
@@ -74,7 +72,7 @@ import asyncio
 import contextlib
 import os
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import NamedTuple, Optional
 
 from telethon.errors import (FloodWaitError, MessageIdInvalidError,
@@ -199,11 +197,14 @@ async def _enviar_msg_no_sem(texto: str, img, *,
 #   · a resposta aceita que não traz a mensagem (sem updateMessageID para a
 #     identidade) é ACEITA: o passo nunca troca de plano e é repetido com a
 #     mesma identidade, que devolve a mensagem;
-#   · a leitura do canal (conferir_envio) é o ÚLTIMO recurso, depois das
-#     tentativas: só ACHA a mensagem desta identidade, publicada a partir da
-#     1ª transmissão — e só quando ela é a ÚNICA candidata que não é outro
-#     post já registrado (duas iguais: nenhuma é adotada, o envio fica
-#     incerto). Não achar não prova nada — nunca autoriza uma identidade nova;
+#   · a ÚNICA prova de que uma mensagem é desta publicação é a resposta do
+#     Telegram à identidade dela (updateMessageID do mesmo random_id). O
+#     canal NÃO é lido para adotar mensagem nenhuma (revisão 6, 22/12/2026):
+#     texto, mídia e data não provam autoria — a data é truncada no segundo,
+#     então uma mensagem igual de 1 s antes da 1ª transmissão seria
+#     indistinguível da nossa, e uma fronteira por id exigiria ler o canal
+#     antes de CADA publicação. Sem a resposta da identidade, o envio fica
+#     INCERTO: sem registro, nunca ligado ao post errado;
 #   · FloodWait sobe: quem chama (_aplicar_novo_envio) espera FORA da vaga e
 #     repete o MESMO passo.
 #
@@ -228,9 +229,6 @@ TEXTO = "texto"
 # (a conta não pode). Nunca 420 (FloodWait: repete), 500/-503 (pode ter
 # executado), 401, 406, 303 — esses não autorizam trocar de requisição.
 _CODIGOS_RECUSA = (400, 403)
-_CONFERE_N = 50               # mensagens do canal lidas A PARTIR da 1ª transmissão
-_FOLGA_RELOGIO_S = 2          # a data do Telegram é truncada no segundo
-_RECUO_LEITURA_S = 10         # a leitura começa antes (a borda da busca por data)
 
 
 def _recusa_definitiva(erro: BaseException) -> bool:
@@ -255,20 +253,16 @@ def _nova_identidade() -> int:
 
 class Passo:
     """UMA mensagem a publicar e a identidade (random_id) de todas as suas
-    transmissões. `esperado`: o texto final (o que o canal mostra);
-    `foto_id`: o Photo da fonte no plano A (a mensagem publicada tem o
-    mesmo); `fonte`: a FotoDaFonte do plano B."""
+    transmissões. `fonte`: a FotoDaFonte do plano B; `desde`: a hora da 1ª
+    transmissão (só para o log do envio que ficar incerto)."""
 
-    __slots__ = ("rotulo", "texto", "esperado", "arquivo", "foto_id", "fonte",
+    __slots__ = ("rotulo", "texto", "arquivo", "fonte",
                  "random_id", "desde", "transmissoes", "incerto")
 
-    def __init__(self, rotulo: str, texto: str, esperado: str, *, arquivo=None,
-                 foto_id=None, fonte=None):
+    def __init__(self, rotulo: str, texto: str, *, arquivo=None, fonte=None):
         self.rotulo = rotulo
         self.texto = texto
-        self.esperado = esperado
         self.arquivo = arquivo
-        self.foto_id = foto_id
         self.fonte = fonte
         self.random_id = _nova_identidade()
         self.desde: Optional[datetime] = None    # antes da 1ª transmissão (UTC)
@@ -303,24 +297,15 @@ class EnvioNovo:
 
     def pendente(self) -> bool:
         """Há um passo que PODE estar no canal (incerto ou aceito sem a
-        mensagem) e ainda não foi achado."""
+        mensagem) sem a resposta da identidade dele."""
         return (self.mensagem is None and self.passo is not None
                 and (self.passo.incerto or self.aceito_sem_id))
 
     def com_midia(self) -> bool:
         """O post saiu COM a foto: o passo da foto (direta ou bytes) foi
-        aceito — ou achado no canal. Fato do caminho percorrido: o que foi
-        PUBLICADO, não o que foi preparado."""
+        aceito — a resposta da identidade dele trouxe a mensagem. Fato do
+        caminho percorrido: o que foi PUBLICADO, não o que foi preparado."""
         return self.mensagem is not None and self.foto in (FOTO_DIRETA, FOTO_BAIXADA)
-
-
-def _tem_midia(m) -> bool:
-    media = getattr(m, "media", None)
-    return media is not None and type(media).__name__ != "MessageMediaWebPage"
-
-
-def _id_da_foto(m):
-    return getattr(getattr(getattr(m, "media", None), "photo", None), "id", None)
 
 
 def _aceitar(envio: EnvioNovo, passo: Passo, mensagem) -> object:
@@ -329,71 +314,6 @@ def _aceitar(envio: EnvioNovo, passo: Passo, mensagem) -> object:
     if passo.com_foto:
         envio.foto = passo.rotulo
     return mensagem
-
-
-async def _candidatas_no_sem(client, destino, passo: Passo) -> list:
-    """LEITURA do último recurso: as mensagens do canal que podem ser a DESTA
-    identidade — lidas a partir da 1ª transmissão do passo (em ordem, da
-    mais antiga: uma rajada depois dela não a esconde), nossas (out=True),
-    com o mesmo texto final, a mesma mídia (no plano A, o mesmo Photo) e
-    data ≥ a 1ª transmissão (folga de _FOLGA_RELOGIO_S). Não conseguiu ler:
-    []. Só I/O e filtro do que veio — nada de banco (roda na vaga)."""
-    if passo.desde is None:
-        return []
-    desde = passo.desde - timedelta(seconds=_FOLGA_RELOGIO_S)
-    try:
-        lidas = await client.get_messages(
-            destino, limit=_CONFERE_N, reverse=True,
-            offset_date=desde - timedelta(seconds=_RECUO_LEITURA_S))
-    except Exception as e:                              # noqa: BLE001
-        log_out.warning(f"⚠️ [ENVIO_CONFERIDO] {passo.rotulo} — não deu para ler o canal "
-                        f"({type(e).__name__}): nada sai com outra identidade")
-        return []
-    candidatas = []
-    for m in lidas or []:
-        if getattr(m, "out", None) is not True:
-            continue
-        data = getattr(m, "date", None)
-        if data is None or data < desde:
-            continue
-        if (getattr(m, "message", "") or "").strip() != passo.esperado:
-            continue
-        if _tem_midia(m) != passo.com_foto:
-            continue
-        if passo.foto_id is not None and _id_da_foto(m) != passo.foto_id:
-            continue
-        candidatas.append(m)
-    return candidatas
-
-
-def _escolher(passo: Passo, candidatas: list, excluir=None):
-    """ESCOLHA do último recurso, pura: a mensagem só é a desta identidade se
-    for a ÚNICA candidata que sobra — `excluir(id)` tira a que já é OUTRO
-    post registrado (quem chama consulta o banco, fora da vaga). Duas ou
-    mais: não há prova de qual é a nossa — None, e o envio fica incerto
-    (melhor sem registro do que o vínculo com o post errado)."""
-    restam = [m for m in candidatas
-              if excluir is None or not excluir(getattr(m, "id", None))]
-    if len(restam) == 1:
-        m = restam[0]
-        log_out.info(f"🔎 [ENVIO_CONFERIDO] {passo.rotulo} está no canal "
-                     f"(id={getattr(m, 'id', '?')}) — não sai de novo")
-        return m
-    if restam:
-        log_out.warning(f"⚠️ [ENVIO_CONFERIDO] {passo.rotulo} ambíguo: "
-                        f"{len(restam)} mensagens iguais (ids={[getattr(m, 'id', '?') for m in restam]}) "
-                        f"— nenhuma é adotada; o envio fica incerto")
-        return None
-    log_out.info(f"🔎 [ENVIO_CONFERIDO] {passo.rotulo} não achado no canal — nada sai "
-                 f"com outra identidade")
-    return None
-
-
-async def _conferir_no_sem(client, destino, passo: Passo, excluir=None):
-    """O ÚLTIMO recurso inteiro (leitura + escolha): a mensagem DESTA
-    identidade, ou None — o que NÃO prova que não saiu. conferir_envio faz
-    as duas partes separadas, para o `excluir` (banco) rodar fora da vaga."""
-    return _escolher(passo, await _candidatas_no_sem(client, destino, passo), excluir)
 
 
 async def _transmitir_no_sem(client, destino, envio: EnvioNovo, passo: Passo):
@@ -454,7 +374,7 @@ async def _executar_no_sem(client, destino, envio: EnvioNovo, passo: Passo) -> o
         nome = type(recusa).__name__
         if passo.rotulo == TEXTO:
             raise recusa
-        so_texto = Passo(TEXTO, passo.texto, passo.esperado)
+        so_texto = Passo(TEXTO, passo.texto)
         if _legenda_longa(recusa):
             envio.foto = FOTO_OMITIDA
             log_out.warning(f"🖼 [FOTO_OMITIDA_LEGENDA] o Telegram recusou a legenda "
@@ -468,7 +388,7 @@ async def _executar_no_sem(client, destino, envio: EnvioNovo, passo: Passo) -> o
                 envio.foto = FOTO_SEM_IMAGEM
                 passo = so_texto
             else:
-                passo = Passo(FOTO_BAIXADA, passo.texto, passo.esperado, arquivo=arquivo)
+                passo = Passo(FOTO_BAIXADA, passo.texto, arquivo=arquivo)
         else:
             envio.foto = FOTO_RECUSADA
             log_out.warning(f"⚠️ [FOTO_RECUSADA] erro={nome} — sai só o texto")
@@ -493,24 +413,23 @@ async def _publicar_no_sem(texto: str, img, *, destino, envio: EnvioNovo) -> obj
     analise = limites_telegram.analisar(texto)
     plano = analise[0] if analise is not None else texto.strip()
     if not img:
-        return await _executar_no_sem(client, destino, envio, Passo(TEXTO, texto, plano))
-    lim = envio.limite or limites_telegram.limite_da_conta(None, None)
+        return await _executar_no_sem(client, destino, envio, Passo(TEXTO, texto))
+    lim = envio.limite or limites_telegram.limite_da_conta(None)
     envio.legenda_tam = limites_telegram.tamanho(plano)
     if envio.legenda_tam > lim.valor:
         envio.foto = FOTO_OMITIDA
         log_out.info(f"🖼 [FOTO_OMITIDA_LEGENDA] legenda={envio.legenda_tam} > "
                      f"legenda_max={lim.valor} ({limites_telegram.UNIDADE}) — sai só o texto")
-        return await _executar_no_sem(client, destino, envio, Passo(TEXTO, texto, plano))
+        return await _executar_no_sem(client, destino, envio, Passo(TEXTO, texto))
     if isinstance(img, FotoDaFonte) and img.foto is not None and not img.recusa:
-        passo = Passo(FOTO_DIRETA, texto, plano, arquivo=img.foto,
-                      foto_id=getattr(img.foto, "id", None), fonte=img)
+        passo = Passo(FOTO_DIRETA, texto, arquivo=img.foto, fonte=img)
     else:
         arquivo = await img.baixar() if isinstance(img, FotoDaFonte) else img
         if arquivo is None:
             envio.foto = FOTO_SEM_IMAGEM
-            passo = Passo(TEXTO, texto, plano)
+            passo = Passo(TEXTO, texto)
         else:
-            passo = Passo(FOTO_BAIXADA, texto, plano, arquivo=arquivo)
+            passo = Passo(FOTO_BAIXADA, texto, arquivo=arquivo)
     return await _executar_no_sem(client, destino, envio, passo)
 
 
@@ -578,24 +497,6 @@ async def _enviar_msg(texto: str, img, *, canal: str = canais.PRINCIPAL,
         envio.limite = await limites_telegram.limite_legenda()
     async with config._SEM_ENVIO:
         return await _publicar_no_sem(texto, img, destino=destino, envio=envio)
-
-
-async def conferir_envio(envio: EnvioNovo, *, canal: str = canais.PRINCIPAL,
-                         excluir=None) -> object:
-    """PÚBLICA: a última procura, no canal, do passo que ficou pendente
-    (incerto ou aceito sem a mensagem) depois das tentativas de
-    _aplicar_novo_envio. Só a LEITURA ocupa a vaga do _SEM_ENVIO; a escolha
-    — e o `excluir(id)` de quem chama, que pode ler o banco — roda fora dela.
-    Uma única candidata: a mensagem (vale como o post). Nenhuma ou mais de
-    uma: None — e nada é transmitido."""
-    if envio.mensagem is not None or not envio.pendente():
-        return envio.mensagem
-    from client import client
-    destino = _destino_do_canal(canal)
-    async with config._SEM_ENVIO:
-        candidatas = await _candidatas_no_sem(client, destino, envio.passo)
-    achada = _escolher(envio.passo, candidatas, excluir)
-    return None if achada is None else _aceitar(envio, envio.passo, achada)
 
 
 # ─────────────────────────────────────────────────────────────────

@@ -4,11 +4,12 @@ reproduzível das sabotagens dos comportamentos novos.
 
 Cada sabotagem quebra UMA regra — a identidade fixa do envio
 (client.ClienteFoguetao, pipeline.saida), a classificação recusa × incerto,
-a resposta aceita sem a mensagem, a última procura no canal (o que ela
-exige, a candidata única, o post já registrado), os planos (foto direta,
-plano B, só texto), o limite da legenda (caracteres, a ordem da
-documentação, o guardado) ou o inventário da ContextVar nova — e roda o
-arquivo de teste que a guarda, que tem de falhar NA CHECAGEM DECLARADA.
+a resposta aceita sem a mensagem, a prova SÓ pela identidade (o canal nunca
+é lido para adotar mensagem; até 5 tentativas com esperas crescentes), os
+planos (foto direta, plano B, só texto), o limite da legenda (caracteres, a
+ordem da documentação, o guardado, o padrão sem consulta) ou o inventário da
+ContextVar nova — e roda o arquivo de teste que a guarda, que tem de falhar
+NA CHECAGEM DECLARADA.
 
 Critério (tests/_desfecho.py, julgar): GARANTIA = falha explícita com
 evidência completa E a checagem declarada ":: <nome> ::" na lista de
@@ -46,7 +47,6 @@ FD = "tests/test_foto_direta.py"
 LT = "tests/test_limites_telegram.py"
 TF = "tests/test_tarefas_de_fundo.py"
 _SEM_MAPA = "        envio.aceito_sem_id = True\n        passo.incerto = True\n"
-_ULTIMA = "            sent = await conferir_envio(envio, canal=canal, excluir=_ja_e_post)"
 _TAMANHO = "    return len(texto_final)"
 
 # (arquivo, trecho original, sabotagem, teste, marca da checagem, garantia)
@@ -91,34 +91,27 @@ MUTACOES = [
      ES, ":: E10.sem_mapa_nunca_troca_de_plano ::", "resposta sem mapa não é recusa"),
     (SAI, _SEM_MAPA, "        envio.aceito_sem_id = True\n",
      ES, ":: E10.aceita_sem_mapa_nunca_troca_de_plano ::", "resposta sem mapa trava o plano"),
-    # ── a última procura no canal
-    (SAI, '        if getattr(m, "out", None) is not True:', '        if getattr(m, "out", True) is False:',
-     FD, ":: 28e.sem_out_nao_e_a_nossa ::", "a procura exige out=True"),
-    (SAI, "        if data is None or data < desde:\n            continue\n", "",
-     FD, ":: 28a.antiga_nao_e_a_nossa ::", "a procura exige data ≥ a 1ª transmissão"),
-    (SAI, "        if passo.foto_id is not None and _id_da_foto(m) != passo.foto_id:\n            continue\n", "",
-     FD, ":: 28d.outra_foto_nao_e_a_nossa ::", "no plano A, o mesmo Photo"),
-    (SAI, "        if _tem_midia(m) != passo.com_foto:\n            continue\n", "",
-     FD, ":: 28f.texto_nao_e_a_foto ::", "o mesmo tipo de mídia"),
-    (SAI, "            destino, limit=_CONFERE_N, reverse=True,\n"
-          "            offset_date=desde - timedelta(seconds=_RECUO_LEITURA_S))",
-     "            destino, limit=_CONFERE_N)",
-     ES, ":: E11.achou_a_nossa_na_rajada ::", "a leitura começa na 1ª transmissão"),
-    (SAI, "    if len(restam) == 1:\n        m = restam[0]", "    if restam:\n        m = restam[0]",
-     FD, ":: 28h.duas_iguais_nenhuma_adotada ::", "duas candidatas: nenhuma é adotada"),
-    (APL, _ULTIMA, "            sent = await conferir_envio(envio, canal=canal)",
-     ES, ":: E12.plano_b.registrada_nao_conta_a_nossa_e_adotada ::", "post já registrado não é adotado"),
-    (APL, _ULTIMA, "            sent = None",
-     ES, ":: E15b.a_ultima_procura_acha ::", "a última procura depois das tentativas"),
-    (SAI, "_FOLGA_RELOGIO_S = 2 ", "_FOLGA_RELOGIO_S = 30 ",
-     FD, ":: 28a.antiga_nao_e_a_nossa ::", "a folga de relógio é curta"),
+    # ── só a identidade prova: o canal nunca é lido para adotar
+    (SAI, "    if passo is not None:\n        return await _executar_no_sem(client, destino, envio, passo)",
+     "    if passo is not None:\n"
+     "        _final = limites_telegram.analisar(texto)\n"
+     "        _final = _final[0] if _final is not None else texto.strip()\n"
+     "        for _m in (await client.get_messages(destino, limit=50)) or []:\n"
+     "            if getattr(_m, \"out\", None) is True and (getattr(_m, \"message\", \"\") or \"\").strip() == _final:\n"
+     "                return _aceitar(envio, passo, _m)\n"
+     "        return await _executar_no_sem(client, destino, envio, passo)",
+     ES, ":: E12.1s.solta.a_nossa_saiu_e_e_o_post ::", "nenhuma mensagem lida do canal é adotada"),
+    (APL, "_TENTATIVAS_IDENTIDADE = 5", "_TENTATIVAS_IDENTIDADE = 3",
+     ES, ":: E15b.a_identidade_resolve_depois_da_3a ::", "até 5 tentativas com a mesma identidade"),
+    (APL, "_ESPERAS_INCERTO_S = (2.0, 4.0, 8.0, 8.0)", "_ESPERAS_INCERTO_S = (2.0, 2.0, 2.0, 2.0)",
+     ES, ":: E06.em_voo_esperas_crescentes ::", "as esperas crescem (em processamento)"),
     # ── os planos
     (SAI, "        if _legenda_longa(recusa):\n            envio.foto = FOTO_OMITIDA",
      "        if False:\n            envio.foto = FOTO_OMITIDA",
      ES, ":: E05.foto_recusada_depois_texto ::", "legenda recusada → só texto"),
-    (SAI, "                passo = Passo(FOTO_BAIXADA, passo.texto, passo.esperado, arquivo=arquivo)",
+    (SAI, "                passo = Passo(FOTO_BAIXADA, passo.texto, arquivo=arquivo)",
      "                rid = passo.random_id\n"
-     "                passo = Passo(FOTO_BAIXADA, passo.texto, passo.esperado, arquivo=arquivo)\n"
+     "                passo = Passo(FOTO_BAIXADA, passo.texto, arquivo=arquivo)\n"
      "                passo.random_id = rid",
      ES, ":: E02.plano_b_outra_identidade ::", "o plano B tem outra identidade"),
     (SAI, "        arquivo.seek(0)                  # os bytes do plano B, inteiros, a cada transmissão",
@@ -146,6 +139,9 @@ MUTACOES = [
      LT, ":: 01.padrao_1024 ::", "sem a chave: 1024, nunca 4096"),
     (LIM, '        if anterior is not None and anterior.fonte == "app_config":', "        if False:",
      LT, ":: 03.falha_com_guardado_mantem ::", "consulta falha: o guardado vale"),
+    (SAI, "    lim = envio.limite or limites_telegram.limite_da_conta(None)\n",
+     "    lim = envio.limite or limites_telegram.limite_da_conta(None, None)\n",
+     FD, ":: 29.1024_com_foto ::", "sem o limite carregado, o padrão"),
     # ── a ContextVar nova no inventário
     (CLI, '"foguetao_identidade_do_envio"', '"foguetao_identidade"',
      TF, ":: T03.so_o_pedido_transitorio ::", "a ContextVar nova é inventariada"),
