@@ -8,12 +8,13 @@ A conta de produção é COMUM (21/12/2026): nada de Premium nem de get_me.
 NÃO usa tests/_harness_e5.preparar (Telethon FALSO): como test_ack_imediato.
 
   01  limite da conta comum: caption_length_limit_default do app config,
-      senão caption_length_max do config, senão 1024 — em caracteres; a
-      chave de Premium nunca é lida; valor inválido cai adiante
+      senão o padrão 1024 — em caracteres; a chave de Premium nunca é lida;
+      valor inválido cai no padrão
   02  _json: o JSONValue do Telegram vira dict/list/número
-  03  limite_legenda(): só help.getAppConfig e, sem a chave, help.getConfig —
-      nunca get_me; guarda o resultado (6 h); 1024 por pouco tempo quando
-      falha
+  03  limite_legenda(), na ordem da documentação: o app config (guardado
+      6 h); a consulta falha com valor guardado → o guardado; a chave não
+      veio, ou falha sem guardado → 1024 (por pouco tempo). Nunca
+      help.getConfig, nunca get_me
   04  analisar: o texto FINAL e as entidades do parser real
   05  a unidade é o CARACTERE (code point) do texto final: o caso real dos
       posts 35176/35202 (1018 caracteres = 1044 UTF-16 = 1096 bytes, aceito
@@ -82,17 +83,14 @@ def _app(**chaves):
 def test_01_limite_da_conta_comum(r):
     r.check(L.limite_da_conta({"caption_length_limit_default": 1024.0})
             == (1024, "app_config"), "01.app_config")
-    r.check(L.limite_da_conta(None, 1024) == (1024, "config"), "01.config")
-    r.check(L.limite_da_conta({"outra": 1.0}, 1024) == (1024, "config"), "01.sem_a_chave_usa_o_config")
-    r.check(L.limite_da_conta(None, None) == (1024, "padrao"), "01.padrao_1024")
+    r.check(L.limite_da_conta({"outra": 1.0}) == (1024, "padrao"), "01.sem_a_chave_o_padrao")
+    r.check(L.limite_da_conta(None) == (1024, "padrao"), "01.padrao_1024")
     r.check(L.limite_da_conta({"caption_length_limit_default": 2048.0})[0] == 2048,
             "01.dinamico_vence")
-    r.check(L.limite_da_conta({"caption_length_limit_premium": 4096.0}, None) == (1024, "padrao"),
+    r.check(L.limite_da_conta({"caption_length_limit_premium": 4096.0}) == (1024, "padrao"),
             "01.nunca_le_premium")
-    r.check(L.limite_da_conta({"caption_length_limit_premium": 4096.0}, 1024) == (1024, "config"),
-            "01.premium_ignorado_vai_ao_config")
     for ruim in (0, -5, 1.5, "4096", True, 10 ** 9, None):
-        r.check(L.limite_da_conta({"caption_length_limit_default": ruim}, ruim) == (1024, "padrao"),
+        r.check(L.limite_da_conta({"caption_length_limit_default": ruim}) == (1024, "padrao"),
                 f"01.invalido_{ruim!r}")
     r.check(not hasattr(L, "LEGENDA_PREMIUM"), "01.sem_constante_premium")
 
@@ -139,7 +137,8 @@ def _rodar(cliente):
     return v, cap.linhas
 
 
-def test_03_limite_legenda_consulta_e_guarda(r):
+def test_03_limite_legenda_na_ordem_da_documentacao(r):
+    # 1. o app config: a chave da conta comum (a de Premium nunca é lida)
     c = _Cliente(app=_app(caption_length_limit_default=1024, caption_length_limit_premium=4096))
     v, log = _rodar(c)
     r.check(v == (1024, "app_config") and c.chamadas == ["GetAppConfigRequest"],
@@ -148,17 +147,29 @@ def test_03_limite_legenda_consulta_e_guarda(r):
             "03.log_exato", str(log))
     v2 = asyncio.run(L.limite_legenda(c))
     r.check(v2 == v and c.chamadas == ["GetAppConfigRequest"], "03.guardado", str(c.chamadas))
-    # sem a chave da conta comum (só a de Premium): o config
+    # 2. a consulta falha com o valor do Telegram guardado: o guardado vale
+    #    (documentação), e nova consulta logo
+    c = _Cliente(app=_app(caption_length_limit_default=2048))
+    v, _ = _rodar(c)
+    L._GUARDADO["ate"] = 0.0                     # o prazo de 6 h acabou
+    c.app = None                                 # e o Telegram não responde
+    with Captura() as cap:
+        v3 = asyncio.run(L.limite_legenda(c))
+    r.check(v == v3 == (2048, "app_config"), "03.falha_com_guardado_mantem", f"{v} {v3}")
+    r.check(L._GUARDADO["ate"] - time.monotonic() <= L._TTL_PADRAO_S + 1, "03.falha_com_guardado_tenta_logo")
+    r.check(any("mantém o último valor do Telegram (2048)" in lin for lin in cap.linhas),
+            "03.falha_com_guardado_log", str(cap.linhas))
+    # 3a. a chave não veio (só a de Premium): o padrão 1024 — sem help.getConfig
     c = _Cliente(app=_app(caption_length_limit_premium=4096),
-                 cfg=pytypes.SimpleNamespace(caption_length_max=1024))
+                 cfg=pytypes.SimpleNamespace(caption_length_max=2048))
     v, log = _rodar(c)
-    r.check(v == (1024, "config")
-            and c.chamadas == ["GetAppConfigRequest", "GetConfigRequest"], "03.config",
+    r.check(v == (1024, "padrao") and c.chamadas == ["GetAppConfigRequest"], "03.sem_a_chave_o_padrao",
             f"{v} {c.chamadas}")
-    # as duas falham: 1024, e nova consulta logo
-    c = _Cliente()
+    # 3b. a consulta falha sem nada guardado: 1024, e nova consulta logo
+    c = _Cliente(cfg=pytypes.SimpleNamespace(caption_length_max=2048))
     v, log = _rodar(c)
-    r.check(v == (1024, "padrao") and "fonte=padrao" in log[-1], "03.padrao", str(log))
+    r.check(v == (1024, "padrao") and "fonte=padrao" in log[-1]
+            and c.chamadas == ["GetAppConfigRequest"], "03.falha_sem_guardado_o_padrao", f"{v} {log}")
     r.check(L._GUARDADO["ate"] - time.monotonic() <= L._TTL_PADRAO_S + 1, "03.padrao_tenta_de_novo_logo")
     r.check("get_me" not in c.chamadas, "03.nunca_get_me", str(c.chamadas))
 

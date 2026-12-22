@@ -60,7 +60,7 @@ from telethon.errors import FloodWaitError
 import globals as g
 import medicao_edicao
 
-from database import db_ofertas_de_post, db_registrar_post, db_remover_post
+from database import db_get_post, db_ofertas_de_post, db_registrar_post, db_remover_post
 from logger import log_out, log_sys
 # [E4.0] chave_midia é PURA (só lê atributos de um Message já
 # desserializado). Aqui ela tem um único uso: EVIDÊNCIA de que o
@@ -359,8 +359,12 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
             if t == 1: img = None
             elif t < 3: await asyncio.sleep(2 ** t)
     if not sent and envio.pendente():
+        def _ja_e_post(mid) -> bool:
+            # A mensagem que já é OUTRO post registrado nunca é a nossa:
+            # adotá-la ligaria esta origem ao post errado.
+            return mid is not None and db_get_post(canais.chave(canal, mid)) is not None
         try:
-            sent = await conferir_envio(envio, canal=canal)
+            sent = await conferir_envio(envio, canal=canal, excluir=_ja_e_post)
         except Exception as e:                          # noqa: BLE001
             log_out.warning(f"⚠️ [ENVIO_CONFERIDO] última procura falhou: {type(e).__name__}")
         if not sent:

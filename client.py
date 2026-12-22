@@ -23,6 +23,10 @@ age dentro de `identidade_do_envio(random_id)`: o pedido de envio
 FOGUETÃO (edição, leitura, apagar, cupons, comentários) segue byte a byte
 o Telethon. Um contexto vale para UM pedido de envio: um segundo, na mesma
 chamada, é erro de programação e não sai.
+
+Alcance: a identidade é escolhida e guardada por pipeline.saida na memória
+do processo — protege as tentativas da mesma execução, não um reinício
+brusco entre o Telegram aceitar e o banco registrar (ver pipeline.saida).
 """
 from __future__ import annotations
 

@@ -14,9 +14,10 @@ os bytes p50 465 ms × 160 ms sem foto (195 envios). A versão de 04/2026 (232
 linhas) mandava `send_file(destino, event.message.photo, caption=...)`.
 
 A REGRA DO DONO (conta COMUM, 21–22/12/2026):
-  · o limite da legenda é o da conta comum, em CARACTERES do texto final:
-    caption_length_limit_default (help.getAppConfig) › caption_length_max
-    (help.getConfig) › 1024. Nada de Premium;
+  · o limite da legenda é o da conta comum, em CARACTERES do texto final,
+    na ordem da documentação: caption_length_limit_default
+    (help.getAppConfig) › o último valor guardado, se a consulta falhar ›
+    1024. Nada de Premium nem de help.getConfig;
   · cabe → UMA mensagem: a foto direto da fonte com a legenda, sem baixar;
     recusada de verdade pelo Telegram, o plano B manda os bytes;
   · não cabe → SÓ o texto, sem baixar a imagem (nunca foto sem legenda +
@@ -36,8 +37,8 @@ processamento, RANDOM_ID_DUPLICATE) — nunca cria a cópia.
 
   01  REPRODUÇÃO: legenda curta → a foto da fonte direto, com a legenda; ZERO
       download; ⏱ [ENVIO_MS] foto=direta legenda_max=1024 transmissoes=1
-  02  1024 caracteres → foto e legenda; 1025 → só texto (sem baixar), nas
-      três fontes; acento e emoji contam 1
+  02  1024 caracteres → foto e legenda; 1025 → só texto (sem baixar): com o
+      app config, sem a chave e com a consulta falha; acento e emoji contam 1
   03  1500 caracteres → SÓ texto, sem download; midia=nao, midia_chat "" e
       sem prova; foto=omitida_legenda
   04  só a chave de Premium no app config → ignorada; nunca get_me
@@ -77,7 +78,7 @@ processamento, RANDOM_ID_DUPLICATE) — nunca cria a cópia.
   27  RENASCER (publicação nova) → foto direto
   28  a procura no canal (o último recurso) não confunde mensagem antiga, só
       texto, de outro, com outra foto ou — no envio só texto — a mesma com
-      foto
+      foto; duas iguais → nenhuma é adotada; post já registrado não conta
 
 Execução (standalone):  python3 tests/test_foto_direta.py
 """
@@ -626,8 +627,8 @@ def test_01_reproducao_legenda_curta_vai_direto(r: Resultado):
 
 
 def test_02_1024_vai_com_foto_1025_so_texto(r: Resultado):
-    for nome, app, cfg in (("app_config", _PADRAO_APP, None), ("config", None, 1024),
-                           ("padrao", None, None)):
+    for nome, app, cfg in (("app_config", _PADRAO_APP, None), ("sem_a_chave", {"outra": 1}, 2048),
+                           ("falha", None, 2048)):
         for letra in ("a", "ç", "😀"):
             c = instalar(ClienteFake(app=app, config_max=cfg))
             _, envio, _ = publicar_direto(c, letra * 1024, foto_nova(c))
@@ -663,11 +664,12 @@ def test_03_1500_caracteres_so_texto(r: Resultado):
 
 
 def test_04_nada_de_premium(r: Resultado):
-    c = instalar(ClienteFake(app={"caption_length_limit_premium": 4096}, config_max=1024))
+    c = instalar(ClienteFake(app={"caption_length_limit_premium": 4096}, config_max=2048))
     _, envio, cap = publicar_direto(c, "a" * 1500, foto_nova(c))
-    r.check(envio.limite == (1024, "config") and envio.foto == "omitida_legenda",
+    r.check(envio.limite == (1024, "padrao") and envio.foto == "omitida_legenda",
             "04.chave_premium_ignorada", f"{envio.limite} {envio.foto}")
-    r.check("get_me" not in c.chamadas, "04.nunca_get_me", str(c.chamadas))
+    r.check("get_me" not in c.chamadas and c.chamadas == ["GetAppConfigRequest"],
+            "04.nunca_get_me_nem_get_config", str(c.chamadas))
 
 
 def test_05_texto_ate_4096_caracteres_uma_mensagem(r: Resultado):
@@ -698,8 +700,8 @@ def test_06_texto_acima_de_4096_nao_e_dividido(r: Resultado):
 def test_07_tamanho_do_texto_final_em_caracteres(r: Resultado):
     # 700 letras + 100 emojis = 800 caracteres (1100 bytes, 900 UTF-16): cabe
     texto = "a" * 700 + "😀" * 100
-    for nome, app, cfg in (("app_config", _PADRAO_APP, None), ("config", None, 1024),
-                           ("padrao", None, None)):
+    for nome, app, cfg in (("app_config", _PADRAO_APP, None), ("sem_a_chave", {"outra": 1}, None),
+                           ("falha", None, None)):
         c = instalar(ClienteFake(app=app, config_max=cfg))
         _, envio, _ = publicar_direto(c, texto, foto_nova(c))
         r.check(envio.legenda_tam == 800 and envio.foto == "direta", f"07.{nome}.caracteres",
@@ -1157,6 +1159,38 @@ def test_28_procura_nao_confunde_mensagem_antiga_nem_outra(r: Resultado):
     c = instalar(ClienteFake(falha_leitura=True))
     c._publicar(True, texto, foto_id=31)
     r.check(procura(c, passo_foto()) is None, "28g.leitura_falha_none")
+    # (h) DUAS candidatas iguais (plano B: sem o Photo para distinguir) —
+    # nenhuma é adotada: melhor sem registro do que o post errado
+    def passo_bytes():
+        p = saida.Passo(saida.FOTO_BAIXADA, texto, texto, arquivo=io.BytesIO(b"x"))
+        p.desde = agora
+        return p
+    c = instalar(ClienteFake())
+    c._publicar(True, texto, foto_id=41)
+    c._publicar(True, texto, foto_id=42)
+    r.check(procura(c, passo_bytes()) is None, "28h.duas_iguais_nenhuma_adotada")
+    c = instalar(ClienteFake())
+    c._publicar(False, texto)
+    c._publicar(False, texto)
+    r.check(procura(c, passo_texto()) is None, "28h.dois_textos_iguais_nenhum_adotado")
+    # (i) a que já é OUTRO post registrado não conta: a outra é a única — é a nossa
+    c = instalar(ClienteFake())
+    outro_post = c._publicar(True, texto, foto_id=43)
+    nossa_b = c._publicar(True, texto, foto_id=44)
+    ja = {outro_post.id}
+
+    def excluir(mid):
+        return mid in ja
+
+    def procura_excl(c, passo):
+        with Captura("SISTEMA", "ENVIO"):
+            return cenario(lambda: saida._conferir_no_sem(c, "x", passo, excluir=excluir))
+    r.check(procura_excl(c, passo_bytes()) is nossa_b, "28i.post_registrado_nao_conta")
+    # (j) só o post registrado: nada é adotado
+    c = instalar(ClienteFake())
+    outro_post = c._publicar(True, texto, foto_id=45)
+    ja = {outro_post.id}
+    r.check(procura_excl(c, passo_bytes()) is None, "28j.so_o_post_registrado_nada")
 
 
 if __name__ == "__main__":

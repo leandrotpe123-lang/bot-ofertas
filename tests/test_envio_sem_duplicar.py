@@ -39,7 +39,9 @@ real: a mensagem da fonte → montar → publicacao.enviar → saida → banco.
   E11  rajada: 60 mensagens depois da nossa (mais que as 50 lidas) → a
        leitura (a partir da 1ª transmissão, em ordem) acha a nossa
   E12  mensagem IDÊNTICA publicada segundos antes → não é confundida com a
-       nossa (nem pela última procura); o post é a nossa
+       nossa (nem pela última procura); o post é a nossa. No plano B, outra
+       nossa idêntica logo depois: duas candidatas → nenhuma adotada; se ela
+       já é outro post registrado, não conta e a nossa é adotada
   E13  FloodWait (comportamento real do Telethon): até 60 s o Telethon espera
        por dentro e o aplicador não espera; acima, o aplicador espera UMA vez
        e o Telethon não espera de novo; a mesma identidade
@@ -65,6 +67,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
+import time
 import logging
 import os
 import re
@@ -85,13 +88,14 @@ import client as modulo_client                                  # noqa: E402
 import globals as g                                              # noqa: E402
 import telethon.client.users as _tusers                          # noqa: E402
 from database import _init_db                                    # noqa: E402
-from database_posts import db_get_post                           # noqa: E402
+from database_posts import db_get_post, db_registrar_post        # noqa: E402
 from pipeline import (exclusao, identidade, limites_telegram, origem,  # noqa: E402
                       publicacao_aplicadores, saida)
 from pipeline.enriquecimento import derivar                      # noqa: E402
 from pipeline.montagem import montar                             # noqa: E402
 from pipeline.normalizacao import MensagemNormalizada            # noqa: E402
 from pipeline.publicacao import enviar                           # noqa: E402
+from pipeline.score import V_CONTEUDO                            # noqa: E402
 from _telegram_falso import Relogio, Servidor, novo_cliente      # noqa: E402
 
 assert hasattr(telethon.TelegramClient, "_dispatch_update"), "telethon FALSO — abortado"
@@ -281,8 +285,9 @@ def test_E02_referencia_recusada_plano_b(r: Resultado):
                 str(ids))
         r.check(len(srv.pedidos("GetFileRequest")) == 1, "E02b.nao_baixa_de_novo")
         nossa = srv.nossas()
-        r.check(len(nossa) == 1 and srv.fotos[nossa[0].media.photo.id][1] == dados,
-                "E02b.os_bytes_inteiros_na_repeticao")
+        foto_publicada = getattr(getattr(nossa[0].media, "photo", None), "id", None) if nossa else None
+        r.check(len(nossa) == 1 and foto_publicada in srv.fotos and srv.fotos[foto_publicada][1] == dados,
+                "E02b.os_bytes_inteiros_na_repeticao", f"foto={foto_publicada}")
 
 
 def test_E03_legenda_que_nao_cabe_sai_so_texto(r: Resultado):
@@ -543,6 +548,48 @@ def test_E12_mensagem_identica_segundos_antes(r: Resultado):
         r.check(ok is True and len(nossas) == 2 and db_get_post(antiga.id) is None
                 and db_get_post(nossas[1].id) is not None, "E12.em_voo_a_procura_escolhe_a_nossa",
                 str([m.id for m in nossas]))
+    # plano B (sem o Photo para distinguir), a anterior em processamento, e
+    # OUTRA mensagem nossa idêntica, com foto, logo depois da nossa:
+    #   · não registrada → duas candidatas, nenhuma adotada, nada registrado;
+    #   · já registrada como outro post → não conta; a nossa é a única.
+    for registrada in (False, True):
+        with bancada(duplicata="em_voo") as (rel, srv, cli):
+            fonte = fonte_com_foto(srv, 71003 if registrada else 71004)
+            n = norm(fonte, texto=f"Mochila Samsonite R$ {120 + registrada}")
+            texto_final = limites_telegram.analisar(asyncio.run(montar(n)).texto)[0]
+            outra_foto = srv.foto(71900 + registrada)
+            srv.em("SendMediaRequest", ("erro", 400, "FILE_REFERENCE_EXPIRED"), "executa_e_cai")
+            orig = srv._executar
+            gemea = {}
+
+            def com_gemea(req, orig=orig, gemea=gemea, texto_final=texto_final, outra_foto=outra_foto,
+                          srv=srv):
+                m, e = orig(req)
+                if m is not None and "m" not in gemea:
+                    gemea["m"] = srv.publicar_alheia(texto_final, out=True, com_foto=outra_foto.id)
+                return m, e
+            srv._executar = com_gemea
+            if registrada:
+                orig_aplicar = srv.publicar_alheia
+
+                def publicar_e_registrar(*a, orig_aplicar=orig_aplicar, **k):
+                    m = orig_aplicar(*a, **k)
+                    db_registrar_post(m.id, [f"amazon|B0OUTRO{m.id}"], 5, "outro post", "amazon", FUMOTOM,
+                                      time.time() + 3600, 0, midia_chat=FUMOTOM, score_versao=V_CONTEUDO)
+                    return m
+                srv.publicar_alheia = publicar_e_registrar
+            ok, cap, _ = publicar(n)
+            nossas = [m for m in srv.nossas() if m.id != gemea["m"].id]
+            r.check(len(nossas) == 1 and len(set(srv.identidades("SendMediaRequest")[1:])) == 1,
+                    f"E12.plano_b.{registrada}.uma_nossa_uma_identidade", str([m.id for m in srv.nossas()]))
+            if registrada:
+                r.check(ok is True and db_get_post(nossas[0].id) is not None
+                        and db_get_post(gemea["m"].id)["texto"] == "outro post",
+                        "E12.plano_b.registrada_nao_conta_a_nossa_e_adotada")
+            else:
+                r.check(ok is False and db_get_post(nossas[0].id) is None
+                        and db_get_post(gemea["m"].id) is None, "E12.plano_b.duas_iguais_nenhuma_adotada")
+                r.check(any("ambíguo" in lin for lin in cap.linhas), "E12.plano_b.log_ambiguo")
 
 
 # ══════════════════════════════════════════════════════════════════
