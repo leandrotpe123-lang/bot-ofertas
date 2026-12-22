@@ -49,8 +49,17 @@ async def montar(
 # [E5.0] PONTO ÚNICO DE MATERIALIZAÇÃO
 # ─────────────────────────────────────────────────────────────────
 
-async def materializar_imagem(norm: MensagemNormalizada) -> object:
+async def materializar_imagem(norm: MensagemNormalizada,
+                              referencia: bool = False) -> object:
     """FACHADA ÚNICA de materialização dos bytes da imagem.
+
+    [Foto direto, 17–21/12/2026] `referencia=True` SÓ na publicação nova
+    (Portão B): NADA é baixado aqui — volta uma
+    pipeline.foto_da_fonte.FotoDaFonte; a foto comum vai direto da fonte e
+    o download vira o plano B da saída, chamado só quando a legenda cabe
+    (texto que não cabe sai só texto, sem baixar). O Portão A (troca de
+    imagem de post publicado) não passa `referencia` e segue com os bytes
+    — a REDECISÃO abaixo continua valendo só para ele.
 
     É a única função do sistema autorizada a chamar o resolvedor
     (`montagem_imagem._resolver_imagem`), que permanece inalterado —
@@ -67,5 +76,5 @@ async def materializar_imagem(norm: MensagemNormalizada) -> object:
     alcançável sem normalizada."""
     if norm is None or not norm.tem_midia:
         return None
-    return await _resolver_imagem(norm)
+    return await _resolver_imagem(norm, referencia=referencia)
     

@@ -67,6 +67,8 @@ from logger import log_out, log_sys
 # Message devolvido pelo Telegram realmente saiu com mídia.
 from pipeline.ingestao import chave_midia
 from pipeline.saida import (
+    EnvioIncerto,
+    EnvioNovo,
     _enviar_msg,
     editar_msg,
     _substituir_post_com_midia,
@@ -77,6 +79,15 @@ from pipeline.vida_oferta import estampar
 
 # Contrato INTERNO da camada — ver cabeçalho de publicacao_estado.
 from pipeline.publicacao_estado import _marcar
+
+# [Foto direto] A publicação nova: 3 tentativas; com um passo INCERTO (ou
+# aceito sem a mensagem), até 5 — todas com a MESMA identidade, que é a única
+# prova de que a mensagem é desta publicação: se ela já entrou, o Telegram a
+# devolve. As esperas crescem (2, 4, 8, 8 s) para a chamada anterior, se ainda
+# está em processamento (RANDOM_ID_DUPLICATE), terminar.
+_TENTATIVAS_ENVIO = 3
+_TENTATIVAS_IDENTIDADE = 5
+_ESPERAS_INCERTO_S = (2.0, 4.0, 8.0, 8.0)
 
 
 async def _editar_medido(rastro, msg_id_dest, texto, imagem, *,
@@ -330,22 +341,65 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
     canal = espelho_cupons.canal_da_natureza(chaves)
     t_envio = time.monotonic()
     sent = None
-    for t in range(1, 4):
+    # [Foto direto] UM estado para todas as tentativas: o limite de legenda
+    # da conta, o plano (foto ou só texto) e o passo em curso, com a
+    # IDENTIDADE dele (random_id). A nova tentativa (FloodWait, incerto ou
+    # falha) repete o MESMO passo — o Telegram descarta a cópia do que já
+    # aceitou — e nunca troca de plano sem uma recusa definitiva.
+    envio = EnvioNovo()
+    t = 0
+    while t < _TENTATIVAS_ENVIO or (envio.pendente() and t < _TENTATIVAS_IDENTIDADE):
+        t += 1
         try:
-            sent = await _enviar_msg(montada.texto, img, canal=canal); break
+            sent = await _enviar_msg(montada.texto, img, canal=canal, envio=envio); break
         except FloodWaitError as e:
+            log_out.warning(f"⏳ [ENVIO_FLOOD] seg={e.seconds} t={t} — espera fora da vaga "
+                            f"e repete o MESMO envio")
             await asyncio.sleep(e.seconds)
+        except EnvioIncerto:
+            # O Telegram pode ter aceitado: a próxima tentativa repete a MESMA
+            # identidade — se já entrou, a resposta traz a mensagem (nunca
+            # troca de plano, nunca adota mensagem lida do canal).
+            if t < _TENTATIVAS_IDENTIDADE:
+                await asyncio.sleep(_ESPERAS_INCERTO_S[min(t, len(_ESPERAS_INCERTO_S)) - 1])
         except Exception as e:
             log_out.error(f"❌ envio t={t}: {e}")
             if t == 1: img = None
-            elif t < 3: await asyncio.sleep(2 ** t)
+            elif t < _TENTATIVAS_ENVIO: await asyncio.sleep(2 ** t)
+    if not sent and envio.pendente():
+        passo = envio.passo
+        desde = passo.desde.strftime("%H:%M:%S") if passo.desde else "?"
+        log_out.error(
+            f"❌ [ENVIO_INCERTO] @{montada.chat} id={montada.msg_id} {passo.rotulo} "
+            f"{'aceito sem a mensagem' if envio.aceito_sem_id else 'sem confirmação'} "
+            f"em {t} tentativas (1ª transmissão {desde} UTC): nada saiu com outra "
+            f"identidade e nenhuma mensagem do canal foi adotada sem a resposta dela — "
+            f"o post pode estar no canal sem registro")
+    # [Foto direto] A MÍDIA PUBLICADA, não a preparada: o post saiu com a
+    # foto só se o passo da foto foi aceito — a resposta da identidade dele
+    # trouxe a mensagem (EnvioNovo.com_midia). O texto que não cabe na legenda sai sem foto, de
+    # propósito; a recusa também pode tirá-la. A PROVA de mídia segue
+    # exigindo, além disso, o Message devolvido (chave_midia) — E4.0.
+    publicou_midia = bool(sent) and envio.com_midia()
     # Medição: só o envio ao Telegram (fila do _SEM_ENVIO, upload, SendMedia
     # e espera automática do Telethon) — sem texto, link ou destino real.
+    # `foto`: direta (a foto da fonte, sem baixar), baixada (os bytes),
+    # omitida_legenda (o texto não cabe na legenda da conta: só o texto, de
+    # propósito), recusada / sem_imagem (só o texto) ou - (sem imagem).
+    # `legenda_max`: o limite da conta comum; `legenda`: o texto final, em
+    # caracteres; `transmissoes`: as chamadas de envio desta publicação (as
+    # internas do Telethon não contam); `rpc_ms`: só a chamada aceita.
     log_sys.info(
         f"⏱ [ENVIO_MS] destino={canal} op=publicar "
         f"ms={round((time.monotonic() - t_envio) * 1000)} "
-        f"resultado={'ok' if sent else 'falha'} tentativas={t} "
-        f"midia={'sim' if montada.imagem is not None else 'nao'}")
+        f"resultado={'ok' if sent else ('incerto' if envio.pendente() else 'falha')} "
+        f"tentativas={t} "
+        f"midia={'sim' if publicou_midia else 'nao'} "
+        f"foto={envio.foto or '-'} "
+        f"legenda_max={envio.limite.valor if envio.limite else '-'} "
+        f"legenda={envio.legenda_tam if envio.legenda_tam is not None else '-'} "
+        f"transmissoes={envio.transmissoes} "
+        f"rpc_ms={envio.rpc_ms if envio.rpc_ms is not None else '-'}")
 
     if not sent:
         log_out.error(f"❌ Envio falhou | @{montada.chat}")
@@ -365,27 +419,26 @@ async def _aplicar_novo_envio(montada, norm, ofertas, score,
             #   "<chat>" → o post nasceu COM mídia, desta origem
             #   ""       → o post nasceu SEM mídia (aceita a primeira)
             # NULL fica reservado ao legado pré-Fase 2 e nunca é
-            # gravado de propósito. `img` (e não montada.imagem) porque
-            # o retry pode ter enviado sem imagem.
+            # gravado de propósito. [Foto direto] Pela mídia PUBLICADA
+            # (publicou_midia): o retry, a legenda que não cabe e a recusa
+            # podem ter mandado só o texto.
             db_registrar_post(
                 chave, ofertas, score, montada.texto,
                 montada.plat, norm.chat if norm else "",
                 janela_fim, 0,
                 chat_origem=norm.chat if norm else "",
                 msg_id_origem=montada.msg_id,
-                midia_chat=((norm.chat if norm else "") if img else ""),
+                midia_chat=((norm.chat if norm else "") if publicou_midia else ""),
                 score_versao=V_CONTEUDO,
                 exibidas=(ofertas if exibidas is None else exibidas),
                 superar=superar,
                 lider_msg=montada.msg_id)
             if pos_escrita is not None:
                 pos_escrita(chave)
-            # [E4.0] `img` diz o que TENTAMOS enviar; chave_midia(sent)
-            # diz o que o Telegram REALMENTE publicou. _enviar_msg_no_sem
-            # tem fallback que devolve um send_message puro — nesse caso
-            # img é truthy e o post no ar não tem mídia. Só o Message
-            # devolvido é prova.
-            if img and chave_midia(sent):
+            # [E4.0] Só o Message devolvido é prova: chave_midia(sent) diz o
+            # que o Telegram REALMENTE publicou. Post só de texto
+            # (publicou_midia False) não grava prova de mídia.
+            if publicou_midia and chave_midia(sent):
                 g.midia_aceita_set(chave, getattr(norm, "midia_key", ""))
             log_out.info(
                 f"🧭 TL | id={montada.msg_id} "
