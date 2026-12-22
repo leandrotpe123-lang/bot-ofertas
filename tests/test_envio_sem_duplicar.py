@@ -22,22 +22,24 @@ real: a mensagem da fonte → montar → publicacao.enviar → saida → banco.
        1024 caracteres → foto e legenda
   E05  o servidor recusa a legenda (MEDIA_CAPTION_TOO_LONG) → só texto, sem
        download, outra identidade
-  E06  a conexão cai DEPOIS de o Telegram aceitar → procura no canal, acha,
-       NÃO transmite de novo; o post é a mensagem achada
-  E07  erro interno (500) DEPOIS de aceitar: o Telethon repete por dentro
-       com a MESMA identidade → RANDOM_ID_DUPLICATE → ValueError → incerto
-       → achado no canal; UMA mensagem (o mesmo com o prazo do servidor -503)
+  E06  a conexão cai DEPOIS de o Telegram aceitar → a mesma identidade de
+       novo DEVOLVE a mensagem (documentado), sem procurar no canal; com a
+       anterior em processamento (RANDOM_ID_DUPLICATE), a última procura acha
+  E07  erro interno (500, RPC_CALL_FAIL, prazo -503) DEPOIS de aceitar: o
+       Telethon repete por dentro com a MESMA identidade → a mensagem
+       devolvida, ou RANDOM_ID_DUPLICATE → ValueError → incerto; UMA mensagem
   E08  falha ANTES de aceitar: 500 (o Telethon repete e entra) e queda de
        conexão (nossa nova tentativa, a MESMA identidade) → UMA mensagem
-  E09  a identidade de todas as transmissões do passo é UMA; a leitura que
-       falha não troca a identidade; o Telegram descarta a cópia
+  E09  a identidade de todas as transmissões do passo é UMA (nos dois
+       comportamentos do servidor); a leitura que falha não troca a
+       identidade; o Telegram não cria a cópia
   E10  updateMessageID: a resposta com outra mensagem junto mapeia a nossa
-       pelo random_id; resposta sem o mapa (UpdatesTooLong) → aceita, achada
-       no canal, nunca reenviada
+       pelo random_id; resposta sem o mapa (UpdatesTooLong) → aceita: nunca
+       troca de plano, a mesma identidade devolve a mensagem
   E11  rajada: 60 mensagens depois da nossa (mais que as 50 lidas) → a
        leitura (a partir da 1ª transmissão, em ordem) acha a nossa
   E12  mensagem IDÊNTICA publicada segundos antes → não é confundida com a
-       nossa; a nossa sai com a mesma identidade e o post é ela
+       nossa (nem pela última procura); o post é a nossa
   E13  FloodWait (comportamento real do Telethon): até 60 s o Telethon espera
        por dentro e o aplicador não espera; acima, o aplicador espera UMA vez
        e o Telethon não espera de novo; a mesma identidade
@@ -352,28 +354,44 @@ def test_E05_servidor_recusa_a_legenda(r: Resultado):
 # E06–E12 — aceito × incerto, a identidade e a procura no canal
 # ══════════════════════════════════════════════════════════════════
 def test_E06_conexao_cai_depois_de_aceitar(r: Resultado):
+    """Documentado: a mesma identidade de novo DEVOLVE a mensagem da chamada
+    anterior. A nova tentativa recupera o post — sem procurar no canal."""
     with bancada() as (rel, srv, cli):
         srv.em("SendMediaRequest", "executa_e_cai")
         fonte = fonte_com_foto(srv, 65001)
         ok, cap, _ = publicar(norm(fonte))
-        r.check(ok is True and len(srv.pedidos("SendMediaRequest")) == 1, "E06.nao_transmitiu_de_novo",
+        ids = srv.identidades("SendMediaRequest")
+        r.check(ok is True and len(ids) == 2 and len(set(ids)) == 1, "E06.a_mesma_identidade_de_novo",
                 str([n for n, _, _ in srv.transmissoes]))
         dest, n = post_de(srv)
         r.check(n == 1, "E06.uma_no_canal")
-        r.check(srv.pedidos("GetHistoryRequest") and srv.pedidos("GetFileRequest") == [],
-                "E06.procurou_no_canal_sem_plano_b")
+        r.check(srv.pedidos("GetHistoryRequest") == [] and srv.pedidos("GetFileRequest") == [],
+                "E06.sem_procurar_e_sem_plano_b")
         r.check(db_get_post(dest)["midia_chat"] == FUMOTOM and g.midia_aceita_get(dest) == "photo:65001",
-                "E06.post_e_prova_da_mensagem_achada")
-        r.check(len(cap.com("[ENVIO_INCERTO]")) == 1 and cap.com("[ENVIO_CONFERIDO]")
-                and "está no canal" in cap.com("[ENVIO_CONFERIDO]")[0], "E06.log")
-        r.check(campo(envio_ms(cap), "foto") == "direta" and campo(envio_ms(cap), "resultado") == "ok",
-                "E06.envio_ms", envio_ms(cap))
+                "E06.post_e_prova_da_mensagem_devolvida")
+        r.check(len(cap.com("[ENVIO_INCERTO]")) == 1, "E06.log")
+        r.check(campo(envio_ms(cap), "foto") == "direta" and campo(envio_ms(cap), "resultado") == "ok"
+                and campo(envio_ms(cap), "transmissoes") == "2", "E06.envio_ms", envio_ms(cap))
+    # a anterior ainda em processamento (RANDOM_ID_DUPLICATE): a última procura acha
+    with bancada(duplicata="em_voo") as (rel, srv, cli):
+        srv.em("SendMediaRequest", "executa_e_cai")
+        fonte = fonte_com_foto(srv, 65002)
+        ok, cap, _ = publicar(norm(fonte))
+        dest, n = post_de(srv)
+        r.check(ok is True and n == 1 and len(set(srv.identidades("SendMediaRequest"))) == 1,
+                "E06.em_voo_uma_mensagem_uma_identidade")
+        r.check(srv.pedidos("GetHistoryRequest") and cap.com("[ENVIO_CONFERIDO]")
+                and "está no canal" in cap.com("[ENVIO_CONFERIDO]")[-1], "E06.em_voo_a_ultima_procura_acha")
+        r.check(db_get_post(dest)["midia_chat"] == FUMOTOM, "E06.em_voo_registrado")
 
 
 def test_E07_erro_interno_depois_de_aceitar(r: Resultado):
-    for codigo, nome in ((500, "INTERNAL"), (-503, "Timeout"), (500, "RPC_CALL_FAIL")):
-        with bancada() as (rel, srv, cli):
-            srv.em("SendMediaRequest", ("executa_e_erro", codigo, nome))
+    casos = [(m, c, n) for m in ("devolve", "em_voo")
+             for c, n in ((500, "INTERNAL"), (-503, "Timeout"), (500, "RPC_CALL_FAIL"))]
+    for modo, codigo, nome in casos:
+        nome = f"{modo}.{nome}"
+        with bancada(duplicata=modo) as (rel, srv, cli):
+            srv.em("SendMediaRequest", ("executa_e_erro", codigo, nome.split(".")[1]))
             fonte = fonte_com_foto(srv, 66000 + abs(codigo))
             ok, cap, _ = publicar(norm(fonte))
             ids = srv.identidades("SendMediaRequest")
@@ -410,19 +428,28 @@ def test_E08_falha_antes_de_aceitar(r: Resultado):
 
 
 def test_E09_uma_identidade_por_passo(r: Resultado):
-    with bancada() as (rel, srv, cli):
-        # 1ª: cai antes; a leitura falha; 2ª: entra e a conexão cai; 3ª: a cópia
-        srv.em("SendMediaRequest", "cai_antes", "executa_e_cai")
-        srv.historico_falha = 2
-        fonte = fonte_com_foto(srv, 68001)
+    for modo in ("devolve", "em_voo"):
+        with bancada(duplicata=modo) as (rel, srv, cli):
+            # 1ª: cai antes; 2ª: entra e a conexão cai; 3ª: a mesma identidade
+            srv.em("SendMediaRequest", "cai_antes", "executa_e_cai")
+            fonte = fonte_com_foto(srv, 68001 if modo == "devolve" else 68002)
+            ok, cap, _ = publicar(norm(fonte))
+            ids = srv.identidades("SendMediaRequest")
+            r.check(len(ids) >= 3 and len(set(ids)) == 1, f"E09.{modo}.todas_as_transmissoes_uma_identidade",
+                    f"{len(ids)} transmissões, {len(set(ids))} identidades")
+            r.check(len(srv.nossas()) == 1, f"E09.{modo}.o_telegram_nao_criou_a_copia",
+                    str(len(srv.nossas())))
+            r.check(ok is True and db_get_post(post_de(srv)[0])["midia_chat"] == FUMOTOM,
+                    f"E09.{modo}.registrado")
+    with bancada(duplicata="em_voo") as (rel, srv, cli):
+        srv.em("SendMediaRequest", "executa_e_cai")
+        srv.historico_falha = 99
+        fonte = fonte_com_foto(srv, 68003)
         ok, cap, _ = publicar(norm(fonte))
-        ids = srv.identidades("SendMediaRequest")
-        r.check(len(ids) >= 3 and len(set(ids)) == 1, "E09.todas_as_transmissoes_uma_identidade",
-                f"{len(ids)} transmissões, {len(set(ids))} identidades")
-        r.check(len(srv.nossas()) == 1, "E09.o_telegram_descartou_a_copia", str(len(srv.nossas())))
-        r.check(ok is True and db_get_post(post_de(srv)[0])["midia_chat"] == FUMOTOM,
-                "E09.achou_e_registrou")
-        r.check(cap.com("não deu para ler o canal"), "E09.leitura_falha_nao_troca_identidade")
+        r.check(len(set(srv.identidades("SendMediaRequest"))) == 1 and len(srv.nossas()) == 1
+                and srv.pedidos("GetFileRequest") == [] and srv.pedidos("SendMessageRequest") == [],
+                "E09.leitura_falha_nao_troca_identidade")
+        r.check(cap.com("não deu para ler o canal"), "E09.leitura_falha_log")
 
 
 def test_E10_update_message_id_e_resposta_sem_mapa(r: Resultado):
@@ -445,32 +472,48 @@ def test_E10_update_message_id_e_resposta_sem_mapa(r: Resultado):
         srv.em("SendMediaRequest", "executa_sem_mapa")
         fonte = fonte_com_foto(srv, 69002)
         ok, cap, _ = publicar(norm(fonte))
-        r.check(ok is True and len(srv.pedidos("SendMediaRequest")) == 1, "E10.sem_mapa_nao_reenvia",
+        ids = srv.identidades("SendMediaRequest")
+        r.check(ok is True and len(ids) == 2 and len(set(ids)) == 1, "E10.sem_mapa_a_mesma_identidade_devolve",
                 str([n for n, _, _ in srv.transmissoes]))
+        r.check(srv.pedidos("GetFileRequest") == [] and srv.pedidos("SendMessageRequest") == [],
+                "E10.sem_mapa_nunca_troca_de_plano")
         dest, n = post_de(srv)
         r.check(n == 1 and db_get_post(dest)["midia_chat"] == FUMOTOM, "E10.sem_mapa_achada_e_registrada")
         r.check(cap.com("[ENVIO_SEM_MENSAGEM]"), "E10.log")
+    # aceita sem a mensagem e, na repetição, uma recusa (400): a recusa não
+    # desfaz a aceitação — nada de plano B nem de texto com outra identidade
+    with bancada() as (rel, srv, cli):
+        srv.em("SendMediaRequest", "executa_sem_mapa", ("erro", 400, "FILE_REFERENCE_EXPIRED"),
+               ("erro", 400, "FILE_REFERENCE_EXPIRED"))
+        fonte = fonte_com_foto(srv, 69003)
+        ok, cap, _ = publicar(norm(fonte))
+        r.check(len(srv.nossas()) == 1 and len(set(srv.identidades("SendMediaRequest"))) == 1
+                and srv.pedidos("GetFileRequest") == [] and srv.pedidos("SendMessageRequest") == [],
+                "E10.aceita_sem_mapa_nunca_troca_de_plano", str([n for n, _, _ in srv.transmissoes]))
+        r.check(ok is True and db_get_post(srv.nossas()[0].id) is not None, "E10.achada_na_ultima_procura")
 
 
 def test_E11_rajada_depois_da_nossa(r: Resultado):
-    with bancada() as (rel, srv, cli):
+    # a anterior em processamento: só a última procura acha — e a rajada
+    # de 60 depois da nossa não a esconde
+    with bancada(duplicata="em_voo") as (rel, srv, cli):
         srv.em("SendMediaRequest", "executa_e_cai")
         orig = srv._executar
 
         def e_rajada(req):
             m, e = orig(req)
-            if m is not None:
+            if m is not None and len(srv.mensagens) == 1:
                 for i in range(60):
                     srv.publicar_alheia(f"outra oferta {i}", out=True)
             return m, e
         srv._executar = e_rajada
         fonte = fonte_com_foto(srv, 70001)
         ok, cap, _ = publicar(norm(fonte))
-        r.check(len(srv.mensagens) == 61 and len(srv.pedidos("SendMediaRequest")) == 1,
-                "E11.nao_reenviou", f"{len(srv.mensagens)} {len(srv.pedidos('SendMediaRequest'))}")
+        r.check(len(srv.mensagens) == 61 and len(set(srv.identidades("SendMediaRequest"))) == 1,
+                "E11.uma_nossa_uma_identidade", f"{len(srv.mensagens)}")
         primeira = srv.mensagens[0]
         r.check(ok is True and db_get_post(primeira.id) is not None, "E11.achou_a_nossa_na_rajada")
-        h = srv.pedidos("GetHistoryRequest")[0]
+        h = srv.pedidos("GetHistoryRequest")[-1]
         r.check(h.offset_date is not None and h.add_offset < 0, "E11.le_a_partir_da_transmissao",
                 f"offset_date={h.offset_date} add_offset={h.add_offset}")
 
@@ -488,6 +531,18 @@ def test_E12_mensagem_identica_segundos_antes(r: Resultado):
         r.check(db_get_post(antiga.id) is None and db_get_post(nossas[1].id) is not None,
                 "E12.o_post_e_a_nova_nao_a_antiga")
         r.check(len(set(srv.identidades("SendMediaRequest"))) == 1, "E12.mesma_identidade")
+    # a anterior em processamento: a última procura escolhe a nossa, não a antiga
+    with bancada(duplicata="em_voo") as (rel, srv, cli):
+        fonte = fonte_com_foto(srv, 71002)
+        n = norm(fonte, texto="Fone Bluetooth JBL R$ 98")
+        texto_final = limites_telegram.analisar(asyncio.run(montar(n)).texto)[0]
+        antiga = srv.publicar_alheia(texto_final, out=True, segundos_atras=5, com_foto=71002)
+        srv.em("SendMediaRequest", "executa_e_cai")
+        ok, cap, _ = publicar(n)
+        nossas = srv.nossas()
+        r.check(ok is True and len(nossas) == 2 and db_get_post(antiga.id) is None
+                and db_get_post(nossas[1].id) is not None, "E12.em_voo_a_procura_escolhe_a_nossa",
+                str([m.id for m in nossas]))
 
 
 # ══════════════════════════════════════════════════════════════════

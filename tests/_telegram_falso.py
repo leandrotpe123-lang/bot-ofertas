@@ -12,8 +12,11 @@ download (GetFile) e o upload (SaveFilePart), a leitura do histórico
 (iter_messages), os erros pelo mapeamento dele (rpc_message_to_error).
 
 O SERVIDOR é um modelo do que o Telegram documenta para estes métodos:
-  · messages.sendMessage / sendMedia: deduplicação pelo random_id — a mesma
-    identidade de novo NÃO cria mensagem e responde 500 RANDOM_ID_DUPLICATE;
+  · messages.sendMessage / sendMedia: deduplicação pelo random_id
+    (core.telegram.org/api/updates, "updateMessageID updates") — a mesma
+    identidade de novo NÃO cria mensagem: DEVOLVE a mensagem da chamada
+    anterior (duplicata="devolve", o padrão) ou, se a anterior ainda está em
+    processamento, responde 500 RANDOM_ID_DUPLICATE (duplicata="em_voo");
     a resposta é Updates com updateMessageID(id, random_id) +
     updateNewChannelMessage;
   · sendMedia com InputMediaPhoto: a foto existente (id, access_hash,
@@ -118,8 +121,9 @@ class Relogio:
 
 class Servidor:
     def __init__(self, relogio: Relogio, *, canal_id=1777000001, access_hash=4242,
-                 limite_legenda=1024, app_config=None):
+                 limite_legenda=1024, app_config=None, duplicata="devolve"):
         self.relogio = relogio
+        self.duplicata = duplicata          # "devolve" (documentado) ou "em_voo"
         self.canal = types.Channel(id=canal_id, title="destino", photo=types.ChatPhotoEmpty(),
                                    date=relogio.data(), access_hash=access_hash,
                                    broadcast=True, creator=True)
@@ -193,6 +197,9 @@ class Servidor:
         """Executa sendMessage/sendMedia. (mensagem, None) ou (None, erro)."""
         rid = req.random_id
         if rid in self.random_ids:
+            if self.duplicata == "devolve":
+                anterior = next(m for m in self.mensagens if m.id == self.random_ids[rid])
+                return anterior, None
             return None, self._erro(500, "RANDOM_ID_DUPLICATE", req)
         if isinstance(req, functions.messages.SendMessageRequest):
             if len(req.message) > 4096:

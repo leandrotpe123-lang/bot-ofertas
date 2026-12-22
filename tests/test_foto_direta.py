@@ -25,12 +25,14 @@ A REGRA DO DONO (conta COMUM, 21–22/12/2026):
   · ZERO DUPLICADO: cada mensagem tem UMA identidade (random_id) em todas as
     transmissões (client.identidade_do_envio); o Telegram descarta a cópia.
     Trocar de requisição (plano B, só texto) só depois de recusa definitiva
-    (400/403) sem transmissão incerta antes. Incerto → procura no canal
-    (achar é a única prova) e repete a MESMA identidade;
+    (400/403) sem transmissão incerta antes. Incerto → repete a MESMA
+    identidade (o Telegram devolve a mensagem que já criou); a procura no
+    canal é o último recurso, e só achar é prova;
   · midia=/midia_chat/prova pela mídia PUBLICADA.
 
-O cliente falso imita o Telegram: registra a identidade de cada envio e
-recusa a cópia (RANDOM_ID_DUPLICATE, 500).
+O cliente falso imita o Telegram: registra a identidade de cada envio e,
+na identidade repetida, devolve a mensagem que ela já criou (ou, em
+processamento, RANDOM_ID_DUPLICATE) — nunca cria a cópia.
 
   01  REPRODUÇÃO: legenda curta → a foto da fonte direto, com a legenda; ZERO
       download; ⏱ [ENVIO_MS] foto=direta legenda_max=1024 transmissoes=1
@@ -44,12 +46,14 @@ recusa a cópia (RANDOM_ID_DUPLICATE, 500).
   07  o tamanho é o do texto FINAL, em caracteres
   08  FloodWait na foto → espera e publica UMA vez, a mesma identidade
   09  FloodWait no texto → UMA mensagem, a mesma identidade
-  10  TIMEOUT DEPOIS de o Telegram aceitar a foto → procura, acha, NÃO
-      transmite de novo, sem plano B; post registrado com a foto
-  11  queda ANTES de aceitar → procura, não acha, a MESMA identidade de novo
-      (a foto direta, não o plano B) — uma mensagem
-  12  sem conseguir ler o canal → a MESMA identidade de novo: o Telegram
-      descarta a cópia; uma mensagem, nada registrado, aviso
+  10  TIMEOUT DEPOIS de o Telegram aceitar a foto → a MESMA identidade de
+      novo devolve a mensagem (documentado): sem procurar, sem plano B; post
+      registrado com a foto
+  11  queda ANTES de aceitar → a MESMA identidade de novo (a foto direta, não
+      o plano B) — uma mensagem
+  12  sem conseguir ler o canal → a mesma identidade devolve o post; com a
+      anterior em processamento nas 3 tentativas: uma mensagem, nada
+      registrado, aviso
   13  recusa efetiva da foto (400) → plano B: baixa uma vez, bytes + legenda,
       OUTRA identidade
   14  o Telegram recusa a LEGENDA (MEDIA_CAPTION_TOO_LONG) → só texto, sem
@@ -71,8 +75,9 @@ recusa a cópia (RANDOM_ID_DUPLICATE, 500).
   25  ESTRUTURA (nada de Premium nem get_me; Portões; caminhos; sem divisão)
   26  FotoDaFonte: sempre verdadeira, baixa uma vez, aceita foto None
   27  RENASCER (publicação nova) → foto direto
-  28  a procura no canal não confunde mensagem antiga, só texto, de outro,
-      com outra foto ou — no envio só texto — a mesma com foto
+  28  a procura no canal (o último recurso) não confunde mensagem antiga, só
+      texto, de outro, com outra foto ou — no envio só texto — a mesma com
+      foto
 
 Execução (standalone):  python3 tests/test_foto_direta.py
 """
@@ -316,7 +321,7 @@ class ClienteFake:
                  recusar_referencia=0, legenda_longa=0, recusar_bytes=0, flood_referencia=0,
                  incerto_file_apos=0, incerto_file_antes=0, flood_texto_em=(),
                  recusar_texto_em=(), incerto_texto_apos_em=(), falha_leitura=False,
-                 recusar_midia_em_texto=False):
+                 recusar_midia_em_texto=False, em_voo=False):
         self.app, self.config_max = app, config_max
         self.downloads = 0
         self.tentativas_file = []    # (o que levou, legenda) de cada send_file tentado
@@ -341,6 +346,7 @@ class ClienteFake:
         self.recusar_midia_em_texto = recusar_midia_em_texto
         self.identidades = []        # (file|texto, random_id) de cada envio tentado
         self.por_identidade = {}     # random_id → a mensagem que ela criou
+        self.em_voo = em_voo         # a identidade repetida: erro (em processamento)
 
     @property
     def no_ar(self):
@@ -378,10 +384,15 @@ class ClienteFake:
         self.identidades.append((tipo, rid))
         return rid
 
-    def _nova(self, rid):
-        """O Telegram descarta a cópia: a identidade que já criou mensagem."""
+    def _anterior(self, rid):
+        """A identidade que já criou mensagem: o Telegram DEVOLVE a mensagem
+        (documentado em core.telegram.org/api/updates) — ou, com a anterior
+        ainda em processamento, RANDOM_ID_DUPLICATE. Nunca cria a cópia."""
         if rid is not None and rid in self.por_identidade:
-            raise RandomIdDuplicateError("RANDOM_ID_DUPLICATE")
+            if self.em_voo:
+                raise RandomIdDuplicateError("RANDOM_ID_DUPLICATE")
+            return self.por_identidade[rid]
+        return None
 
     async def download_media(self, media, file=None):
         self.downloads += 1
@@ -424,8 +435,8 @@ class ClienteFake:
         if self.incerto_file_antes:
             self.incerto_file_antes -= 1
             raise ConnectionError("caiu antes")
-        self._nova(rid)
-        m = self._publicar(True, plano, rid, foto_id=img.id if o_que == "ref" else 777)
+        m = self._anterior(rid) or self._publicar(True, plano, rid,
+                                                  foto_id=img.id if o_que == "ref" else 777)
         if self.incerto_file_apos:
             self.incerto_file_apos -= 1
             raise asyncio.TimeoutError()
@@ -443,8 +454,7 @@ class ClienteFake:
         plano = _md_parse(texto)[0] if parse_mode == "md" else texto
         if len(plano) > 4096:
             raise MessageTooLongError("MESSAGE_TOO_LONG")
-        self._nova(rid)
-        m = self._publicar(False, plano, rid)
+        m = self._anterior(rid) or self._publicar(False, plano, rid)
         if n in self.incerto_texto_apos_em:
             raise asyncio.TimeoutError()
         return m
@@ -731,17 +741,19 @@ def test_09_floodwait_no_texto_unico(r: Resultado):
 
 
 def test_10_timeout_depois_de_aceitar_a_foto_nao_duplica(r: Resultado):
+    """A mesma identidade de novo DEVOLVE a mensagem que já entrou
+    (documentado): sem procurar no canal, sem plano B, uma mensagem."""
     c = instalar(ClienteFake(incerto_file_apos=1))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61013)))
     r.check(ok is True and len(c.msgs) == 1, "10.uma_no_canal", str(c.no_ar))
-    r.check([o for o, _ in c.tentativas_file] == ["ref"] and c.downloads == 0,
-            "10.nem_reenvio_nem_plano_b", f"{c.tentativas_file} downloads={c.downloads}")
-    r.check(c.leituras == 1, "10.procurou_no_canal")
+    r.check([o for o, _ in c.tentativas_file] == ["ref", "ref"] and _uma_identidade(c)
+            and c.downloads == 0, "10.a_mesma_identidade_sem_plano_b",
+            f"{c.tentativas_file} downloads={c.downloads}")
+    r.check(c.leituras == 0, "10.sem_procurar_no_canal")
     dest = c.msgs[0].id
     r.check(db_get_post(dest)["midia_chat"] == FUMOTOM and g.midia_aceita_get(dest) == "photo:61013",
             "10.registrado_com_a_foto")
-    r.check(len(cap.com("[ENVIO_INCERTO]")) == 1 and len(cap.com("[ENVIO_CONFERIDO]")) == 1
-            and "está no canal" in cap.com("[ENVIO_CONFERIDO]")[0], "10.logs")
+    r.check(len(cap.com("[ENVIO_INCERTO]")) == 1, "10.logs")
     r.check(campo(envio_ms(cap), "foto") == "direta" and campo(envio_ms(cap), "midia") == "sim",
             "10.medicao", envio_ms(cap))
 
@@ -753,15 +765,22 @@ def test_11_queda_antes_de_aceitar_a_mesma_identidade_de_novo(r: Resultado):
     r.check([o for o, _ in c.tentativas_file] == ["ref", "ref"] and c.downloads == 0,
             "11.de_novo_a_direta_nao_o_plano_b", str(c.tentativas_file))
     r.check(_uma_identidade(c), "11.a_mesma_identidade", str(c.identidades))
-    r.check("não achado" in " ".join(cap.com("[ENVIO_CONFERIDO]")), "11.procurou_nao_achou")
+    r.check(c.leituras == 0, "11.sem_procurar_no_canal")
 
 
 def test_12_sem_conseguir_ler_o_canal_a_mesma_identidade(r: Resultado):
+    # o canal não pode ser lido: a mesma identidade devolve o post
     c = instalar(ClienteFake(incerto_file_apos=1, falha_leitura=True))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61016)))
+    r.check(ok is True and len(c.msgs) == 1 and _uma_identidade(c)
+            and db_get_post(c.msgs[0].id) is not None, "12.a_mesma_identidade_devolve_o_post",
+            f"{c.no_ar} {c.identidades}")
+    # e com a anterior em processamento (RANDOM_ID_DUPLICATE) nas 3 tentativas
+    c = instalar(ClienteFake(incerto_file_apos=1, falha_leitura=True, em_voo=True))
+    ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61031)))
     r.check(len(c.msgs) == 1 and c.tentativas_texto == [] and c.downloads == 0,
             "12.nada_duplicado", f"{c.no_ar} {c.tentativas_file}")
-    r.check(len(c.tentativas_file) == 3 and _uma_identidade(c), "12.a_copia_com_a_mesma_identidade",
+    r.check(len(c.tentativas_file) == 3 and _uma_identidade(c), "12.as_tres_com_a_mesma_identidade",
             str(c.identidades))
     r.check(ok is False and db_get_post(c.msgs[0].id) is None, "12.nao_registra_o_que_nao_achou")
     r.check(any("sem confirmação" in lin for lin in cap.com("[ENVIO_INCERTO]")),
@@ -1081,59 +1100,63 @@ def test_27_renascer_vai_direto(r: Resultado):
 
 
 def test_28_procura_nao_confunde_mensagem_antiga_nem_outra(r: Resultado):
-    """A procura no canal só aceita a mensagem DESTA identidade: nossa, o mesmo
-    texto final, COM foto quando o envio era de foto (no plano A, o MESMO
-    Photo), e publicada a partir da 1ª transmissão."""
+    """A procura no canal (o ÚLTIMO recurso, saida._conferir_no_sem) só aceita
+    a mensagem DESTA identidade: nossa (out=True), o mesmo texto final, COM
+    foto quando o passo é de foto (no plano A, o MESMO Photo) e publicada a
+    partir da 1ª transmissão (folga de 2 s)."""
     from datetime import timedelta
     texto = "Fritadeira Mondial 4L R$ 199,90 oferta relâmpago"
-    # (a) a MESMA legenda, com a mesma foto, de 5 segundos antes
-    c = instalar(ClienteFake(incerto_file_antes=1))
-    velha = c._publicar(True, texto, foto_id=31)
-    velha.date = datetime.now(timezone.utc) - timedelta(seconds=5)
-    msg, envio, _ = publicar_direto(c, texto, foto_nova(c, 31))
-    r.check(msg is not None and msg.id != velha.id and len(c.msgs) == 2 and envio.foto == "direta",
-            "28a.antiga_nao_e_a_nossa", f"msg={getattr(msg, 'id', None)} velha={velha.id} {c.no_ar}")
-    # (b) o MESMO texto, agora, mas SEM foto: não é a foto que mandamos
-    c = instalar(ClienteFake(incerto_file_antes=1))
-    so_texto = c._publicar(False, texto)
-    msg, envio, _ = publicar_direto(c, texto, foto_nova(c, 32))
-    r.check(msg is not None and msg.id != so_texto.id and msg.media is not None
-            and envio.foto == "direta", "28b.so_texto_nao_e_a_foto",
-            f"msg={getattr(msg, 'id', None)} so_texto={so_texto.id}")
-    # (c) a mensagem de outro remetente (out=False) com o mesmo texto e foto
-    c = instalar(ClienteFake(incerto_file_antes=1))
-    alheia = c._publicar(True, texto, foto_id=33)
-    alheia.out = False
-    msg, envio, _ = publicar_direto(c, texto, foto_nova(c, 33))
-    r.check(msg is not None and msg.id != alheia.id, "28c.de_outro_nao_e_a_nossa")
-    # (d) agora, nossa, o mesmo texto, mas OUTRA foto: no plano A, não é a nossa
-    c = instalar(ClienteFake(incerto_file_antes=1))
-    outra = c._publicar(True, texto, foto_id=999)
-    msg, envio, _ = publicar_direto(c, texto, foto_nova(c, 34))
-    r.check(msg is not None and msg.id != outra.id and msg.media.photo.id == 34,
-            "28d.outra_foto_nao_e_a_nossa")
-    # (e) sem o atributo `out` (não se sabe de quem é): não é a nossa
-    c = instalar(ClienteFake(incerto_file_antes=1))
-    sem_out = c._publicar(True, texto, foto_id=35)
-    del sem_out.out
-    msg, envio, _ = publicar_direto(c, texto, foto_nova(c, 35))
-    r.check(msg is not None and msg.id != sem_out.id, "28e.sem_out_nao_e_a_nossa")
-    # (f) o envio SÓ TEXTO incerto e, no canal, o mesmo texto COM foto: não é o nosso
-    c = instalar(ClienteFake())
-    com_foto = c._publicar(True, texto, foto_id=36)
-    orig = c.send_message
+    agora = datetime.now(timezone.utc)
 
-    async def send_message(dest, t, **kw):
-        if not c.tentativas_texto:
-            c.tentativas_texto.append((t, kw.get("parse_mode"), kw.get("link_preview"), None))
-            c._identidade("texto")
-            raise ConnectionError("caiu antes")
-        return await orig(dest, t, **kw)
-    c.send_message = send_message
-    msg, envio, _ = publicar_direto(c, texto, None)
-    r.check(msg is not None and msg.id != com_foto.id and msg.media is None
-            and _uma_identidade(c, "texto"), "28f.texto_nao_e_a_foto",
-            f"msg={getattr(msg, 'id', None)} com_foto={com_foto.id}")
+    def procura(c, passo):
+        with Captura("SISTEMA", "ENVIO"):
+            return cenario(lambda: saida._conferir_no_sem(c, "x", passo))
+
+    def passo_foto(foto_id=31):
+        p = saida.Passo(saida.FOTO_DIRETA, texto, texto, arquivo=Photo(foto_id), foto_id=foto_id)
+        p.desde = agora
+        return p
+
+    def passo_texto():
+        p = saida.Passo(saida.TEXTO, texto, texto)
+        p.desde = agora
+        return p
+    # controle positivo: a nossa, agora, com a mesma foto
+    c = instalar(ClienteFake())
+    nossa = c._publicar(True, texto, foto_id=31)
+    r.check(procura(c, passo_foto()) is nossa, "28.controle_acha_a_nossa")
+    # (a) a MESMA legenda e foto, 5 segundos antes da 1ª transmissão
+    c = instalar(ClienteFake())
+    velha = c._publicar(True, texto, foto_id=31)
+    velha.date = agora - timedelta(seconds=5)
+    r.check(procura(c, passo_foto()) is None, "28a.antiga_nao_e_a_nossa")
+    # (b) o MESMO texto, agora, mas SEM foto
+    c = instalar(ClienteFake())
+    c._publicar(False, texto)
+    r.check(procura(c, passo_foto()) is None, "28b.so_texto_nao_e_a_foto")
+    # (c) de outro remetente (out=False)
+    c = instalar(ClienteFake())
+    c._publicar(True, texto, foto_id=31).out = False
+    r.check(procura(c, passo_foto()) is None, "28c.de_outro_nao_e_a_nossa")
+    # (d) nossa, o mesmo texto, OUTRA foto (plano A)
+    c = instalar(ClienteFake())
+    c._publicar(True, texto, foto_id=999)
+    r.check(procura(c, passo_foto()) is None, "28d.outra_foto_nao_e_a_nossa")
+    # (e) sem o atributo `out` (não se sabe de quem é)
+    c = instalar(ClienteFake())
+    del c._publicar(True, texto, foto_id=31).out
+    r.check(procura(c, passo_foto()) is None, "28e.sem_out_nao_e_a_nossa")
+    # (f) o passo SÓ TEXTO e, no canal, o mesmo texto COM foto
+    c = instalar(ClienteFake())
+    c._publicar(True, texto, foto_id=36)
+    r.check(procura(c, passo_texto()) is None, "28f.texto_nao_e_a_foto")
+    c = instalar(ClienteFake())
+    so_texto = c._publicar(False, texto)
+    r.check(procura(c, passo_texto()) is so_texto, "28f.controle_texto_acha")
+    # (g) a leitura falha: None, nunca uma exceção que troque a identidade
+    c = instalar(ClienteFake(falha_leitura=True))
+    c._publicar(True, texto, foto_id=31)
+    r.check(procura(c, passo_foto()) is None, "28g.leitura_falha_none")
 
 
 if __name__ == "__main__":

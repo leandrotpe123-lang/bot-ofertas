@@ -179,21 +179,29 @@ async def _enviar_msg_no_sem(texto: str, img, *,
 #   · toda transmissão do passo — a 1ª, as internas do Telethon (erro 500,
 #     prazo do servidor, FloodWait curto, reconexão: o mesmo objeto) e as
 #     nossas novas tentativas — sai com a MESMA identidade
-#     (client.identidade_do_envio). Se uma delas já entrou, o Telegram
-#     descarta a cópia (RANDOM_ID_DUPLICATE): repetir o passo é seguro;
+#     (client.identidade_do_envio). Pela documentação oficial
+#     (core.telegram.org/api/updates, "updateMessageID updates"), o servidor
+#     deduplica pelo random_id, para o mesmo destino, de qualquer sessão da
+#     conta e sem prazo: a chamada repetida DEVOLVE as mensagens da chamada
+#     anterior em vez de criar outra (RANDOM_ID_DUPLICATE só enquanto a
+#     anterior ainda está em processamento). Repetir o passo é, ao mesmo
+#     tempo, a nova tentativa e a conferência: se já entrou, a resposta traz
+#     a mensagem (updateMessageID da mesma identidade);
 #   · TROCAR de requisição (plano A → plano B, foto → só texto) é outra
 #     identidade — só depois de uma RECUSA DEFINITIVA: erro 400 (validação)
 #     ou 403 (permissão), que o Telegram devolve ANTES de executar, e só se
 #     nenhuma transmissão anterior do passo ficou incerta. Todo o resto é
 #     INCERTO e repete o MESMO passo: 500 / RpcCallFail / prazo do servidor
 #     (as tentativas internas do Telethon esgotadas viram ValueError), queda
-#     de conexão, TypeError, ValueError, qualquer outro;
+#     de conexão, TypeError, ValueError, qualquer outro (a documentação manda
+#     tratar código desconhecido como 500);
 #   · a resposta aceita que não traz a mensagem (sem updateMessageID para a
-#     identidade) é ACEITA: nunca sai de novo — a mensagem é procurada no
-#     canal;
-#   · a leitura do canal (_conferir_no_sem) só ACHA: a mensagem desta
-#     identidade, publicada a partir da 1ª transmissão. Não achar não prova
-#     nada — nunca autoriza uma identidade nova;
+#     identidade) é ACEITA: o passo nunca troca de plano e é repetido com a
+#     mesma identidade, que devolve a mensagem;
+#   · a leitura do canal (_conferir_no_sem) é o ÚLTIMO recurso, depois das
+#     tentativas (conferir_envio): só ACHA a mensagem desta identidade,
+#     publicada a partir da 1ª transmissão. Não achar não prova nada — nunca
+#     autoriza uma identidade nova;
 #   · FloodWait sobe: quem chama (_aplicar_novo_envio) espera FORA da vaga e
 #     repete o MESMO passo.
 # ─────────────────────────────────────────────────────────────────
@@ -265,7 +273,8 @@ class EnvioNovo:
     _aplicar_novo_envio: o limite de legenda usado, como a foto saiu (ou por
     que não saiu), o passo em curso — com a identidade dele — e a mensagem
     publicada. `aceito_sem_id`: o Telegram aceitou, mas a resposta não trouxe
-    a mensagem — nada sai de novo, ela é procurada no canal."""
+    a mensagem — o passo nunca troca de plano; a mesma identidade, de novo,
+    devolve a mensagem."""
 
     __slots__ = ("limite", "foto", "legenda_tam", "passo", "mensagem",
                  "aceito_sem_id", "transmissoes", "rpc_ms")
@@ -311,7 +320,8 @@ def _aceitar(envio: EnvioNovo, passo: Passo, mensagem) -> object:
 
 
 async def _conferir_no_sem(client, destino, passo: Passo):
-    """A mensagem DESTA identidade já está no canal? Lê as mensagens a partir
+    """O ÚLTIMO recurso (conferir_envio, depois das tentativas): a mensagem
+    DESTA identidade já está no canal? Lê as mensagens a partir
     da 1ª transmissão do passo (em ordem, da mais antiga: uma rajada depois
     dela não a esconde) e procura a nossa, com o mesmo texto final, a mesma
     mídia (no plano A, o mesmo Photo) e data ≥ a 1ª transmissão. Achou: é
@@ -326,7 +336,7 @@ async def _conferir_no_sem(client, destino, passo: Passo):
             offset_date=desde - timedelta(seconds=_RECUO_LEITURA_S))
     except Exception as e:                              # noqa: BLE001
         log_out.warning(f"⚠️ [ENVIO_CONFERIDO] {passo.rotulo} — não deu para ler o canal "
-                        f"({type(e).__name__}): repete a MESMA identidade")
+                        f"({type(e).__name__}): nada sai com outra identidade")
         return None
     for m in lidas or []:
         if getattr(m, "out", None) is not True:
@@ -343,8 +353,8 @@ async def _conferir_no_sem(client, destino, passo: Passo):
         log_out.info(f"🔎 [ENVIO_CONFERIDO] {passo.rotulo} está no canal "
                      f"(id={getattr(m, 'id', '?')}) — não sai de novo")
         return m
-    log_out.info(f"🔎 [ENVIO_CONFERIDO] {passo.rotulo} não achado no canal — repete a "
-                 f"MESMA identidade (o Telegram descarta a cópia)")
+    log_out.info(f"🔎 [ENVIO_CONFERIDO] {passo.rotulo} não achado no canal — nada sai "
+                 f"com outra identidade")
     return None
 
 
@@ -376,19 +386,19 @@ async def _transmitir_no_sem(client, destino, envio: EnvioNovo, passo: Passo):
             return None, e
         passo.incerto = True
         log_out.warning(f"⚠️ [ENVIO_INCERTO] {passo.rotulo} erro={type(e).__name__} "
-                        f"transmissao={passo.transmissoes} — procura no canal e repete a "
-                        f"MESMA identidade")
+                        f"transmissao={passo.transmissoes} — repete a MESMA identidade (se "
+                        f"já entrou, o Telegram devolve a mensagem)")
         raise EnvioIncerto(passo.rotulo) from e
     envio.rpc_ms = round((time.monotonic() - t0) * 1000)
     if msg is None:
         # Aceita sem a mensagem na resposta (sem updateMessageID desta
-        # identidade): está no canal — nunca sai de novo.
+        # identidade): entrou — nunca troca de plano; a mesma identidade,
+        # de novo, devolve a mensagem.
         envio.aceito_sem_id = True
+        passo.incerto = True
         log_out.warning(f"⚠️ [ENVIO_SEM_MENSAGEM] {passo.rotulo} aceito sem a mensagem "
-                        f"na resposta — procura no canal, não reenvia")
-        msg = await _conferir_no_sem(client, destino, passo)
-        if msg is None:
-            raise EnvioIncerto(passo.rotulo)
+                        f"na resposta — repete a MESMA identidade para recebê-la")
+        raise EnvioIncerto(passo.rotulo)
     return msg, None
 
 
@@ -432,20 +442,15 @@ async def _publicar_no_sem(texto: str, img, *, destino, envio: EnvioNovo) -> obj
     segura a vaga). Devolve a Message que vale como o post.
 
     Nova tentativa (o mesmo EnvioNovo): a mensagem já publicada é devolvida;
-    o passo incerto é procurado no canal e, não achado, transmitido de novo
-    com a MESMA identidade; o aceito sem a mensagem só é procurado. O plano
-    (foto ou só texto) é decidido UMA vez, na 1ª."""
+    o passo em curso (incerto, aceito sem a mensagem ou em FloodWait) é
+    transmitido de novo com a MESMA identidade — o Telegram devolve a
+    mensagem que já criou, ou a cria agora. O plano (foto ou só texto) é
+    decidido UMA vez, na 1ª."""
     from client import client
     if envio.mensagem is not None:
         return envio.mensagem
     passo = envio.passo
     if passo is not None:
-        if passo.incerto or envio.aceito_sem_id:
-            achada = await _conferir_no_sem(client, destino, passo)
-            if achada is not None:
-                return _aceitar(envio, passo, achada)
-            if envio.aceito_sem_id:
-                raise EnvioIncerto(passo.rotulo)
         return await _executar_no_sem(client, destino, envio, passo)
     analise = limites_telegram.analisar(texto)
     plano = analise[0] if analise is not None else texto.strip()
