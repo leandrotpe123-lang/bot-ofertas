@@ -11,11 +11,16 @@ sem a coleta de eventos.
 
 A REGRA DO CONTEXTO VAZIO: a tarefa INDEPENDENTE — a que quem a cria não
 aguarda e que pode viver mais que ele — nasce num contexto VAZIO
-(`context=contextvars.Context()`). Hoje a única ContextVar do processo é
-`transitorio._ATUAL`: o pedido de conversão transitória de UMA mensagem,
-que o pipeline abre em toda passagem, antes de normalizar. Uma tarefa
-independente que o herdasse pediria reinjeção em nome de uma mensagem
-alheia, já descartada. ContextVar NOVA, importador novo de contextvars ou
+(`context=contextvars.Context()`). Hoje as ContextVars do processo são
+DUAS: `transitorio._ATUAL`, o pedido de conversão transitória de UMA
+mensagem, que o pipeline abre em toda passagem, antes de normalizar — uma
+tarefa independente que o herdasse pediria reinjeção em nome de uma
+mensagem alheia, já descartada; e `client._IDENTIDADE` ([Foto direto,
+22/12/2026]), a identidade (random_id) do envio da publicação nova — aberta
+só em volta de UM send_file/send_message (pipeline.saida), e uma tarefa
+independente que a herdasse mandaria a mensagem DELA com a identidade da
+publicação (o Telegram a descartaria como cópia). As duas: contexto VAZIO.
+ContextVar NOVA, importador novo de contextvars ou
 ponto novo de agendamento quebram este arquivo de propósito: a linhagem
 tem de ser decidida (manter o contexto vazio ou copiar um de referência).
 
@@ -26,14 +31,14 @@ tem de ser decidida (manter o contexto vazio ou copiar um de referência).
        quebra o teste; o mecanismo é visto por qualquer nome que o arquivo
        lhe dê (alias de módulo, nome renomeado, submódulo do asyncio,
        atribuição simples, __import__/import_module com texto)
-  T03  a única ContextVar é transitorio._ATUAL; os importadores de
-       contextvars são uma lista fechada
+  T03  as ContextVars são transitorio._ATUAL e client._IDENTIDADE; os
+       importadores de contextvars são uma lista fechada
   T04  os callbacks de término (add_done_callback rodam no contexto de quem
        os registrou) só limpam estrutura
   T05  dinâmico: com o pedido transitório aberto em quem cria, a remoção da
        fusão (convergencia) NÃO o vê; controle positivo: uma task comum o vê
        ([Limpeza, 16/12/2026] as tarefas do espelho do canal de cupons saíram
-       com ele)
+       com ele). T05b: o mesmo para a identidade do envio
   T06  ingestão: o padrão de URL é o histórico; texto_de/links_de/ingerir
        iguais às expressões originais num corpus de casos de borda
   T07  desligamento (main._encerrar): drain → conferência do destino →
@@ -465,11 +470,15 @@ def test_t03_a_unica_contextvar_e_o_pedido_transitorio(r):
         for n in ast.walk(arv):
             if isinstance(n, ast.Call) and id(n.func) in ids:
                 criadas.append((rel, ast.unparse(n.args[0]) if n.args else "?"))
-    r.check(sorted(criadas) == [("transitorio.py", "'conversao_transitoria'")],
+    # [Foto direto, 22/12/2026] client._IDENTIDADE: decidida — contexto
+    # VAZIO para a tarefa independente (T05b).
+    r.check(sorted(criadas) == [("client.py", "'foguetao_identidade_do_envio'"),
+                                ("transitorio.py", "'conversao_transitoria'")],
             "T03.so_o_pedido_transitorio", f"ContextVar nova: {_REAVALIAR} — {sorted(criadas)}")
-    r.check(citacoes == {"transitorio.py"}, "T03.contextvar_so_citada_em_transitorio",
+    r.check(citacoes == {"client.py", "transitorio.py"}, "T03.contextvar_so_citada_em_transitorio",
             f"ContextVar citada fora de transitorio: {_REAVALIAR} — {sorted(citacoes)}")
-    r.check(importadores == {"pipeline/comentarios.py", "pipeline/convergencia.py",
+    r.check(importadores == {"client.py",
+                             "pipeline/comentarios.py", "pipeline/convergencia.py",
                              "pipeline/curadoria.py",
                              "pipeline/post_apagado.py", "pipeline/reinjecao.py",
                              "transitorio.py"},
@@ -539,6 +548,37 @@ def test_t05_independente_nao_herda_o_pedido_transitorio(r):
             str(vistos))
     r.check("convergencia" in vistos and vistos["convergencia"] is None,
             "T05.remocao_da_fusao_sem_o_pedido", str(vistos))
+
+
+def test_t05b_independente_nao_herda_a_identidade_do_envio(r):
+    """A identidade do envio (client.identidade_do_envio) aberta em quem cria:
+    a remoção da fusão (tarefa independente) NÃO a vê; uma task comum vê."""
+    import client as modulo_client
+    vistos = {}
+
+    async def sonda(nome):
+        vistos[nome] = modulo_client._IDENTIDADE.get()
+
+    async def remover_falso(msg_id_dest, motivo="FUSAO"):
+        await sonda("convergencia")
+
+    async def cenario():
+        orig = convergencia._remover
+        convergencia._remover = remover_falso
+        try:
+            with modulo_client.identidade_do_envio(424242):
+                convergencia.agendar_remocao(987654322, "FUSAO")
+                t_comum = asyncio.get_running_loop().create_task(sonda("controle"))
+            await asyncio.gather(convergencia._EM_CURSO.get(987654322) or asyncio.sleep(0),
+                                 t_comum)
+        finally:
+            convergencia._remover = orig
+            convergencia._EM_CURSO.pop(987654322, None)
+    asyncio.run(cenario())
+    r.check(getattr(vistos.get("controle"), "random_id", None) == 424242,
+            "T05b.controle_positivo_task_comum_herda", str(vistos))
+    r.check("convergencia" in vistos and vistos["convergencia"] is None,
+            "T05b.remocao_da_fusao_sem_a_identidade", str(vistos))
 
 
 # ─────────────────────────────────────────────────────────────────

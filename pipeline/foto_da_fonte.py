@@ -1,12 +1,12 @@
 """A FOTO DA FONTE, publicada direto — sem baixar e sem reenviar os bytes.
 
-POR QUE EXISTE (medido em produção, 10–17/12/2026)
+POR QUE EXISTE (medido em produção, 11–22/12/2026)
 ---------------------------------------------------
-A publicação nova baixava a foto da mensagem de origem (download_media,
-mediana 125 ms, p99 2,5 s) e subia os bytes de novo para o Telegram
-(envio com foto 478 ms × 163 ms sem foto). Juntos, ~0,45 s de cada post
-com foto — quase metade do tempo do bot entre receber a oferta e
-publicá-la. A versão de 04/2026 (232 linhas) mandava a foto da fonte
+A publicação nova baixava a foto da mensagem de origem e subia os bytes de
+novo para o Telegram. Nas 876 publicações com foto pareadas ao download:
+download p50 134 ms, p95 743 ms, p99 1.221 ms; envio com os bytes p50
+465 ms, p95 712 ms, p99 921 ms (931 envios), crescendo com o tamanho da foto
+(≈ 350 ms + 2,4 ms por KB); envio só texto p50 160 ms (195 envios). A versão de 04/2026 (232 linhas) mandava a foto da fonte
 direto: `client.send_file(destino, event.message.photo, caption=...)`. O
 Telegram reaproveita o arquivo que já tem: nenhum byte trafega.
 

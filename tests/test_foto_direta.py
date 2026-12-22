@@ -1,73 +1,78 @@
 """
-FOTO DIRETO DA FONTE + LIMITES DO TELEGRAM na publicação nova, para a CONTA
-COMUM de produção (17–21/12/2026).
+FOTO DIRETO DA FONTE + LIMITE DA CONTA COMUM na publicação nova — o caminho
+do bot (montar → publicacao.enviar → saida → banco) com o Telethon FALSO da
+bancada (17–22/12/2026). O protocolo com o Telethon REAL 1.45 (identidade
+nas tentativas internas, updateMessageID, FloodWait, download e upload de
+verdade) está em tests/test_envio_sem_duplicar.py.
 
 O CASO REAL (produção, 17/12/2026 14:32 UTC): a oferta 59384 do Fumotom virou
 o post 47442. O bot baixou a foto da fonte — ⏱ [MIDIA_MS] ms=749
 bytes=29948 tipo=foto — e subiu os mesmos bytes de novo: ⏱ [ENVIO_MS]
-op=publicar ms=399 midia=sim. Em 7 dias: download mediana 125 ms (p99
-2,5 s); envio com foto 478 ms × 163 ms sem foto. A versão de 04/2026 (232
+op=publicar ms=399 midia=sim. Em 11/12–22/12/2026 (876 publicações com foto
+pareadas ao download): download p50 134 ms / p95 743 / p99 1221; envio com
+os bytes p50 465 ms × 160 ms sem foto (195 envios). A versão de 04/2026 (232
 linhas) mandava `send_file(destino, event.message.photo, caption=...)`.
 
-A REGRA DO DONO (conta COMUM, 21/12/2026):
-  · o limite da legenda é o da conta comum, na unidade de cada fonte:
-    caption_length_limit_default (help.getAppConfig, bytes) › caption_length_max
-    (help.getConfig, code points) › 1024 (bytes). Nada de Premium;
+A REGRA DO DONO (conta COMUM, 21–22/12/2026):
+  · o limite da legenda é o da conta comum, em CARACTERES do texto final:
+    caption_length_limit_default (help.getAppConfig) › caption_length_max
+    (help.getConfig) › 1024. Nada de Premium;
   · cabe → UMA mensagem: a foto direto da fonte com a legenda, sem baixar;
     recusada de verdade pelo Telegram, o plano B manda os bytes;
   · não cabe → SÓ o texto, sem baixar a imagem (nunca foto sem legenda +
     texto). 1500 caracteres saem só em texto;
-  · texto > 4096 caracteres (code points) ou 35.000 bytes → partes, sem
-    perder conteúdo nem formatação, e parte aceita nunca sai de novo;
-  · RECUSA × INCERTO: só o erro que o Telegram respondeu (RPCError) prova que
-    nada saiu; queda/prazo = incerto → confere no canal antes de reenviar;
+  · texto acima do limite de mensagem: o Telegram recusa — não há divisão;
+  · ZERO DUPLICADO: cada mensagem tem UMA identidade (random_id) em todas as
+    transmissões (client.identidade_do_envio); o Telegram descarta a cópia.
+    Trocar de requisição (plano B, só texto) só depois de recusa definitiva
+    (400/403) sem transmissão incerta antes. Incerto → procura no canal
+    (achar é a única prova) e repete a MESMA identidade;
   · midia=/midia_chat/prova pela mídia PUBLICADA.
 
-A fronteira fakeada é o Telethon: o cliente (config, envio, leitura do
-canal, download) e o parser de markdown (o real é exercitado em
-tests/test_limites_telegram.py).
+O cliente falso imita o Telegram: registra a identidade de cada envio e
+recusa a cópia (RANDOM_ID_DUPLICATE, 500).
 
   01  REPRODUÇÃO: legenda curta → a foto da fonte direto, com a legenda; ZERO
-      download; ⏱ [ENVIO_MS] foto=direta legenda_max=1024 bytes
-  02  1024 caracteres → foto e legenda; 1025 → só texto (sem baixar); a
-      unidade é a da fonte (app config: bytes; config: code points; 1024)
+      download; ⏱ [ENVIO_MS] foto=direta legenda_max=1024 transmissoes=1
+  02  1024 caracteres → foto e legenda; 1025 → só texto (sem baixar), nas
+      três fontes; acento e emoji contam 1
   03  1500 caracteres → SÓ texto, sem download; midia=nao, midia_chat "" e
       sem prova; foto=omitida_legenda
   04  só a chave de Premium no app config → ignorada; nunca get_me
-  05  texto até 4096 caracteres (inclusive 4096 emojis) → UMA mensagem
-  06  texto acima de 4096 → partes com a formatação, nada some, nada
-      duplica; o post é a 1ª parte; prévia só na 1ª
-  07  bandeiras, keycaps e emojis compostos nos pontos de corte
-  08  acentos/emojis: o tamanho é o do texto FINAL na unidade da fonte
-  09  FloodWait na foto → espera e publica UMA vez, sem baixar
-  10  FloodWait no texto único → UMA mensagem
-  11  FloodWait no meio das partes → a parte aceita não sai de novo
-  12  parte recusada nas 3 tentativas → TEXTO_INCOMPLETO, post pela 1ª
-  13  TIMEOUT DEPOIS de o Telegram aceitar a foto → confere, acha, NÃO
-      reenvia, sem plano B; post registrado com a foto
-  14  queda ANTES de aceitar a foto → confere, não acha, manda de novo a foto
-      direto (não o plano B) — uma mensagem
-  15  timeout depois de aceitar a 2ª parte do texto → confere, segue da 3ª
-  16  sem conseguir conferir → NÃO reenvia (nada duplicado) e avisa
-  17  recusa efetiva da foto (RPC) → plano B: baixa uma vez, bytes + legenda
-  18  o Telegram recusa a LEGENDA (MEDIA_CAPTION_TOO_LONG) → só texto, sem
+  05  texto até 4096 caracteres → UMA mensagem, o envio de sempre
+  06  texto acima de 4096 → não é dividido: o Telegram recusa, nada no canal
+  07  o tamanho é o do texto FINAL, em caracteres
+  08  FloodWait na foto → espera e publica UMA vez, a mesma identidade
+  09  FloodWait no texto → UMA mensagem, a mesma identidade
+  10  TIMEOUT DEPOIS de o Telegram aceitar a foto → procura, acha, NÃO
+      transmite de novo, sem plano B; post registrado com a foto
+  11  queda ANTES de aceitar → procura, não acha, a MESMA identidade de novo
+      (a foto direta, não o plano B) — uma mensagem
+  12  sem conseguir ler o canal → a MESMA identidade de novo: o Telegram
+      descarta a cópia; uma mensagem, nada registrado, aviso
+  13  recusa efetiva da foto (400) → plano B: baixa uma vez, bytes + legenda,
+      OUTRA identidade
+  14  o Telegram recusa a LEGENDA (MEDIA_CAPTION_TOO_LONG) → só texto, sem
       plano B e sem download
-  19  recusada e download falho → só texto (sem_imagem)
-  20  bytes também recusados → só texto (recusada); nunca foto sem legenda
-  21  mídia que não vai direto (protegida, pequena, documento, vazia,
+  15  recusada e download falho → só texto (sem_imagem)
+  16  bytes também recusados → só texto (recusada); nunca foto sem legenda
+  17  mídia que não vai direto (protegida, pequena, documento, vazia,
       temporária): bytes quando cabe; texto longo → só texto, SEM baixar
-  22  nova tentativa: não baixa de novo nem insiste na referência recusada
-  23  TROCA de imagem (Portão A) → continua baixando e editando com bytes
-  24  edição que receba uma FotoDaFonte → vira os bytes do plano B
-  25  SUBSTITUIÇÃO (troca) → o caminho de bytes de sempre, inalterado
-  26  EXCEÇÃO CONHECIDA (inalterada, documentada): post que nasceu só texto
-      recebe a foto depois pelo fluxo antigo de troca — com texto longo, a
-      substituição de sempre sai foto sem legenda + texto
-  27  foto_referenciavel
-  28  ESTRUTURA (nada de Premium nem get_me; Portões; caminhos)
-  29  FotoDaFonte: sempre verdadeira, baixa uma vez, aceita foto None
-  30  RENASCER (publicação nova) → foto direto
-  31  a conferência não confunde mensagem antiga, só texto ou de outro
+  18  nova tentativa do plano B: a mesma identidade, sem baixar de novo nem
+      voltar à referência
+  19  recusa DEPOIS de uma transmissão incerta não troca de plano
+  20  TROCA de imagem (Portão A) → continua baixando e editando com bytes
+  21  edição que receba uma FotoDaFonte → vira os bytes do plano B
+  22  SUBSTITUIÇÃO (troca) → o caminho de bytes de sempre, inalterado, sem
+      identidade
+  23  EXCEÇÃO CONHECIDA (inalterada, documentada): post que nasceu só texto
+      recebe a foto depois pelo fluxo antigo de troca
+  24  foto_referenciavel
+  25  ESTRUTURA (nada de Premium nem get_me; Portões; caminhos; sem divisão)
+  26  FotoDaFonte: sempre verdadeira, baixa uma vez, aceita foto None
+  27  RENASCER (publicação nova) → foto direto
+  28  a procura no canal não confunde mensagem antiga, só texto, de outro,
+      com outra foto ou — no envio só texto — a mesma com foto
 
 Execução (standalone):  python3 tests/test_foto_direta.py
 """
@@ -110,6 +115,11 @@ FUMOTOM = "-1003"
 FADA = "-1002"
 
 _init_db()
+
+# A espera antes de procurar no canal (2 s em produção) não tem o que medir
+# aqui: o cliente falso responde na hora.
+import pipeline.publicacao_aplicadores as _aplicadores             # noqa: E402
+_aplicadores._ESPERA_CONFERIR_S = 0.0
 
 
 def U(t):
@@ -255,31 +265,43 @@ def foto_da_mensagem(ident=9001, sizes="padrao", noforwards=False, ttl=None):
 # ─────────────────────────────────────────────────────────────────
 # Cliente Telegram fakeado
 # ─────────────────────────────────────────────────────────────────
+# O `code` é o do Telethon real (BadRequestError = 400; ServerError = 500):
+# é por ele que pipeline.saida separa a recusa definitiva do incerto.
 class ChatForwardsRestrictedError(RPCError):
     """O Telegram recusa reaproveitar a mídia (ex.: conteúdo protegido)."""
+    code = 400
 
 
 class MediaCaptionTooLongError(RPCError):
     """O Telegram diz que a legenda passa do limite."""
+    code = 400
 
 
 class PhotoInvalidError(RPCError):
     """O Telegram recusa a foto (bytes)."""
+    code = 400
 
 
 class MessageTooLongError(RPCError):
     """O Telegram recusa o texto."""
+    code = 400
 
 
 class MediaNewInvalidError(RPCError):
     """O Telegram não deixa pôr mídia numa mensagem que nasceu só texto."""
+    code = 400
+
+
+class RandomIdDuplicateError(RPCError):
+    """A mesma identidade de novo: o Telegram não cria a cópia."""
+    code = 500
 
 
 class MsgFake:
-    def __init__(self, ident, com_midia, message=""):
+    def __init__(self, ident, com_midia, message="", foto_id=777):
         self.id = ident
         self.message = message
-        self.media = (MessageMediaPhoto(photo=types.SimpleNamespace(id=777))
+        self.media = (MessageMediaPhoto(photo=types.SimpleNamespace(id=foto_id))
                       if com_midia else None)
         self.date = datetime.now(timezone.utc)
         self.out = True
@@ -317,6 +339,8 @@ class ClienteFake:
         self.incerto_texto_apos_em = set(incerto_texto_apos_em)
         self.falha_leitura = falha_leitura
         self.recusar_midia_em_texto = recusar_midia_em_texto
+        self.identidades = []        # (file|texto, random_id) de cada envio tentado
+        self.por_identidade = {}     # random_id → a mensagem que ela criou
 
     @property
     def no_ar(self):
@@ -340,11 +364,24 @@ class ClienteFake:
             return types.SimpleNamespace(caption_length_max=self.config_max)
         raise AssertionError(nome)
 
-    async def get_messages(self, dest, limit=None, ids=None):
+    async def get_messages(self, dest, limit=None, ids=None, offset_date=None, reverse=False):
         self.leituras += 1
         if self.falha_leitura:
             raise ConnectionError("sem leitura")
+        if offset_date is not None and reverse:
+            return [m for m in self.msgs if m.date >= offset_date][:limit]
         return list(reversed(self.msgs))[:limit]
+
+    def _identidade(self, tipo):
+        ident = modulo_client._IDENTIDADE.get()
+        rid = ident.random_id if ident is not None else None
+        self.identidades.append((tipo, rid))
+        return rid
+
+    def _nova(self, rid):
+        """O Telegram descarta a cópia: a identidade que já criou mensagem."""
+        if rid is not None and rid in self.por_identidade:
+            raise RandomIdDuplicateError("RANDOM_ID_DUPLICATE")
 
     async def download_media(self, media, file=None):
         self.downloads += 1
@@ -360,14 +397,17 @@ class ClienteFake:
             return "ref"
         return img.getbuffer().nbytes if hasattr(img, "getbuffer") else repr(img)
 
-    def _publicar(self, com_midia, texto):
-        m = MsgFake(next(_IDS), com_midia, texto)
+    def _publicar(self, com_midia, texto, rid=None, foto_id=777):
+        m = MsgFake(next(_IDS), com_midia, texto, foto_id=foto_id)
         self.msgs.append(m)
+        if rid is not None:
+            self.por_identidade[rid] = m
         return m
 
     async def send_file(self, dest, img, caption=None, parse_mode=None, force_document=False):
         o_que = self._o_que(img)
         self.tentativas_file.append((o_que, caption))
+        rid = self._identidade("file")
         plano = _md_parse(caption)[0] if caption else ""
         if o_que == "ref" and self.flood_referencia:
             self.flood_referencia -= 1
@@ -384,7 +424,8 @@ class ClienteFake:
         if self.incerto_file_antes:
             self.incerto_file_antes -= 1
             raise ConnectionError("caiu antes")
-        m = self._publicar(True, plano)
+        self._nova(rid)
+        m = self._publicar(True, plano, rid, foto_id=img.id if o_que == "ref" else 777)
         if self.incerto_file_apos:
             self.incerto_file_apos -= 1
             raise asyncio.TimeoutError()
@@ -394,12 +435,16 @@ class ClienteFake:
                            formatting_entities=None):
         self.tentativas_texto.append((texto, parse_mode, link_preview, formatting_entities))
         n = len(self.tentativas_texto)
+        rid = self._identidade("texto")
         if n in self.flood_texto_em:
             raise FloodWaitError(0)
         if n in self.recusar_texto_em:
             raise MessageTooLongError("MESSAGE_TOO_LONG")
         plano = _md_parse(texto)[0] if parse_mode == "md" else texto
-        m = self._publicar(False, plano)
+        if len(plano) > 4096:
+            raise MessageTooLongError("MESSAGE_TOO_LONG")
+        self._nova(rid)
+        m = self._publicar(False, plano, rid)
         if n in self.incerto_texto_apos_em:
             raise asyncio.TimeoutError()
         return m
@@ -533,7 +578,7 @@ def publicar_direto(c, texto, img_fn):
                                                envio=envio), envio
             except (saida.EnvioIncerto, FloodWaitError):
                 continue
-        return None, envio
+        return await saida.conferir_envio(envio, canal=canais.PRINCIPAL), envio
     with Captura("SISTEMA", "ENVIO") as cap:
         msg, envio = cenario(corpo)
     return msg, envio, cap
@@ -544,7 +589,7 @@ def foto_nova(c, ident=1):
 
 
 # ══════════════════════════════════════════════════════════════════
-# 01–08 — o limite da conta comum e o texto
+# 01–07 — o limite da conta comum e o texto
 # ══════════════════════════════════════════════════════════════════
 def test_01_reproducao_legenda_curta_vai_direto(r: Resultado):
     c = instalar(ClienteFake())
@@ -556,14 +601,15 @@ def test_01_reproducao_legenda_curta_vai_direto(r: Resultado):
             str(c.tentativas_file))
     r.check(c.tentativas_file[0][1] and "Air Fryer" in c.tentativas_file[0][1], "01.com_a_legenda")
     r.check(c.tentativas_texto == [] and len(c.msgs) == 1, "01.uma_mensagem")
+    r.check(c.identidades[0][1] is not None, "01.com_identidade", str(c.identidades))
     dest = c.msgs[0].id
     r.check(db_get_post(dest)["midia_chat"] == FUMOTOM, "01.midia_chat")
     r.check(g.midia_aceita_get(dest) == "photo:59384", "01.prova_de_midia")
     env = envio_ms(cap)
     r.check(campo(env, "midia") == "sim" and campo(env, "foto") == "direta"
-            and campo(env, "legenda_max") == "1024" and campo(env, "legenda_unidade") == "bytes_utf8"
-            and campo(env, "partes") == "0", "01.medicao", env)
-    r.check(cap.com("🧾 [LIMITE_LEGENDA]") == ["🧾 [LIMITE_LEGENDA] limite=1024 unidade=bytes_utf8 "
+            and campo(env, "legenda_max") == "1024" and campo(env, "transmissoes") == "1",
+            "01.medicao", env)
+    r.check(cap.com("🧾 [LIMITE_LEGENDA]") == ["🧾 [LIMITE_LEGENDA] limite=1024 unidade=caracteres "
                                                "fonte=app_config"], "01.limite", str(cap.com("🧾")))
     r.check("get_me" not in c.chamadas and c.chamadas == ["GetAppConfigRequest"],
             "01.so_o_app_config", str(c.chamadas))
@@ -572,25 +618,17 @@ def test_01_reproducao_legenda_curta_vai_direto(r: Resultado):
 def test_02_1024_vai_com_foto_1025_so_texto(r: Resultado):
     for nome, app, cfg in (("app_config", _PADRAO_APP, None), ("config", None, 1024),
                            ("padrao", None, None)):
-        c = instalar(ClienteFake(app=app, config_max=cfg))
-        _, envio, _ = publicar_direto(c, "a" * 1024, foto_nova(c))
-        r.check(envio.foto == "direta" and len(c.msgs) == 1 and c.msgs[0].media,
-                f"02.{nome}.1024_foto_e_legenda", f"{envio.foto} {c.no_ar[:1]}")
-        c = instalar(ClienteFake(app=app, config_max=cfg))
-        _, envio, _ = publicar_direto(c, "a" * 1025, foto_nova(c))
-        r.check(envio.foto == "omitida_legenda" and c.tentativas_file == []
-                and [k for _, k, _ in c.no_ar] == ["texto"] and c.downloads == 0,
-                f"02.{nome}.1025_so_texto_sem_baixar", f"{envio.foto} {c.tentativas_file} {c.downloads}")
-    # a unidade é a da FONTE: app config em bytes (512 "ç" = 1024 bytes cabe;
-    # 513 não); config em code points (1024 "ç" cabe; 1025 não); 1024 em bytes
-    casos = [("app_config", _PADRAO_APP, None, 512, True), ("app_config", _PADRAO_APP, None, 513, False),
-             ("config", None, 1024, 1024, True), ("config", None, 1024, 1025, False),
-             ("padrao", None, None, 512, True), ("padrao", None, None, 513, False)]
-    for nome, app, cfg, k, vai in casos:
-        c = instalar(ClienteFake(app=app, config_max=cfg))
-        _, envio, _ = publicar_direto(c, "ç" * k, foto_nova(c))
-        r.check((envio.foto == "direta") is vai, f"02.{nome}.{k}_cedilhas",
-                f"{envio.foto} limite={envio.limite}")
+        for letra in ("a", "ç", "😀"):
+            c = instalar(ClienteFake(app=app, config_max=cfg))
+            _, envio, _ = publicar_direto(c, letra * 1024, foto_nova(c))
+            r.check(envio.foto == "direta" and len(c.msgs) == 1 and c.msgs[0].media,
+                    f"02.{nome}.{letra}.1024_foto_e_legenda", f"{envio.foto} {c.no_ar[:1]}")
+            c = instalar(ClienteFake(app=app, config_max=cfg))
+            _, envio, _ = publicar_direto(c, letra * 1025, foto_nova(c))
+            r.check(envio.foto == "omitida_legenda" and c.tentativas_file == []
+                    and [k for _, k, _ in c.no_ar] == ["texto"] and c.downloads == 0,
+                    f"02.{nome}.{letra}.1025_so_texto_sem_baixar",
+                    f"{envio.foto} {c.tentativas_file} {c.downloads}")
 
 
 def test_03_1500_caracteres_so_texto(r: Resultado):
@@ -602,22 +640,22 @@ def test_03_1500_caracteres_so_texto(r: Resultado):
     r.check(c.tentativas_file == [] and c.downloads == 0, "03.sem_foto_e_sem_download",
             f"{c.tentativas_file} downloads={c.downloads}")
     r.check([k for _, k, _ in c.no_ar] == ["texto"], "03.uma_mensagem_de_texto", str(c.no_ar)[:120])
-    r.check(c.tentativas_texto[0][1] == "md" and c.tentativas_texto[0][3] is None,
-            "03.envio_de_sempre")
+    r.check(c.tentativas_texto[0][1] == "md" and c.tentativas_texto[0][2] is True
+            and c.tentativas_texto[0][3] is None, "03.envio_de_sempre")
     dest = c.msgs[0].id
     r.check(db_get_post(dest)["midia_chat"] == "" and g.midia_aceita_get(dest) == "",
             "03.sem_midia_no_estado")
     env = envio_ms(cap)
     r.check(campo(env, "midia") == "nao" and campo(env, "foto") == "omitida_legenda"
-            and campo(env, "legenda_max") == "1024" and int(campo(env, "legenda")) > 1024
-            and campo(env, "partes") == "1", "03.medicao", env)
+            and campo(env, "legenda_max") == "1024" and int(campo(env, "legenda")) > 1024,
+            "03.medicao", env)
     r.check(len(cap.com("[FOTO_OMITIDA_LEGENDA]")) == 1, "03.aviso")
 
 
 def test_04_nada_de_premium(r: Resultado):
     c = instalar(ClienteFake(app={"caption_length_limit_premium": 4096}, config_max=1024))
     _, envio, cap = publicar_direto(c, "a" * 1500, foto_nova(c))
-    r.check(envio.limite == (1024, "codepoints", "config") and envio.foto == "omitida_legenda",
+    r.check(envio.limite == (1024, "config") and envio.foto == "omitida_legenda",
             "04.chave_premium_ignorada", f"{envio.limite} {envio.foto}")
     r.check("get_me" not in c.chamadas, "04.nunca_get_me", str(c.chamadas))
 
@@ -626,223 +664,157 @@ def test_05_texto_ate_4096_caracteres_uma_mensagem(r: Resultado):
     for nome, texto in (("ascii", "x" * 4096), ("emojis", "😀" * 4096), ("cedilhas", "ç" * 4096)):
         c = instalar(ClienteFake())
         msg, envio, _ = publicar_direto(c, texto, None)
-        r.check(c.tentativas_texto == [(texto, "md", True, None)] and envio.aceitas == 1,
-                f"05.{nome}.uma_mensagem", str([(len(t), p) for t, p, *_ in c.tentativas_texto]))
+        r.check(c.tentativas_texto == [(texto, "md", True, None)] and msg is not None
+                and len(c.msgs) == 1, f"05.{nome}.uma_mensagem",
+                str([(len(t), p) for t, p, *_ in c.tentativas_texto]))
     r.check(c.chamadas == [], "05.sem_consulta_sem_imagem")
 
 
-def test_06_texto_acima_de_4096_dividido_sem_perda_nem_duplicata(r: Resultado):
-    linhas = [f"**Oferta {i} ção** preço R$ {i},90 cupom `CUPOM{i}` 😀 https://leoind.com.br/c{i}"
-              for i in range(90)]
-    texto = "\n".join(linhas)
+def test_06_texto_acima_de_4096_nao_e_dividido(r: Resultado):
+    """Nos 13.280 posts do canal (02/11–17/12/2026) o maior texto teve 1.999
+    caracteres; um post em partes teria a mensagem do post diferente do texto
+    registrado. O Telegram recusa (MESSAGE_TOO_LONG): nada sai, nada fica
+    pela metade."""
     c = instalar(ClienteFake())
-    with Captura("SISTEMA", "ENVIO") as cap:
-        n = norm(None, texto=texto)
-        out = {}
-
-        async def corpo():
-            montada = await montar(n)
-            out["texto"] = montada.texto
-            return await enviar(montada, n, enr=derivar(n), is_edit=False)
-        ok = cenario(corpo)
-    plano_post, ents_post = _md_parse(out["texto"])
-    r.check(len(plano_post) > 4096, "06.passa_de_4096", str(len(plano_post)))
-    partes = c.tentativas_texto
-    r.check(ok is True and len(partes) >= 2, "06.dividiu", str(len(partes)))
-    r.check(all(len(t) <= 4096 and len(t.encode()) <= 35000 for t, *_ in partes),
-            "06.cada_parte_no_limite", str([len(t) for t, *_ in partes]))
-    r.check(all(p is None and e is not None for _, p, _, e in partes), "06.formatacao_por_entidades")
-    r.check([lp for _, _, lp, _ in partes] == [True] + [False] * (len(partes) - 1), "06.previa_so_na_1a")
-    r.check(len({t for t, *_ in partes}) == len(partes) == len(c.msgs), "06.nada_duplicado")
-    r.check("".join("".join(t.split()) for t, *_ in partes) == "".join(plano_post.split()),
-            "06.nada_some")
-
-    def marcados(pares):
-        out = []
-        for t, ents_ in pares:
-            b = t.encode("utf-16-le")
-            for e in ents_:
-                out.append((type(e).__name__,
-                            b[e.offset * 2:(e.offset + e.length) * 2].decode("utf-16-le")))
-        return out
-    r.check(marcados([(t, e) for t, _, _, e in partes]) == marcados([(plano_post, ents_post)]),
-            "06.formatacao_preservada")
-    r.check(all(0 <= e.offset and e.offset + e.length <= U(t) for t, _, _, es in partes for e in es),
-            "06.entidades_em_utf16_dentro_da_parte")
-    dest = c.msgs[0].id
-    r.check(db_get_post(dest) is not None, "06.post_e_a_1a_parte")
-    env = envio_ms(cap)
-    r.check(campo(env, "partes") == str(len(partes)) and campo(env, "midia") == "nao", "06.medicao", env)
-    r.check(cap.com("[TEXTO_PARTES]") == [f"✂️ [TEXTO_PARTES] dest={dest} partes={[m.id for m in c.msgs]}"],
-            "06.partes_rastreaveis", str(cap.com("[TEXTO_PARTES]")))
+    ok, cap, final = publicar(norm(None, texto=longo(4300)))
+    r.check(len(_md_parse(final)[0]) > 4096, "06.passa_de_4096")
+    r.check(ok is False and c.msgs == [], "06.nada_no_canal", str(c.no_ar)[:120])
+    r.check(c.tentativas_texto and all(len(t) > 4096 and e is None for t, _, _, e in c.tentativas_texto),
+            "06.sempre_o_texto_inteiro", str([len(t) for t, *_ in c.tentativas_texto]))
+    r.check(not any("TEXTO_PARTES" in lin or "TEXTO_DIVIDIDO" in lin for lin in cap.linhas),
+            "06.sem_partes")
 
 
-def test_07_bandeiras_e_emojis_compostos_no_corte(r: Resultado):
-    casos = [("bandeiras", "🇧🇷", 2500), ("keycaps", "1\ufe0f\u20e3", 1500),
-             ("familia", "👨\u200d👩\u200d👧", 900), ("tom_de_pele", "👍🏽", 2100)]
-    for nome, seq, k in casos:
-        texto = "x" + seq * k                 # sem espaço: o corte é entre caracteres
-        c = instalar(ClienteFake())
-        _, envio, _ = publicar_direto(c, texto, None)
-        partes = [t for t, *_ in c.tentativas_texto]
-        corpo = [p[1:] if i == 0 else p for i, p in enumerate(partes)]
-        r.check(len(partes) >= 2 and "".join(partes) == texto, f"07.{nome}.nada_some",
-                str([len(p) for p in partes]))
-        r.check(all(cp == seq * (len(cp) // len(seq)) for cp in corpo), f"07.{nome}.inteiros",
-                str([(repr(cp[:3]), repr(cp[-3:])) for cp in corpo])[:160])
-
-
-def test_08_tamanho_do_texto_final_na_unidade_da_fonte(r: Resultado):
-    # 700 letras + 100 emojis = 800 caracteres e 1100 bytes: app config
-    # (bytes) → só texto; config (code points) → foto e legenda
+def test_07_tamanho_do_texto_final_em_caracteres(r: Resultado):
+    # 700 letras + 100 emojis = 800 caracteres (1100 bytes, 900 UTF-16): cabe
     texto = "a" * 700 + "😀" * 100
-    c = instalar(ClienteFake())
-    _, envio, _ = publicar_direto(c, texto, foto_nova(c))
-    r.check(envio.legenda_tam == 1100 and envio.foto == "omitida_legenda", "08.bytes",
-            f"{envio.legenda_tam} {envio.foto}")
-    c = instalar(ClienteFake(app=None, config_max=1024))
-    _, envio, _ = publicar_direto(c, texto, foto_nova(c))
-    r.check(envio.legenda_tam == 800 and envio.foto == "direta", "08.codepoints",
-            f"{envio.legenda_tam} {envio.foto}")
+    for nome, app, cfg in (("app_config", _PADRAO_APP, None), ("config", None, 1024),
+                           ("padrao", None, None)):
+        c = instalar(ClienteFake(app=app, config_max=cfg))
+        _, envio, _ = publicar_direto(c, texto, foto_nova(c))
+        r.check(envio.legenda_tam == 800 and envio.foto == "direta", f"07.{nome}.caracteres",
+                f"{envio.legenda_tam} {envio.foto}")
     # o MARKDOWN cru passa de 1024, o texto FINAL não: vai com foto
-    final = ("Título ção 😀 " * 52).strip()
+    final = ("Título ção 😀 " * 75).strip()
     cru = "[" + final + "](https://exemplo.com/" + "a" * 60 + ")"
-    r.check(len(final.encode()) <= 1024 < len(cru.encode()), "08.cenario")
+    r.check(len(final) <= 1024 < len(cru), "07.cenario", f"{len(final)} {len(cru)}")
     c = instalar(ClienteFake())
     _, envio, _ = publicar_direto(c, cru, foto_nova(c, 9))
-    r.check(envio.legenda_tam == len(final.encode()) and envio.foto == "direta",
-            "08.mede_o_texto_final", f"{envio.legenda_tam} {envio.foto}")
+    r.check(envio.legenda_tam == len(final) and envio.foto == "direta",
+            "07.mede_o_texto_final", f"{envio.legenda_tam} {envio.foto}")
 
 
 # ══════════════════════════════════════════════════════════════════
-# 09–16 — FloodWait, novas tentativas e o resultado INCERTO
+# 08–12 — FloodWait, novas tentativas e o resultado INCERTO
 # ══════════════════════════════════════════════════════════════════
-def test_09_floodwait_na_foto_publica_uma_vez(r: Resultado):
+def _uma_identidade(c, tipo="file"):
+    ids = [rid for t, rid in c.identidades if t == tipo]
+    return bool(ids) and None not in ids and len(set(ids)) == 1
+
+
+def test_08_floodwait_na_foto_publica_uma_vez(r: Resultado):
     c = instalar(ClienteFake(flood_referencia=1))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61009)))
-    r.check(ok is True and [o for o, _ in c.tentativas_file] == ["ref", "ref"], "09.foto_direta_2x",
+    r.check(ok is True and [o for o, _ in c.tentativas_file] == ["ref", "ref"], "08.foto_direta_2x",
             str(c.tentativas_file))
-    r.check(len(c.msgs) == 1 and c.downloads == 0, "09.uma_no_canal_sem_download")
-    r.check(campo(envio_ms(cap), "tentativas") == "2", "09.medicao")
+    r.check(_uma_identidade(c), "08.a_mesma_identidade", str(c.identidades))
+    r.check(len(c.msgs) == 1 and c.downloads == 0, "08.uma_no_canal_sem_download")
+    r.check(campo(envio_ms(cap), "tentativas") == "2" and len(cap.com("[ENVIO_FLOOD]")) == 1,
+            "08.medicao", envio_ms(cap))
 
 
-def test_10_floodwait_no_texto_unico(r: Resultado):
+def test_09_floodwait_no_texto_unico(r: Resultado):
     c = instalar(ClienteFake(flood_texto_em={1}))
     ok, _, _ = publicar(norm(None, texto="Cupom de 10% na loja toda"))
-    r.check(ok is True and len(c.msgs) == 1 and len(c.tentativas_texto) == 2, "10.uma_mensagem")
+    r.check(ok is True and len(c.msgs) == 1 and len(c.tentativas_texto) == 2, "09.uma_mensagem")
+    r.check(_uma_identidade(c, "texto"), "09.a_mesma_identidade", str(c.identidades))
 
 
-def test_11_floodwait_no_meio_das_partes_nao_reenvia(r: Resultado):
-    texto = "\n".join(f"Linha {i} " + "z" * 80 for i in range(120))   # ~10.900 caracteres
-    c = instalar(ClienteFake(flood_texto_em={2}))
-    ok, _, final = publicar(norm(None, texto=texto))
-    no_ar = [t for _, _, t in c.no_ar]
-    r.check(ok is True and len(no_ar) >= 3 and len(set(no_ar)) == len(no_ar), "11.sem_duplicata")
-    r.check(len(c.tentativas_texto) == len(no_ar) + 1, "11.so_a_do_flood_repetiu")
-    r.check("".join("".join(t.split()) for t in no_ar) == "".join(_md_parse(final)[0].split()),
-            "11.tudo_na_ordem")
-
-
-def test_12_parte_recusada_registra_pela_1a(r: Resultado):
-    texto = "\n".join(f"Item {i} " + "w" * 80 for i in range(120))
-    c = instalar(ClienteFake(recusar_texto_em={2, 3, 4}))
-    ok, cap, _ = publicar(norm(None, texto=texto))
-    r.check(len(c.msgs) == 1 and ok is True and db_get_post(c.msgs[0].id) is not None,
-            "12.post_pela_1a")
-    inc = cap.com("[TEXTO_INCOMPLETO]")
-    r.check(len(inc) == 1 and "partes=1/" in inc[0], "12.aviso", str(inc))
-
-
-def test_13_timeout_depois_de_aceitar_a_foto_nao_duplica(r: Resultado):
+def test_10_timeout_depois_de_aceitar_a_foto_nao_duplica(r: Resultado):
     c = instalar(ClienteFake(incerto_file_apos=1))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61013)))
-    r.check(ok is True and len(c.msgs) == 1, "13.uma_no_canal", str(c.no_ar))
+    r.check(ok is True and len(c.msgs) == 1, "10.uma_no_canal", str(c.no_ar))
     r.check([o for o, _ in c.tentativas_file] == ["ref"] and c.downloads == 0,
-            "13.nem_reenvio_nem_plano_b", f"{c.tentativas_file} downloads={c.downloads}")
-    r.check(c.leituras == 1, "13.conferiu_no_canal")
+            "10.nem_reenvio_nem_plano_b", f"{c.tentativas_file} downloads={c.downloads}")
+    r.check(c.leituras == 1, "10.procurou_no_canal")
     dest = c.msgs[0].id
     r.check(db_get_post(dest)["midia_chat"] == FUMOTOM and g.midia_aceita_get(dest) == "photo:61013",
-            "13.registrado_com_a_foto")
+            "10.registrado_com_a_foto")
     r.check(len(cap.com("[ENVIO_INCERTO]")) == 1 and len(cap.com("[ENVIO_CONFERIDO]")) == 1
-            and "saiu" in cap.com("[ENVIO_CONFERIDO]")[0], "13.logs")
+            and "está no canal" in cap.com("[ENVIO_CONFERIDO]")[0], "10.logs")
     r.check(campo(envio_ms(cap), "foto") == "direta" and campo(envio_ms(cap), "midia") == "sim",
-            "13.medicao", envio_ms(cap))
+            "10.medicao", envio_ms(cap))
 
 
-def test_14_queda_antes_de_aceitar_manda_a_foto_direta_de_novo(r: Resultado):
+def test_11_queda_antes_de_aceitar_a_mesma_identidade_de_novo(r: Resultado):
     c = instalar(ClienteFake(incerto_file_antes=1))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61014)))
-    r.check(ok is True and len(c.msgs) == 1 and c.msgs[0].media, "14.uma_com_foto", str(c.no_ar))
+    r.check(ok is True and len(c.msgs) == 1 and c.msgs[0].media, "11.uma_com_foto", str(c.no_ar))
     r.check([o for o, _ in c.tentativas_file] == ["ref", "ref"] and c.downloads == 0,
-            "14.de_novo_a_direta_nao_o_plano_b", str(c.tentativas_file))
-    r.check("não saiu" in " ".join(cap.com("[ENVIO_CONFERIDO]")), "14.conferiu_nao_saiu")
+            "11.de_novo_a_direta_nao_o_plano_b", str(c.tentativas_file))
+    r.check(_uma_identidade(c), "11.a_mesma_identidade", str(c.identidades))
+    r.check("não achado" in " ".join(cap.com("[ENVIO_CONFERIDO]")), "11.procurou_nao_achou")
 
 
-def test_15_timeout_depois_de_aceitar_a_2a_parte(r: Resultado):
-    texto = "\n".join(f"Parte {i} " + "q" * 80 for i in range(120))
-    c = instalar(ClienteFake(incerto_texto_apos_em={2}))
-    ok, _, final = publicar(norm(None, texto=texto))
-    no_ar = [t for _, _, t in c.no_ar]
-    r.check(ok is True and len(set(no_ar)) == len(no_ar) == len(c.tentativas_texto),
-            "15.nenhuma_parte_repetida", f"{len(no_ar)} no ar, {len(c.tentativas_texto)} envios")
-    r.check("".join("".join(t.split()) for t in no_ar) == "".join(_md_parse(final)[0].split()),
-            "15.tudo_na_ordem")
-
-
-def test_16_sem_conferir_nao_reenvia(r: Resultado):
+def test_12_sem_conseguir_ler_o_canal_a_mesma_identidade(r: Resultado):
     c = instalar(ClienteFake(incerto_file_apos=1, falha_leitura=True))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61016)))
-    r.check(len(c.msgs) == 1 and [o for o, _ in c.tentativas_file] == ["ref"]
-            and c.tentativas_texto == [] and c.downloads == 0, "16.nada_duplicado",
-            f"{c.no_ar} {c.tentativas_file}")
-    r.check(ok is False and db_get_post(c.msgs[0].id) is None, "16.nao_registra_o_que_nao_conferiu")
-    r.check(any("não deu para conferir em" in lin for lin in cap.com("[ENVIO_INCERTO]")),
-            "16.aviso_final", str(cap.com("[ENVIO_INCERTO]")))
+    r.check(len(c.msgs) == 1 and c.tentativas_texto == [] and c.downloads == 0,
+            "12.nada_duplicado", f"{c.no_ar} {c.tentativas_file}")
+    r.check(len(c.tentativas_file) == 3 and _uma_identidade(c), "12.a_copia_com_a_mesma_identidade",
+            str(c.identidades))
+    r.check(ok is False and db_get_post(c.msgs[0].id) is None, "12.nao_registra_o_que_nao_achou")
+    r.check(any("sem confirmação" in lin for lin in cap.com("[ENVIO_INCERTO]")),
+            "12.aviso_final", str(cap.com("[ENVIO_INCERTO]")))
+    r.check(campo(envio_ms(cap), "resultado") == "incerto", "12.medicao", envio_ms(cap))
 
 
 # ══════════════════════════════════════════════════════════════════
-# 17–22 — recusas, plano B e o caminho de sempre
+# 13–19 — recusas, plano B e o caminho de sempre
 # ══════════════════════════════════════════════════════════════════
-def test_17_recusa_efetiva_plano_b(r: Resultado):
+def test_13_recusa_efetiva_plano_b(r: Resultado):
     c = instalar(ClienteFake(recusar_referencia=1))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61017)))
-    r.check(ok is True and [o for o, _ in c.tentativas_file] == ["ref", 4096], "17.ref_depois_bytes",
+    r.check(ok is True and [o for o, _ in c.tentativas_file] == ["ref", 4096], "13.ref_depois_bytes",
             str(c.tentativas_file))
-    r.check(c.tentativas_file[1][1] and "Air Fryer" in c.tentativas_file[1][1], "17.bytes_com_legenda")
-    r.check(c.downloads == 1 and len(c.msgs) == 1 and c.leituras == 0, "17.sem_conferir_recusa_e_certa")
+    r.check(c.tentativas_file[1][1] and "Air Fryer" in c.tentativas_file[1][1], "13.bytes_com_legenda")
+    r.check(c.downloads == 1 and len(c.msgs) == 1 and c.leituras == 0, "13.sem_procurar_recusa_e_certa")
+    ids = [rid for _, rid in c.identidades]
+    r.check(len(ids) == 2 and ids[0] != ids[1], "13.plano_b_outra_identidade", str(ids))
     dest = c.msgs[0].id
     r.check(g.midia_aceita_get(dest) == "photo:61017" and db_get_post(dest)["midia_chat"] == FUMOTOM,
-            "17.prova_e_midia_chat")
-    r.check(campo(envio_ms(cap), "foto") == "baixada", "17.medicao")
+            "13.prova_e_midia_chat")
+    r.check(campo(envio_ms(cap), "foto") == "baixada", "13.medicao")
 
 
-def test_18_legenda_recusada_pelo_telegram_so_texto(r: Resultado):
+def test_14_legenda_recusada_pelo_telegram_so_texto(r: Resultado):
     c = instalar(ClienteFake(legenda_longa=1))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61018)))
-    r.check(ok is True and [k for _, k, _ in c.no_ar] == ["texto"], "18.so_texto", str(c.no_ar))
-    r.check([o for o, _ in c.tentativas_file] == ["ref"] and c.downloads == 0, "18.sem_plano_b")
-    r.check(campo(envio_ms(cap), "foto") == "omitida_legenda", "18.medicao")
+    r.check(ok is True and [k for _, k, _ in c.no_ar] == ["texto"], "14.so_texto", str(c.no_ar))
+    r.check([o for o, _ in c.tentativas_file] == ["ref"] and c.downloads == 0, "14.sem_plano_b")
+    r.check(campo(envio_ms(cap), "foto") == "omitida_legenda", "14.medicao")
 
 
-def test_19_recusada_e_download_falho_so_texto(r: Resultado):
+def test_15_recusada_e_download_falho_so_texto(r: Resultado):
     c = instalar(ClienteFake(recusar_referencia=1, falha_download=True))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61019)))
-    r.check(ok is True and [k for _, k, _ in c.no_ar] == ["texto"], "19.so_texto")
+    r.check(ok is True and [k for _, k, _ in c.no_ar] == ["texto"], "15.so_texto")
     dest = c.msgs[0].id
-    r.check(db_get_post(dest)["midia_chat"] == "" and g.midia_aceita_get(dest) == "", "19.estado")
+    r.check(db_get_post(dest)["midia_chat"] == "" and g.midia_aceita_get(dest) == "", "15.estado")
     r.check(campo(envio_ms(cap), "foto") == "sem_imagem" and campo(envio_ms(cap), "midia") == "nao",
-            "19.medicao")
+            "15.medicao")
 
 
-def test_20_bytes_recusados_so_texto_nunca_foto_sem_legenda(r: Resultado):
+def test_16_bytes_recusados_so_texto_nunca_foto_sem_legenda(r: Resultado):
     c = instalar(ClienteFake(recusar_referencia=1, recusar_bytes=1))
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61020)))
-    r.check(ok is True and [k for _, k, _ in c.no_ar] == ["texto"], "20.so_texto", str(c.no_ar))
-    r.check(all(leg for _, leg in c.tentativas_file), "20.nunca_foto_sem_legenda")
-    r.check(campo(envio_ms(cap), "foto") == "recusada", "20.medicao")
+    r.check(ok is True and [k for _, k, _ in c.no_ar] == ["texto"], "16.so_texto", str(c.no_ar))
+    r.check(all(leg for _, leg in c.tentativas_file), "16.nunca_foto_sem_legenda")
+    r.check(len({rid for _, rid in c.identidades}) == 3, "16.tres_passos_tres_identidades")
+    r.check(campo(envio_ms(cap), "foto") == "recusada", "16.medicao")
 
 
-def test_21_midia_que_nao_vai_direto(r: Resultado):
+def test_17_midia_que_nao_vai_direto(r: Resultado):
     casos = [
         ("protegida", foto_da_mensagem(ident=61021, noforwards=True)),
         ("pequena", foto_da_mensagem(ident=61022, sizes=[PhotoSize(120), PhotoSize(300)])),
@@ -854,18 +826,17 @@ def test_21_midia_que_nao_vai_direto(r: Resultado):
         c = instalar(ClienteFake())
         ok, _, _ = publicar(norm(fonte, midia_key="doc:5" if nome == "documento" else None))
         r.check(ok is True and "ref" not in [o for o, _ in c.tentativas_file] and c.downloads == 1,
-                f"21.{nome}.bytes_quando_cabe", f"{c.tentativas_file} downloads={c.downloads}")
+                f"17.{nome}.bytes_quando_cabe", f"{c.tentativas_file} downloads={c.downloads}")
         c = instalar(ClienteFake())
         ok, _, _ = publicar(norm(fonte, texto=longo(1500),
                                  midia_key="doc:5" if nome == "documento" else None))
         r.check(ok is True and c.downloads == 0 and c.tentativas_file == []
-                and [k for _, k, _ in c.no_ar] == ["texto"], f"21.{nome}.longo_sem_baixar",
+                and [k for _, k, _ in c.no_ar] == ["texto"], f"17.{nome}.longo_sem_baixar",
                 f"downloads={c.downloads} {c.tentativas_file}")
 
-
-def test_22_nova_tentativa_nao_insiste_nem_rebaixa(r: Resultado):
-    # referência recusada; bytes: FloodWait na 1ª → a nova tentativa vai aos
-    # bytes já baixados, sem nova referência
+def test_18_nova_tentativa_do_plano_b_mesma_identidade(r: Resultado):
+    # referência recusada; bytes: FloodWait na 1ª → a nova tentativa repete os
+    # MESMOS bytes, com a MESMA identidade, sem nova referência nem download
     c = instalar(ClienteFake(recusar_referencia=1))
     estado = {"n": 0}
     orig = c.send_file
@@ -875,36 +846,60 @@ def test_22_nova_tentativa_nao_insiste_nem_rebaixa(r: Resultado):
             estado["n"] += 1
             if estado["n"] == 1:
                 c.tentativas_file.append((c._o_que(img), kw.get("caption")))
+                c._identidade("file")
                 raise FloodWaitError(0)
         return await orig(dest, img, **kw)
     c.send_file = send_file
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61024)))
     r.check(ok is True and [o for o, _ in c.tentativas_file] == ["ref", 4096, 4096],
-            "22.sem_insistir_na_referencia", str(c.tentativas_file))
-    r.check(c.downloads == 1 and len(c.msgs) == 1, "22.um_download_uma_mensagem")
+            "18.sem_insistir_na_referencia", str(c.tentativas_file))
+    ids = [rid for _, rid in c.identidades]
+    r.check(len(ids) == 3 and ids[0] != ids[1] and ids[1] == ids[2], "18.bytes_mesma_identidade",
+            str(ids))
+    r.check(c.downloads == 1 and len(c.msgs) == 1, "18.um_download_uma_mensagem")
 
+
+def test_19_recusa_depois_de_incerto_nao_troca_de_plano(r: Resultado):
+    """A 1ª transmissão ficou INCERTA (a conexão caiu); a 2ª, com a mesma
+    identidade, recebe uma recusa (400). A recusa não prova que a 1ª não
+    entrou: nada de plano B, nem de texto, com outra identidade."""
+    c = instalar(ClienteFake())
+    orig = c.send_file
+
+    async def send_file(dest, img, **kw):
+        if len(c.tentativas_file) == 0:
+            c.incerto_file_antes = 1                 # a 1ª: a conexão cai
+        else:
+            c.recusar_referencia = 1                 # as seguintes: 400
+        return await orig(dest, img, **kw)
+    c.send_file = send_file
+    ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61029)))
+    r.check(c.downloads == 0 and c.tentativas_texto == []
+            and all(o == "ref" for o, _ in c.tentativas_file), "19.sem_plano_b_nem_texto",
+            f"{c.tentativas_file} downloads={c.downloads}")
+    r.check(_uma_identidade(c), "19.a_mesma_identidade", str(c.identidades))
+    r.check(ok is False and c.msgs == [], "19.nada_publicado_nada_duplicado")
+    r.check(campo(envio_ms(cap), "resultado") == "incerto", "19.medicao", envio_ms(cap))
 
 # ══════════════════════════════════════════════════════════════════
-# 23–26 — edição, troca e substituição inalteradas (e a exceção conhecida)
+# 20–23 — edição, troca e substituição inalteradas (e a exceção conhecida)
 # ══════════════════════════════════════════════════════════════════
 def _post_vivo(dest, ofertas, score, texto, lider, midia_chat):
     db_registrar_post(dest, ofertas, score, texto, "amazon", lider,
                       time.time() + VIDA_OFERTA_S, 0, midia_chat=midia_chat,
                       score_versao=V_CONTEUDO)
 
-
-def test_23_troca_de_imagem_continua_com_os_bytes(r: Resultado):
+def test_20_troca_de_imagem_continua_com_os_bytes(r: Resultado):
     c = instalar(ClienteFake())
     dest = novo_id()
     oferta = "amazon|B0TROCA1"
     _post_vivo(dest, [oferta], 99, "texto antigo", FADA, "")
     ok, _, _ = publicar(norm(foto_da_mensagem(ident=61025), chat=FADA, oferta=oferta))
-    r.check(ok is True and c.downloads == 1, "23.baixou")
-    r.check([f for _, f in c.edits if f is not None] == [4096], "23.editou_com_bytes", str(c.edits))
-    r.check(c.tentativas_file == [], "23.sem_publicacao_nova")
+    r.check(ok is True and c.downloads == 1, "20.baixou")
+    r.check([f for _, f in c.edits if f is not None] == [4096], "20.editou_com_bytes", str(c.edits))
+    r.check(c.tentativas_file == [], "20.sem_publicacao_nova")
 
-
-def test_24_edicao_com_foto_da_fonte_vira_bytes(r: Resultado):
+def test_21_edicao_com_foto_da_fonte_vira_bytes(r: Resultado):
     async def corpo(c):
         dest = novo_id()
         _post_vivo(dest, [f"amazon|B0ED{dest}"], 5, "t", FADA, FADA)
@@ -912,25 +907,25 @@ def test_24_edicao_com_foto_da_fonte_vira_bytes(r: Resultado):
         return await saida._editar_inner_no_sem(dest, "texto novo", foto, trocar_midia=True)
     c = instalar(ClienteFake())
     res = cenario(lambda: corpo(c))
-    r.check(res.ok and res.midia_aplicada and [f for _, f in c.edits] == [4096], "24.com_bytes",
+    r.check(res.ok and res.midia_aplicada and [f for _, f in c.edits] == [4096], "21.com_bytes",
             str(c.edits))
 
-
-def test_25_substituicao_segue_o_caminho_de_bytes_de_sempre(r: Resultado):
+def test_22_substituicao_segue_o_caminho_de_bytes_de_sempre(r: Resultado):
     async def corpo(c, texto):
         return await saida._enviar_msg_no_sem(texto, io.BytesIO(b"y" * 2048), destino="x")
     c = instalar(ClienteFake())
     cenario(lambda: corpo(c, "curto"))
-    r.check(c.tentativas_file == [(2048, "curto")], "25.curto_com_legenda", str(c.tentativas_file))
+    r.check(c.tentativas_file == [(2048, "curto")], "22.curto_com_legenda", str(c.tentativas_file))
     c = instalar(ClienteFake())
     t = "y" * 1500
     cenario(lambda: corpo(c, t))
     r.check(c.tentativas_file == [(2048, None)] and [x[0] for x in c.tentativas_texto] == [t],
-            "25.longo_como_sempre", f"{c.tentativas_file} {len(c.tentativas_texto)}")
-    r.check(c.chamadas == [], "25.nao_consulta_limite")
+            "22.longo_como_sempre", f"{c.tentativas_file} {len(c.tentativas_texto)}")
+    r.check(c.chamadas == [], "22.nao_consulta_limite")
+    r.check(c.identidades and all(rid is None for _, rid in c.identidades), "22.sem_identidade",
+            str(c.identidades))
 
-
-def test_26_excecao_conhecida_post_so_texto_recebe_foto_pela_troca_antiga(r: Resultado):
+def test_23_excecao_conhecida_post_so_texto_recebe_foto_pela_troca_antiga(r: Resultado):
     """DOCUMENTA a regra de troca, INALTERADA nesta frente. O post que nasceu
     SÓ TEXTO (legenda longa demais) fica com midia_chat "" e vira candidato a
     TROCA/post_sem_midia quando outra fonte traz a mesma oferta com foto. O
@@ -951,48 +946,47 @@ def test_26_excecao_conhecida_post_so_texto_recebe_foto_pela_troca_antiga(r: Res
     ok, _, _ = publicar(norm(foto_da_mensagem(ident=61026), chat=FADA, oferta=oferta, texto=texto))
     primeiro = c.msgs[0].id
     r.check(ok is True and [k for _, k, _ in c.no_ar] == ["texto"]
-            and db_get_post(primeiro)["midia_chat"] == "", "26.nasceu_so_texto")
+            and db_get_post(primeiro)["midia_chat"] == "", "23.nasceu_so_texto")
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61027), chat=FUMOTOM, oferta=oferta, texto=texto))
-    r.check(any("UPGRADE_MIDIA" in lin for lin in cap.linhas), "26a.upgrade_de_midia")
+    r.check(any("UPGRADE_MIDIA" in lin for lin in cap.linhas), "23a.upgrade_de_midia")
     r.check([f for _, f in c.edits] == [4096, None] and c.deletes == []
-            and [k for _, k, _ in c.no_ar] == ["texto"], "26a.foto_recusada_post_segue_texto",
+            and [k for _, k, _ in c.no_ar] == ["texto"], "23a.foto_recusada_post_segue_texto",
             f"edits={c.edits} deletes={c.deletes}")
     r.check(db_get_post(primeiro)["midia_chat"] == FUMOTOM and g.midia_aceita_get(primeiro) == "",
-            "26a.midia_chat_gravado_sem_a_midia_ja_existente")
+            "23a.midia_chat_gravado_sem_a_midia_ja_existente")
     # (b) — pontuação que evolui: a substituição de sempre
     c = instalar(ClienteFake(recusar_midia_em_texto=True))
     oferta = "amazon|B0EXCECAOB"
     post = c._publicar(False, "texto antigo")
     _post_vivo(post.id, [oferta], 0, "texto antigo", FADA, "")
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61028), chat=FUMOTOM, oferta=oferta, texto=texto))
-    r.check(any("SUBSTITU" in lin or "REENVIO_OK" in lin for lin in cap.linhas), "26b.substituiu",
+    r.check(any("SUBSTITU" in lin or "REENVIO_OK" in lin for lin in cap.linhas), "23b.substituiu",
             "\n".join(lin for lin in cap.linhas if "TL" in lin or "SUBST" in lin)[:300])
     r.check(c.deletes == [post.id] and c.tentativas_file == [(4096, None)]
-            and len(c.tentativas_texto) == 1, "26b.foto_sem_legenda_mais_texto",
+            and len(c.tentativas_texto) == 1, "23b.foto_sem_legenda_mais_texto",
             f"deletes={c.deletes} file={c.tentativas_file} texto={len(c.tentativas_texto)}")
 
+# ══════════════════════════════════════════════════════════════════
+# 24–28
+# ══════════════════════════════════════════════════════════════════
 
-# ══════════════════════════════════════════════════════════════════
-# 27–30
-# ══════════════════════════════════════════════════════════════════
-def test_27_foto_referenciavel(r: Resultado):
+def test_24_foto_referenciavel(r: Resultado):
     comum = foto_da_mensagem(ident=1)
-    r.check(foto_referenciavel(comum) is comum.media.photo, "27.comum")
+    r.check(foto_referenciavel(comum) is comum.media.photo, "24.comum")
     prog = foto_da_mensagem(sizes=[PhotoStrippedSize(), PhotoSize(320),
                                    PhotoSizeProgressive([3000, 12000, 29948])])
-    r.check(foto_referenciavel(prog) is prog.media.photo, "27.progressiva")
+    r.check(foto_referenciavel(prog) is prog.media.photo, "24.progressiva")
     r.check(foto_referenciavel(foto_da_mensagem(sizes=[PhotoSizeProgressive([100, 499])])) is None,
-            "27.progressiva_pequena")
-    r.check(foto_referenciavel(foto_da_mensagem(sizes=[PhotoSize(500)])) is not None, "27.500_passa")
-    r.check(foto_referenciavel(foto_da_mensagem(sizes=[PhotoSize(499)])) is None, "27.499_nao")
-    r.check(foto_referenciavel(foto_da_mensagem(sizes=[])) is not None, "27.sem_tamanho_vai")
-    r.check(foto_referenciavel(foto_da_mensagem(noforwards=True)) is None, "27.protegida")
-    r.check(foto_referenciavel(foto_da_mensagem(ttl=5)) is None, "27.temporaria")
-    r.check(foto_referenciavel(MensagemFonte(MessageMediaPhoto(photo=PhotoEmpty()))) is None, "27.vazia")
+            "24.progressiva_pequena")
+    r.check(foto_referenciavel(foto_da_mensagem(sizes=[PhotoSize(500)])) is not None, "24.500_passa")
+    r.check(foto_referenciavel(foto_da_mensagem(sizes=[PhotoSize(499)])) is None, "24.499_nao")
+    r.check(foto_referenciavel(foto_da_mensagem(sizes=[])) is not None, "24.sem_tamanho_vai")
+    r.check(foto_referenciavel(foto_da_mensagem(noforwards=True)) is None, "24.protegida")
+    r.check(foto_referenciavel(foto_da_mensagem(ttl=5)) is None, "24.temporaria")
+    r.check(foto_referenciavel(MensagemFonte(MessageMediaPhoto(photo=PhotoEmpty()))) is None, "24.vazia")
     r.check(foto_referenciavel(MensagemFonte(MessageMediaDocument(
-        document=types.SimpleNamespace(id=1)))) is None, "27.documento")
-    r.check(foto_referenciavel(object()) is None and foto_referenciavel(None) is None, "27.qualquer")
-
+        document=types.SimpleNamespace(id=1)))) is None, "24.documento")
+    r.check(foto_referenciavel(object()) is None and foto_referenciavel(None) is None, "24.qualquer")
 
 def _chamadas_materializar(arv):
     pais = {}
@@ -1021,87 +1015,126 @@ def _chama(rel, nome, funcao=None):
     return [n.lineno for n in ast.walk(arv) if isinstance(n, ast.Call)
             and (getattr(n.func, "attr", None) == nome or getattr(n.func, "id", None) == nome)]
 
-
-def test_28_estrutura(r: Resultado):
+def test_25_estrutura(r: Resultado):
     sitios = _chamadas_materializar(ast.parse(ler_fonte("pipeline/publicacao.py")))
     troca = [s for s in sitios if s[2]]
     novos = [s for s in sitios if not s[2]]
-    r.check(len(sitios) == 3 and len(troca) == 1 and troca[0][1] is False, "28.portao_A_bytes")
-    r.check(len(novos) == 2 and all(s[1] for s in novos), "28.portao_B_direto")
-    for rel in ("pipeline/limites_telegram.py", "pipeline/saida.py", "pipeline/publicacao_aplicadores.py"):
+    r.check(len(sitios) == 3 and len(troca) == 1 and troca[0][1] is False, "25.portao_A_bytes")
+    r.check(len(novos) == 2 and all(s[1] for s in novos), "25.portao_B_direto")
+    for rel in ("pipeline/limites_telegram.py", "pipeline/saida.py", "pipeline/publicacao_aplicadores.py",
+                "client.py"):
         arv = ast.parse(ler_fonte(rel))
         textos = [n.value for n in ast.walk(arv) if isinstance(n, ast.Constant)
                   and isinstance(n.value, str) and "\n" not in n.value]     # sem docstrings
         atributos = [n.attr for n in ast.walk(arv) if isinstance(n, ast.Attribute)]
         r.check(_chama(rel, "get_me") == [] and "premium" not in atributos
                 and not any("premium" in t.lower() for t in textos),
-                f"28.{rel}.sem_premium_nem_get_me", str([t for t in textos if "premium" in t.lower()]))
+                f"25.{rel}.sem_premium_nem_get_me", str([t for t in textos if "premium" in t.lower()]))
     r.check(_chama("pipeline/saida.py", "download_media") == []
-            and _chama("pipeline/saida.py", "preparar_imagem_tg") == [], "28.saida_nao_baixa")
+            and _chama("pipeline/saida.py", "preparar_imagem_tg") == [], "25.saida_nao_baixa")
     r.check(_chama("pipeline/saida.py", "_publicar_no_sem", "_enviar_msg") != []
             and _chama("pipeline/saida.py", "_enviar_msg_no_sem", "_enviar_msg") == [],
-            "28.publicacao_nova_pela_regra_nova")
+            "25.publicacao_nova_pela_regra_nova")
     r.check(_chama("pipeline/saida.py", "_enviar_msg_no_sem", "_substituir_inner_no_sem") != [],
-            "28.substituicao_pelo_caminho_de_sempre")
+            "25.substituicao_pelo_caminho_de_sempre")
+    # a identidade do envio: só na transmissão do passo, nunca no caminho de bytes
+    usos = _chama("pipeline/saida.py", "identidade_do_envio")
+    r.check(len(usos) == 1 and _chama("pipeline/saida.py", "identidade_do_envio",
+                                      "_transmitir_no_sem") == usos, "25.identidade_so_na_transmissao")
+    r.check(_chama("pipeline/saida.py", "identidade_do_envio", "_enviar_msg_no_sem") == [],
+            "25.bytes_da_troca_sem_identidade")
+    # a divisão de texto saiu
+    for nome in ("dividir", "cabe_numa_mensagem", "TEXTO_PARTES", "TEXTO_INCOMPLETO"):
+        r.check(nome not in ler_fonte("pipeline/saida.py") and nome not in ler_fonte(
+            "pipeline/limites_telegram.py").split('"""', 2)[-1], f"25.sem_{nome}")
     imps = set()
     for no in ast.walk(ast.parse(ler_fonte("pipeline/foto_da_fonte.py"))):
         if isinstance(no, ast.Import):
             imps |= {a.name.split(".")[0] for a in no.names}
         elif isinstance(no, ast.ImportFrom):
             imps.add((no.module or "").split(".")[0])
-    r.check(imps <= {"__future__", "typing"}, "28.foto_da_fonte_folha", str(imps))
+    r.check(imps <= {"__future__", "typing"}, "25.foto_da_fonte_folha", str(imps))
 
 
-def test_29_foto_da_fonte(r: Resultado):
+def test_26_foto_da_fonte(r: Resultado):
     chamadas = {"n": 0}
 
     async def baixar():
         chamadas["n"] += 1
         return None
     f = FotoDaFonte(None, baixar)
-    r.check(bool(f) is True and f.foto is None, "29.foto_none_e_verdadeira")
+    r.check(bool(f) is True and f.foto is None, "26.foto_none_e_verdadeira")
     asyncio.run(f.baixar())
     asyncio.run(f.baixar())
-    r.check(chamadas["n"] == 1, "29.baixa_uma_vez")
+    r.check(chamadas["n"] == 1, "26.baixa_uma_vez")
 
 
-def test_30_renascer_vai_direto(r: Resultado):
+def test_27_renascer_vai_direto(r: Resultado):
     c = instalar(ClienteFake())
     dest = novo_id()
     oferta = "amazon|B0RENASCE"
     _post_vivo(dest, [oferta], 10, "texto antigo", FADA, FADA)
     ok, cap, _ = publicar(norm(foto_da_mensagem(ident=61030), chat=FADA, oferta=oferta,
                                texto="a oferta voltou ao estoque R$ 50"))
-    r.check(ok is True and any("RENASCIMENTO" in lin for lin in cap.linhas), "30.foi_renascer")
-    r.check([o for o, _ in c.tentativas_file] == ["ref"] and c.downloads == 0, "30.direto")
+    r.check(ok is True and any("RENASCIMENTO" in lin for lin in cap.linhas), "27.foi_renascer")
+    r.check([o for o, _ in c.tentativas_file] == ["ref"] and c.downloads == 0, "27.direto")
 
 
-def test_31_conferencia_nao_confunde_mensagem_antiga_nem_so_texto(r: Resultado):
-    """A conferência só aceita a mensagem DESTA tentativa: o mesmo texto
-    final, COM foto quando o envio era de foto, e desta janela de tempo."""
+def test_28_procura_nao_confunde_mensagem_antiga_nem_outra(r: Resultado):
+    """A procura no canal só aceita a mensagem DESTA identidade: nossa, o mesmo
+    texto final, COM foto quando o envio era de foto (no plano A, o MESMO
+    Photo), e publicada a partir da 1ª transmissão."""
     from datetime import timedelta
     texto = "Fritadeira Mondial 4L R$ 199,90 oferta relâmpago"
-    # (a) a MESMA legenda, com foto, de 10 minutos atrás
+    # (a) a MESMA legenda, com a mesma foto, de 5 segundos antes
     c = instalar(ClienteFake(incerto_file_antes=1))
-    velha = c._publicar(True, texto)
-    velha.date = datetime.now(timezone.utc) - timedelta(minutes=10)
+    velha = c._publicar(True, texto, foto_id=31)
+    velha.date = datetime.now(timezone.utc) - timedelta(seconds=5)
     msg, envio, _ = publicar_direto(c, texto, foto_nova(c, 31))
     r.check(msg is not None and msg.id != velha.id and len(c.msgs) == 2 and envio.foto == "direta",
-            "31a.antiga_nao_e_a_nossa", f"msg={getattr(msg, 'id', None)} velha={velha.id} {c.no_ar}")
+            "28a.antiga_nao_e_a_nossa", f"msg={getattr(msg, 'id', None)} velha={velha.id} {c.no_ar}")
     # (b) o MESMO texto, agora, mas SEM foto: não é a foto que mandamos
     c = instalar(ClienteFake(incerto_file_antes=1))
     so_texto = c._publicar(False, texto)
     msg, envio, _ = publicar_direto(c, texto, foto_nova(c, 32))
     r.check(msg is not None and msg.id != so_texto.id and msg.media is not None
-            and envio.foto == "direta", "31b.so_texto_nao_e_a_foto",
+            and envio.foto == "direta", "28b.so_texto_nao_e_a_foto",
             f"msg={getattr(msg, 'id', None)} so_texto={so_texto.id}")
     # (c) a mensagem de outro remetente (out=False) com o mesmo texto e foto
     c = instalar(ClienteFake(incerto_file_antes=1))
-    alheia = c._publicar(True, texto)
+    alheia = c._publicar(True, texto, foto_id=33)
     alheia.out = False
     msg, envio, _ = publicar_direto(c, texto, foto_nova(c, 33))
-    r.check(msg is not None and msg.id != alheia.id, "31c.de_outro_nao_e_a_nossa")
+    r.check(msg is not None and msg.id != alheia.id, "28c.de_outro_nao_e_a_nossa")
+    # (d) agora, nossa, o mesmo texto, mas OUTRA foto: no plano A, não é a nossa
+    c = instalar(ClienteFake(incerto_file_antes=1))
+    outra = c._publicar(True, texto, foto_id=999)
+    msg, envio, _ = publicar_direto(c, texto, foto_nova(c, 34))
+    r.check(msg is not None and msg.id != outra.id and msg.media.photo.id == 34,
+            "28d.outra_foto_nao_e_a_nossa")
+    # (e) sem o atributo `out` (não se sabe de quem é): não é a nossa
+    c = instalar(ClienteFake(incerto_file_antes=1))
+    sem_out = c._publicar(True, texto, foto_id=35)
+    del sem_out.out
+    msg, envio, _ = publicar_direto(c, texto, foto_nova(c, 35))
+    r.check(msg is not None and msg.id != sem_out.id, "28e.sem_out_nao_e_a_nossa")
+    # (f) o envio SÓ TEXTO incerto e, no canal, o mesmo texto COM foto: não é o nosso
+    c = instalar(ClienteFake())
+    com_foto = c._publicar(True, texto, foto_id=36)
+    orig = c.send_message
+
+    async def send_message(dest, t, **kw):
+        if not c.tentativas_texto:
+            c.tentativas_texto.append((t, kw.get("parse_mode"), kw.get("link_preview"), None))
+            c._identidade("texto")
+            raise ConnectionError("caiu antes")
+        return await orig(dest, t, **kw)
+    c.send_message = send_message
+    msg, envio, _ = publicar_direto(c, texto, None)
+    r.check(msg is not None and msg.id != com_foto.id and msg.media is None
+            and _uma_identidade(c, "texto"), "28f.texto_nao_e_a_foto",
+            f"msg={getattr(msg, 'id', None)} com_foto={com_foto.id}")
 
 
 if __name__ == "__main__":
-    sys.exit(rodar(globals(), "FOTO DIRETO + LIMITES DA CONTA COMUM · árvore real"))
+    sys.exit(rodar(globals(), "FOTO DIRETO + LIMITE DA CONTA COMUM · árvore real"))
