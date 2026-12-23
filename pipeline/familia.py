@@ -53,6 +53,7 @@ from pipeline.composicao import (AMPLIA, IGUAL, PARCIAL, REDUZ,
                                  Plano, estrutura, fortes,
                                  plano_fusao, relacao_composicao)
 from pipeline.normalizacao_identidade import eh_pagina_raiz
+from pipeline.normalizacao_identidade import eh_pagina_generica as eh_pagina_generica_url
 from pipeline.resolucao_identidade import (chave_cupom_geral,
                                            eh_chave_assinatura,
                                            eh_chave_destino,
@@ -277,29 +278,31 @@ def eh_chave_container(chave: str) -> bool:
 # (nenhum link ficou sem converter: o que sobrou é o que ela é, não o que
 # restou de um produto). Página de campanha específica e qualquer outra
 # âncora em comum seguem decidindo como sempre.
+#
+# O LADO DO POST também é de conversão completa, por construção: a página
+# que sobrou de uma conversão incompleta nunca vira âncora
+# (normalizacao_identidade.ancora_da_conversao) — o post nascido dela tem
+# a identidade do TEXTO e não guarda a página. Então "o post é só a
+# página" já prova que a página dele veio de mensagem completa: o produto
+# que virou post próprio sem converter nunca é alvo de um anúncio de
+# página depois (V13), nem toma a posse da página na hora de vida dele.
+# `completa` aqui é a mesma garantia do lado da mensagem, na família.
+#
+# DECISÃO (página × página com textos DIFERENTES): junta, sem prova de
+# título. Os dois lados são mensagens completas cuja única identidade é a
+# página geral de cupons — o mesmo anúncio, de fontes diferentes. É o caso
+# 46738 (12/12/2026: "Shopee 12.12" × "Shopee 12.12 — aproveite hoje",
+# títulos que a régua de título separaria; o dono aceitou o post único,
+# tests/test_canais_separados.py C03) e o do Samuel 133727 (23/12). Exigir
+# o título abriria um post por texto no canal de cupons.
 # ─────────────────────────────────────────────────────────────────
-def _pagina(url: str) -> str:
-    """`host/caminho` de uma URL, sem esquema, "www.", porta, parâmetros
-    nem barra final — a forma em que a plataforma declara a página."""
-    try:
-        p = urlparse(url if "://" in url else f"https://{url}")
-    except ValueError:
-        return ""
-    host = (p.hostname or "").lower()
-    if host.startswith("www."):
-        host = host[4:]
-    return f"{host}{p.path.rstrip('/')}" if host else ""
-
-
 def eh_pagina_generica(chave: str) -> bool:
     """Âncora de fallback `plat|url|<url>` cuja URL é PÁGINA GENÉRICA
-    (declarada pela plataforma em `paginas_genericas`)."""
+    (normalizacao_identidade.eh_pagina_generica — a decisão única)."""
     partes = (chave or "").split("|", 2)
     if len(partes) != 3 or partes[1] != "url" or not partes[2]:
         return False
-    pagina = _pagina(partes[2])
-    return bool(pagina) and pagina in {
-        _pagina(p) for p in registry.compor_capacidade("paginas_genericas")}
+    return eh_pagina_generica_url(partes[2])
 
 
 # Fatos EXIBIDOS que esta camada cria (`link|`, link_exibido; `cupt|`,

@@ -40,14 +40,16 @@ def _regra_de_midia(imagem_nova, chat_novo, estado, is_edit=False,
     post legado: regra antiga, por canal.
 
     [Caso 47696] `muda_natureza` (a escrita faz do post de cupom um
-    produto): com imagem nova, TROCA/natureza antes de qualquer regra de
-    dono ou de classe — a imagem do cupom não fica num produto. False
-    (o padrão) = as seis saídas de sempre, na mesma ordem."""
+    produto): o post COM imagem troca pela do produto — TROCA/natureza,
+    antes das regras de líder e de classe: a imagem do cupom não fica num
+    produto. Dono desconhecido e post sem imagem seguem as saídas de
+    sempre (não há imagem de cupom conhecida para tirar). False (o padrão)
+    = as seis saídas de sempre, na mesma ordem."""
     if not imagem_nova: return (False, PRESERVA_SEM_IMAGEM)
-    if muda_natureza: return (True, TROCA_NATUREZA)
     dono = estado.get("midia_chat", DESCONHECIDA)
     if dono is DESCONHECIDA: return (False, PRESERVA_DESCONHECIDA)
     if dono == SEM_MIDIA: return (True, TROCA_POST_SEM_MIDIA)
+    if muda_natureza: return (True, TROCA_NATUREZA)
     lider_msg = estado.get("lider_msg")
     if (is_edit and chat_novo == dono
             and (lider_msg is None or msg_novo == lider_msg)):

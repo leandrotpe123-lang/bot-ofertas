@@ -42,6 +42,7 @@ POL = "pipeline/midia_politica.py"
 ORI = "pipeline/origem.py"
 RJ = "pipeline/reinjecao.py"
 NRM = "pipeline/normalizacao.py"
+NI = "pipeline/normalizacao_identidade.py"
 SHP = "plataformas/shopee/__init__.py"
 SHA = "plataformas/shopee/afiliacao.py"
 TR = "transitorio.py"
@@ -52,24 +53,34 @@ SU = "tests/test_shopee_um_salto.py"
 # (arquivo, trecho original, sabotagem, teste, marca da checagem, garantia)
 MUTACOES = [
     # ── a página genérica não identifica oferta
+    (NI, "    if links_sem_conversao > 0 and eh_pagina_generica(ancora_url):\n",
+     "    if False:\n",
+     VF, ":: V13.anuncio_completo_nao_entra_no_post_do_produto ::",
+     "a página que sobrou não é âncora (regra)"),
+    (NRM, "    ancora_url = ancora_da_conversao(derivar_ancora_url(urls_longas),\n"
+          "                                     links_sem_conversao)\n",
+     "    ancora_url = derivar_ancora_url(urls_longas)\n",
+     VF, ":: V11.pagina_que_sobrou_nao_e_ancora_identidade_do_texto ::",
+     "a normalização aplica a regra da âncora"),
+    (NRM, "        links_sem_conversao=links_sem_conversao,\n", "",
+     VF, ":: V11.um_sem_conversao ::", "a normalização conta o que não converteu"),
     (FAM, "        candidatos = _filtrar_pagina_generica(candidatos, ofertas, completa)\n",
      "        pass\n",
-     VF, ":: V02.post_proprio_nunca_o_da_pagina ::", "a página sozinha não junta (família)"),
+     VF, ":: V03.a2_so_pagina_nao_entra_no_post_de_produto ::", "a página sozinha não junta (família)"),
     (FAM, "        if not completa:\n", "        if False:\n",
-     VF, ":: V02.post_proprio_nunca_o_da_pagina ::", "conversão incompleta não junta pela página"),
+     VF, ":: V12.familia_tambem_confere_a_completude ::", "a família confere a completude"),
     (FAM, "        elif not _so_pagina(ofs):\n", "        elif False:\n",
      VF, ":: V12.mais_que_a_pagina_nao_se_junta ::", "a mensagem tem de ser só a página"),
     (FAM, "        elif not _so_pagina(do_post):\n", "        elif False:\n",
      VF, ":: V03.a2_so_pagina_nao_entra_no_post_de_produto ::", "o post tem de ser só a página"),
     (PUB, '            completa=not getattr(norm, "links_sem_conversao", 0))',
      "            completa=True)",
-     VF, ":: V02.post_proprio_nunca_o_da_pagina ::", "a publicação entrega a completude"),
+     VF, ":: V14.publicacao_entrega_a_completude_a_familia ::", "a publicação entrega a completude"),
     (SHP, '    "shopee.com.br/m/cupom-de-desconto",\n', "",
      VF, ":: V10.pagina_generica_so_a_declarada ::", "a Shopee declara a página geral"),
-    (FAM, '    if host.startswith("www."):\n        host = host[4:]\n', "",
+    (NI, '    if host.startswith("www."):\n        host = host[4:]\n    return f"{host}',
+     '    return f"{host}',
      VF, ":: V10.pagina_generica_so_a_declarada ::", "a página sem o www."),
-    (NRM, "        links_sem_conversao=max(0, len(converter) - len(mapa_publicacao)),\n", "",
-     VF, ":: V11.um_sem_conversao ::", "a normalização conta o que não converteu"),
     # ── identidade pendente: nada decide, nada vincula
     (PUB, '    return (getattr(norm, "links_sem_conversao", 0) > 0\n',
      "    return False and (getattr(norm, \"links_sem_conversao\", 0) > 0\n",
@@ -102,24 +113,35 @@ MUTACOES = [
     (ORI, "    if provisorio and db_origem_get(chat, msg_id) == dest \\\n",
      "    if False and db_origem_get(chat, msg_id) == dest \\\n",
      VF, ":: V09.confirmado_nao_rebaixa_no_mesmo_post ::", "confirmado não rebaixa"),
-    # ── natureza × imagem × canal
+    # ── natureza × imagem × canal: cupom → produto atômico
     (POL, "    if muda_natureza: return (True, TROCA_NATUREZA)\n", "",
      VF, ":: V07.evolucao_leva_a_imagem_do_produto ::", "o produto entra com a imagem dele"),
-    (DEC, "        if muda_natureza and troca and d.acao not in (EVOLUIR, SINCRONIZAR):\n",
-     "        if False:\n",
+    (POL, "    if not imagem_nova: return (False, PRESERVA_SEM_IMAGEM)\n    dono",
+     "    if not imagem_nova: return (False, PRESERVA_SEM_IMAGEM)\n"
+     "    if muda_natureza: return (True, TROCA_NATUREZA)\n    dono",
+     VF, ":: V07.post_sem_imagem_saida_de_sempre ::", "post sem imagem: as saídas de sempre"),
+    (DEC, "        if (muda_natureza and conteudo and not troca\n",
+     "        if (False and conteudo and not troca\n",
+     VF, ":: V06b.post_de_cupom_intacto ::", "sem a imagem do produto o texto não muda"),
+    (DEC, "            d.exigir_imagem or (conteudo and motivo == TROCA_NATUREZA))",
+     "            d.exigir_imagem)",
+     VF, ":: V06.atomica_nem_o_texto_vira_produto ::", "a decisão exige a imagem na sincronização"),
+    (APL, "            exigir_imagem=d.exigir_imagem,\n", "            exigir_imagem=False,\n",
+     VF, ":: V06.atomica_nem_o_texto_vira_produto ::", "o aplicador honra a exigência"),
+    (DEC, "        if muda_natureza and troca and not conteudo:\n", "        if False:\n",
      VF, ":: V07.descarte_nao_poe_a_imagem_do_produto_no_cupom ::", "descarte não põe a imagem"),
     (PUB, "                muda_natureza = _muda_natureza(ofertas, exibida_rel, msg_id_rel)\n",
      "                muda_natureza = False\n",
      VF, ":: V05.lider_sincroniza_e_muda_com_a_imagem_dele ::", "a publicação entrega o fato"),
     (PUB, "            or canais.canal(msg_id_rel) == canais.CUPONS)", "            )",
-     VF, ":: V06.com_a_imagem_aplicada_muda_com_a_foto_certa ::", "o post adiado ainda troca"),
+     VF, ":: V06d.troca_e_muda_com_a_foto_certa ::", "o post que ficou no canal de cupons troca"),
     (APL, "    if (not midia_do_produto and alvo == canais.PRINCIPAL\n",
      "    if (False and alvo == canais.PRINCIPAL\n",
-     VF, ":: V06.sem_a_imagem_nao_muda_de_canal ::", "sem a imagem do produto, não muda"),
+     VF, ":: V14.trava_do_aplicador ::", "sem a imagem do produto, não muda de canal"),
     # ── a origem da mídia só com prova
     (APL, "        midia_chat=(norm.chat if midia_aplicada else None),\n",
      "        midia_chat=(norm.chat if d.trocar_midia else None),\n",
-     VF, ":: V06.origem_da_midia_nao_gravada ::", "sincronização grava só com prova"),
+     VF, ":: V14.sincronizacao_sem_a_imagem_nao_grava_a_origem ::", "sincronização grava só com prova"),
     (APL, "        midia_chat=(norm.chat if res.midia_aplicada else None))",
      "        midia_chat=norm.chat)",
      FD, ":: 23a.origem_da_midia_so_com_prova ::", "upgrade grava só com prova"),

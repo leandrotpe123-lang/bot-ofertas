@@ -278,7 +278,10 @@ async def _aplicar_sincronizacao(montada, norm, score, estado, msg_id_dest,
         ok, midia_aplicada = True, False
     else:
         res = await _editar_medido(
-            rastro, msg_id_dest, montada.texto, montada.imagem, exigir_imagem=False,
+            rastro, msg_id_dest, montada.texto, montada.imagem,
+            # [Caso 47696] False como sempre — salvo a troca de natureza
+            # (cupom → produto), em que o texto só sai com a imagem.
+            exigir_imagem=d.exigir_imagem,
             trocar_midia=d.trocar_midia)
         ok, midia_aplicada = res.ok, res.midia_aplicada
     if not ok:
@@ -357,8 +360,11 @@ async def _aplicar_upgrade_midia(montada, norm, d, estado, msg_id_dest,
     # score_versao NAO e passado: o score nao foi tocado, entao rotular
     # como v2 criaria um score v1 com etiqueta v2 — estado corrompido,
     # pior que continuar legado. O post moderniza quando o TEXTO evoluir.
+    # [Caso 47696] `aplicada`: a imagem entrou de fato (prova da edição). Em
+    # post que nasceu texto, é o que mostra se o MTProto põe mídia nele.
     log_out.info(
         f"🖼 [UPGRADE_MIDIA] {identity} {d.motivo_midia} "
+        f"aplicada={'sim' if res.midia_aplicada else 'nao'} "
         f"chat={norm.chat} texto=preservado "
         f"edit_count={estado.get('edit_count', 0)} (preservado)")
     return True

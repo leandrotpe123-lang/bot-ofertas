@@ -312,10 +312,10 @@ def _encontro_fraco(d, ofertas, msg_id_rel, pontes: bool) -> bool:
 
 def _muda_natureza(ofertas, exibida, msg_id_rel) -> bool:
     """[Caso 47696] FATO: a mensagem é PRODUTO e o post é da linha de
-    cupons — pelo que exibe, ou por ainda viver no canal de cupons (a
-    escrita que o fez produto não trocou a imagem e ele não mudou de
-    canal). Escrever o texto dela o transforma em produto: a imagem tem de
-    ser a dela (decisao)."""
+    cupons — pelo que exibe, ou por ainda viver no canal de cupons (o post
+    que já mostra produto ali: escrito antes desta frente, ou com a mudança
+    de canal em aberto). Escrever o texto dela o transforma em produto: a
+    imagem tem de ser a dela, junto com o texto (decisao)."""
     if not any(eh_chave_produto(k) for k in (ofertas or ())):
         return False
     return (espelho_cupons.da_linha_de_cupons(exibida)

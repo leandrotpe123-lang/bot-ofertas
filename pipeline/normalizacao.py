@@ -61,6 +61,7 @@ from pipeline.ingestao import MensagemBruta
 from pipeline.mensagem_normalizada import MensagemNormalizada
 from pipeline.normalizacao_identidade import (
     derivar_ancora_url,
+    ancora_da_conversao,
     derivar_itens_sem_codigo,
     derivar_pagina_raiz,
     derivar_campanha,
@@ -197,7 +198,11 @@ async def normalizar(
      destinos_declarados) = derivar_campanha(
         urls_longas, texto_limpo)
 
-    ancora_url = derivar_ancora_url(urls_longas)
+    # [Caso 47696] quantos links a converter ficaram sem conversão (o
+    # "1/2" do log): a página genérica que sobrou deles não é âncora.
+    links_sem_conversao = max(0, len(converter) - len(mapa))
+    ancora_url = ancora_da_conversao(derivar_ancora_url(urls_longas),
+                                     links_sem_conversao)
     pagina_raiz = derivar_pagina_raiz(urls_longas)
     # [Shopee] o rótulo padrão do link de PRODUTO, por link (a canônica diz
     # qual é produto; a plataforma diz o rótulo). A montagem aplica.
@@ -259,5 +264,5 @@ async def normalizar(
         midia_key=getattr(bruta, "midia_key", ""),
         is_reply=bruta.is_reply,
         reply_to=bruta.reply_to, is_override=is_override,
-        links_sem_conversao=max(0, len(converter) - len(mapa_publicacao)),
+        links_sem_conversao=links_sem_conversao,
   )

@@ -65,8 +65,9 @@ import re
 from dataclasses import dataclass
 
 from config import _MAX_EDITS
-from pipeline.midia_politica import (PRESERVA_COMPOSICAO, PRESERVA_NATUREZA,
-                                     politica_midia)
+from pipeline.midia_politica import (DESCONHECIDA, PRESERVA_COMPOSICAO,
+                                     PRESERVA_MIDIA_IGUAL, PRESERVA_NATUREZA,
+                                     SEM_MIDIA, TROCA_NATUREZA, politica_midia)
 from pipeline.score_escala import V_LEGADO, score_na_escala
 from pipeline.vida_oferta import viva
 from pipeline.reativacao import eh_reativacao
@@ -226,7 +227,18 @@ def decidir(norm, montada, score: int, estado: dict | None,
         caminhos de escrita de imagem. Sob PRESERVA, nem edit_message
         (file=) nem o fallback de substituição podem entrar."""
         troca, motivo = trocar_midia, motivo_midia
-        if muda_natureza and troca and d.acao not in (EVOLUIR, SINCRONIZAR):
+        conteudo = d.acao in (EVOLUIR, SINCRONIZAR)
+        if (muda_natureza and conteudo and not troca
+                and motivo != PRESERVA_MIDIA_IGUAL
+                and estado.get("midia_chat", DESCONHECIDA) != SEM_MIDIA):
+            # [Caso 47696] O post tem uma imagem que não é a do produto e
+            # a dele não vem (sem imagem, ou o download falhou no Portão
+            # A): o texto NÃO vira produto sozinho — nunca texto de
+            # produto sobre a imagem do cupom, em canal nenhum.
+            d = Decisao(IGNORAR, "NATUREZA_SEM_IMAGEM", na_janela=d.na_janela,
+                        score_atual=d.score_atual)
+            conteudo = False
+        if muda_natureza and troca and not conteudo:
             # [Caso 47696] O texto do produto não entra: a imagem dele
             # também não — o post de cupom nunca fica com ela.
             troca, motivo = False, PRESERVA_NATUREZA
@@ -234,7 +246,11 @@ def decidir(norm, montada, score: int, estado: dict | None,
         d.motivo_midia = motivo
         d.muda_natureza = muda_natureza
         d.permite_substituir = d.permite_substituir and troca
-        d.exigir_imagem = d.exigir_imagem and troca
+        # [Caso 47696] A troca de natureza é ATÔMICA também na
+        # sincronização: o texto do produto só sai junto com a imagem dele
+        # (a edição sem a imagem não acontece). Na evolução, já era.
+        d.exigir_imagem = troca and (
+            d.exigir_imagem or (conteudo and motivo == TROCA_NATUREZA))
         return d
 
     # ══ VIDA DA OFERTA — a autoridade é vida_oferta.viva() ══

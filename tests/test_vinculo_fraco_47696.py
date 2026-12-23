@@ -45,11 +45,18 @@ imagem m19606.
        família (post próprio, foto dela); o líder (vínculo confirmado) segue
        sincronizando — com a imagem DELE; confirmado nunca rebaixa
   V06  (d) a troca de imagem falha na sincronização que faz do cupom um
-       produto: o post NÃO muda de canal e a origem da mídia NÃO é gravada;
-       a escrita seguinte com a imagem aplicada o leva, com a foto certa
+       produto: a edição é ATÔMICA — nem o texto muda —, o post NÃO muda de
+       canal e a origem da mídia NÃO é gravada; a escrita seguinte com a
+       imagem aplicada o leva, com a foto certa. E as variantes: o produto
+       SEM imagem não muda o texto do post de cupom com imagem; o download
+       que falha (Portão A) também não; o post que ficou no canal de cupons
+       já mostrando produto (estado de antes desta frente) troca e muda
   V07  decisão pura: o texto do produto entra com a imagem dele
-       (TROCA/natureza); no descarte, nenhuma imagem dele entra no post de
-       cupom (PRESERVA/natureza); sem o fato, nada muda
+       (TROCA/natureza, exigida na evolução e na sincronização); sem a
+       imagem dele, o post de cupom com imagem não muda de texto
+       (NATUREZA_SEM_IMAGEM); post sem imagem segue as saídas de sempre; no
+       descarte, nenhuma imagem do produto entra no post de cupom
+       (PRESERVA/natureza); sem o fato, nada muda
   V08  a edição de um post JÁ publicado com o link sem resposta não o
        rebaixa: espera a nova passagem
   V09  banco: o vínculo legado e o de nascimento são confirmados; o
@@ -59,10 +66,22 @@ imagem m19606.
   V11  a normalização real conta os links sem conversão (o "1/2" do log):
        1 quando o do produto não converte, 0 com todos convertidos
   V12  as guardas de borda: a mensagem que é MAIS que a página não se junta
-       ao post só-página; o descarte que chega por uma ponte com prova
-       (destino, código, número, lançamento) não é vínculo fraco; com
-       identidade FORTE a mensagem segue agora mesmo com link pendente (a
-       regra de sempre: "a que converteu segue agora")
+       ao post só-página, nem a de conversão incompleta (a família também
+       confere); o descarte que chega por uma ponte com prova (destino,
+       código, número, lançamento) não é vínculo fraco; com identidade
+       FORTE a mensagem segue agora mesmo com link pendente (a regra de
+       sempre: "a que converteu segue agora")
+  V13  a sequência INVERSA (revisão do PR #56): o produto incompleto vira
+       post próprio primeiro (série esgotada) — com a identidade do TEXTO,
+       sem a página —; o anúncio completo só-página que chega depois NÃO
+       entra nele, e o seguinte junta-se ao anúncio (a página não fica
+       presa ao post do produto); o SKU que aparece depois evolui o post do
+       próprio produto
+  V14  as defesas de baixo: a trava de canal no aplicador (sem a imagem do
+       produto o post não sai do canal de cupons, com ela sai); a
+       sincronização comum (sem troca de natureza) cuja imagem não entra não
+       grava a origem da mídia; a mensagem que chegasse com a página e
+       conversão incompleta (fora da normalização) também não junta
 
 Execução (standalone):  python3 tests/test_vinculo_fraco_47696.py
 """
@@ -81,12 +100,15 @@ from _harness_e5 import rodar, Resultado                        # noqa: E402
 import config                                                   # noqa: E402
 import globals as g                                             # noqa: E402
 import transitorio                                              # noqa: E402
-from database import db_get_post, db_origem_provisorio, db_registrar_post  # noqa: E402
+from database import (db_exibida, db_get_post, db_ofertas_de_post,  # noqa: E402
+                      db_origem_provisorio, db_registrar_post)
 from database_conexao import _db                                # noqa: E402
 from pipeline import canais, familia, origem, reinjecao         # noqa: E402
 from pipeline import midia_politica as mp                       # noqa: E402
 from pipeline.decisao import EVOLUIR, IGNORAR, decidir          # noqa: E402
 from pipeline.enriquecimento import enriquecer                # noqa: E402
+from pipeline.normalizacao_identidade import (ancora_da_conversao,  # noqa: E402
+                                              eh_pagina_generica)
 from pipeline.score_escala import V_CONTEUDO                  # noqa: E402
 
 CANAL, PRINCIPAL = E.CANAL, E.GRUPO_DESTINO
@@ -97,6 +119,7 @@ PROMOTOM = config.GRUPO_ID["promotom"]
 PAGINA = "https://shopee.com.br/m/cupom-de-desconto"
 M_1111 = "https://shopee.com.br/m/11-11"
 TV_URL = "https://shopee.com.br/product/1929663743/58269443382"
+CADEIRA_URL = "https://shopee.com.br/product/1505860882/53169298071"
 
 LISTA_19606 = "🚨 RESGATE TODOS AQUI 👇\n\nhttps://s.shopee.com.br/AAHdNLxGSX"
 PAGINA_PROMOTOM = "🔥 Shopee — todas as lojas\n\nhttps://s.shopee.com.br/AAHdN1"
@@ -121,7 +144,10 @@ def n_(chat, texto, urls, msg_id, *, sem_conversao=0, foto=True, cupons=()):
     n = E.msg(chat, texto, urls_longas=urls, msg_id=msg_id, cupons=cupons)
     if foto:
         n = E.foto(n)
-    return replace(n, links_sem_conversao=sem_conversao)
+    # Como normalizar(): a página genérica que sobrou de uma conversão
+    # incompleta não é âncora (normalizacao_identidade.ancora_da_conversao).
+    return replace(n, links_sem_conversao=sem_conversao,
+                   ancora_url=ancora_da_conversao(n.ancora_url, sem_conversao))
 
 
 async def passagem(n, *, score, is_edit=False, sem_resposta=False):
@@ -236,6 +262,7 @@ def test_V02_c_produto_que_nunca_converte_nao_vai_ao_post_da_pagina(r: Resultado
     cadeira = n_(FADA_PROMOS, CADEIRA_16104, [PAGINA], 36104, sem_conversao=1)
 
     async def corpo(c):
+        out["ident"] = enriquecer(cadeira).ofertas
         await passagem(lista, score=4)
         out["cupom"] = E.principal_de(c, lista)
         await passagem(cadeira, score=6)            # sem pedido: segue agora
@@ -243,6 +270,8 @@ def test_V02_c_produto_que_nunca_converte_nao_vai_ao_post_da_pagina(r: Resultado
         out["cupons"] = _ar(c, CANAL)
         out["texto_cupom"] = (db_get_post(out["cupom"]) or {}).get("texto", "")
     E.cenario(com_reinjecao(corpo))
+    r.check(len(out["ident"]) == 1 and out["ident"][0].startswith("shopee|txt|"),
+            "V02.identidade_do_texto_nao_a_pagina", str(out["ident"]))
     r.check(out["cadeira"] is not None and out["cadeira"] != out["cupom"],
             "V02.post_proprio_nunca_o_da_pagina", str(out))
     lista_no_ar = out["cupons"].get(canais.real(out["cupom"]))
@@ -289,9 +318,9 @@ def test_V03_a_pagina_nao_junta_coisas_diferentes(r: Resultado):
         await passagem(c1111_b, score=6)
         out["a3"] = (E.principal_de(c, c1111_a), E.principal_de(c, c1111_b))
     E.cenario(com_reinjecao(corpo3))
-    hub = [f"shopee|url|{PAGINA}"]
-    r.check(out["ident_a1"] == (hub, hub), "V03.a1_premissa_so_a_pagina_sobrou",
-            str(out["ident_a1"]))
+    ia, ib = out["ident_a1"]
+    r.check(ia != ib and all(len(i) == 1 and i[0].startswith("shopee|txt|") for i in (ia, ib)),
+            "V03.a1_incompletas_sem_a_pagina_identidades_distintas", str(out["ident_a1"]))
     a, b = out["a1"]
     r.check(a is not None and b is not None and a != b, "V03.a1_produtos_diferentes_separados",
             str(out["a1"]))
@@ -328,7 +357,10 @@ def test_V04_b_o_que_e_igual_continua_junto(r: Resultado):
     r.check(out["ident_b1"] == (hub, hub), "V04.b1_premissa_duas_mensagens_so_pagina",
             str(out["ident_b1"]))
     a, b = out["pagina"]
-    r.check(a is not None and a == b, "V04.b1_pagina_x_pagina_um_post", str(out["pagina"]))
+    # DECISÃO (familia, PÁGINA GENÉRICA): página × página junta textos
+    # DIFERENTES — o caso 46738 aceito pelo dono.
+    r.check(a is not None and a == b, "V04.b1_pagina_x_pagina_textos_diferentes_um_post",
+            str(out["pagina"]))
     a, b = out["cupom"]
     r.check(a is not None and a == b, "V04.b2_mesmo_codigo_um_post", str(out["cupom"]))
 
@@ -424,8 +456,9 @@ def test_V06_d_troca_de_imagem_falha_nao_muda_de_canal(r: Resultado):
     vinc, principal, cupons, midia_chat, aceita = out["falhou"]
     r.check(vinc == cupom and not principal and len(cupons) == 1,
             "V06.sem_a_imagem_nao_muda_de_canal", f"{vinc} {principal} {cupons}"[:300])
-    r.check(list(cupons.values())[0][1] == "m79606" if cupons else False,
-            "V06.premissa_imagem_do_cupom_no_ar", str(cupons)[:200])
+    no_ar = list(cupons.values())[0] if cupons else ("", None)
+    r.check("Smart TV" not in no_ar[0] and "todas as lojas" in no_ar[0] and no_ar[1] == "m79606",
+            "V06.atomica_nem_o_texto_vira_produto", str(cupons)[:200])
     r.check((midia_chat, aceita) == out["midia_antes"],
             "V06.origem_da_midia_nao_gravada", f"{(midia_chat, aceita)} antes={out['midia_antes']}")
     vinc, principal, cupons = out["entrou"]
@@ -433,6 +466,87 @@ def test_V06_d_troca_de_imagem_falha_nao_muda_de_canal(r: Resultado):
     r.check(vinc is not None and vinc > 0 and len(tv) == 1 and tv[0][2] == "m79607"
             and not cupons, "V06.com_a_imagem_aplicada_muda_com_a_foto_certa",
             f"{vinc} {principal} {cupons}"[:300])
+
+
+def _cupom_com_lider(c, out, base):
+    """O post de cupom da lista (Fada dos Cupons, foto m<base>) com o líder
+    da Fada Promoções (página × página, evolui): o cenário 46738."""
+    async def montar():
+        lista = n_(FADA_CUPONS, LISTA_19606, [PAGINA], base)
+        await passagem(lista, score=4)
+        out["cupom"] = E.principal_de(c, lista)
+        await passagem(n_(FADA_PROMOS, PAGINA_PROMOTOM, [PAGINA], base + 1), score=6)
+    return montar()
+
+
+def _intacto(c, out, tag):
+    """O post de cupom segue de cupom: texto do líder (a página), a foto da
+    lista, no canal de cupons; nada no principal."""
+    cupons, principal = _ar(c, CANAL), _ar(c, PRINCIPAL)
+    no_ar = cupons.get(canais.real(out["cupom"]), ("", None))
+    return (not principal and "Smart TV" not in no_ar[0] and "todas as lojas" in no_ar[0]
+            and no_ar[1] == tag), f"{cupons} {principal}"[:300]
+
+
+def test_V06b_produto_sem_imagem_nao_vira_o_post_de_cupom(r: Resultado):
+    """O líder edita a mensagem para a TV SEM foto: o post de cupom tem a foto
+    da lista e a do produto não vem — o texto não vira produto sozinho."""
+    out = {}
+
+    async def corpo(c):
+        await _cupom_com_lider(c, out, 89606)
+        tv = n_(FADA_PROMOS, TV_16105, [PAGINA, TV_URL], 89607, foto=False)
+        await passagem(tv, score=8, is_edit=True)
+        out["ok"] = _intacto(c, out, "m89606")
+        out["vinc"] = E.principal_de(c, tv)
+    E.cenario(com_reinjecao(corpo))
+    ok, prova = out["ok"]
+    r.check(ok, "V06b.post_de_cupom_intacto", prova)
+    r.check(out["vinc"] == out["cupom"], "V06b.vinculo_do_lider_segue", str(out))
+
+
+def test_V06c_download_falha_nao_vira_o_post_de_cupom(r: Resultado):
+    """O criador (não mais o líder) edita a lista para a TV com foto: a
+    evolução troca a natureza, mas o download falha no Portão A — a decisão
+    refeita sem a imagem não muda o texto."""
+    out = {}
+
+    async def corpo(c):
+        await _cupom_com_lider(c, out, 89706)
+
+        async def falha(*_a, **_k):
+            raise ConnectionError("download caiu")
+        c.download_media = falha
+        tv = n_(FADA_CUPONS, TV_16105, [PAGINA, TV_URL], 89706)
+        await passagem(tv, score=8, is_edit=True)
+        out["ok"] = _intacto(c, out, "m89706")
+    E.cenario(com_reinjecao(corpo))
+    ok, prova = out["ok"]
+    r.check(ok, "V06c.post_de_cupom_intacto", prova)
+
+
+def test_V06d_post_de_cupom_que_ja_mostra_produto_troca_e_muda(r: Resultado):
+    """Estado de ANTES desta frente: o post vive no canal de cupons, já com o
+    texto do produto e a foto da lista. A edição seguinte do líder, com a
+    foto, troca a imagem e o leva ao principal."""
+    out = {}
+    sku = "shopee|1929663743.58269443382"
+
+    async def corpo(c):
+        await _cupom_com_lider(c, out, 89806)
+        cupom = out["cupom"]
+        est = db_get_post(cupom)
+        db_registrar_post(cupom, [f"shopee|url|{PAGINA}", sku], 8, "🔥 Smart TV LG (antigo)",
+                          "shopee", est["lider"], est["janela_fim"], est["edit_count"],
+                          exibidas=[sku], lider_msg=89807)
+        tv = n_(FADA_PROMOS, TV_16105, [PAGINA, TV_URL], 89807)
+        await passagem(tv, score=8, is_edit=True)
+        out["fim"] = (E.principal_de(c, tv), _ar(c, PRINCIPAL), _ar(c, CANAL))
+    E.cenario(com_reinjecao(corpo))
+    vinc, principal, cupons = out["fim"]
+    tv = _com(principal, "Smart TV")
+    r.check(vinc is not None and vinc > 0 and len(tv) == 1 and tv[0][2] == "m89807"
+            and not cupons, "V06d.troca_e_muda_com_a_foto_certa", f"{vinc} {principal} {cupons}"[:300])
 
 
 def _norm_decisao(chat, msg_id=1):
@@ -464,8 +578,32 @@ def test_V07_decisao_natureza_pura(r: Resultado):
             "V07.mesma_imagem_sem_troca", d3.motivo_midia)
     d4 = decidir(norm, montada, 8, dict(estado), 1.0, False, muda_natureza=True,
                  midia_key_aceita="k-1", midia_candidata=False)
-    r.check(not d4.trocar_midia and d4.motivo_midia == mp.PRESERVA_SEM_IMAGEM and d4.muda_natureza,
-            "V07.sem_imagem_nao_troca_e_o_fato_segue", d4.motivo_midia)
+    r.check(d4.acao == IGNORAR and d4.motivo == "NATUREZA_SEM_IMAGEM" and not d4.trocar_midia
+            and d4.muda_natureza, "V07.sem_a_imagem_do_produto_o_texto_nao_muda",
+            f"{d4.acao} {d4.motivo} {d4.motivo_midia}")
+    sem_midia = dict(estado, midia_chat=mp.SEM_MIDIA)
+    d5 = decidir(norm, montada, 8, dict(sem_midia), 1.0, False, muda_natureza=True,
+                 midia_key_aceita="", midia_candidata=False)
+    r.check(d5.acao == EVOLUIR and not d5.trocar_midia,
+            "V07.post_sem_imagem_muda_o_texto_sem_imagem", f"{d5.acao} {d5.motivo_midia}")
+    d6 = decidir(norm, montada, 8, dict(sem_midia), 1.0, False, muda_natureza=True,
+                 midia_key_aceita="", midia_candidata=True)
+    r.check(d6.acao == EVOLUIR and d6.trocar_midia and d6.motivo_midia == mp.TROCA_POST_SEM_MIDIA,
+            "V07.post_sem_imagem_saida_de_sempre", f"{d6.acao} {d6.motivo_midia}")
+    # Sincronização do LÍDER: a troca de natureza é atômica; sem ela, nada muda
+    lider = dict(estado, lider=str(FADA_PROMOS), lider_msg=2)
+    s1 = decidir(norm, montada, 8, dict(lider), 1.0, True, muda_natureza=True, **base)
+    s0 = decidir(norm, montada, 8, dict(lider), 1.0, True, **base)
+    r.check(s1.acao == "SINCRONIZAR" and s1.motivo_midia == mp.TROCA_NATUREZA and s1.exigir_imagem,
+            "V07.sincronizacao_exige_a_imagem_do_produto",
+            f"{s1.acao} {s1.motivo_midia} {s1.exigir_imagem}")
+    r.check(s0.acao == "SINCRONIZAR" and not s0.exigir_imagem,
+            "V07.sincronizacao_sem_o_fato_como_sempre", f"{s0.acao} {s0.exigir_imagem}")
+    s2 = decidir(norm, montada, 8, dict(lider, midia_chat=mp.SEM_MIDIA), 1.0, True,
+                 muda_natureza=True, midia_key_aceita="", midia_candidata=True)
+    r.check(s2.acao == "SINCRONIZAR" and s2.motivo_midia == mp.TROCA_POST_SEM_MIDIA
+            and not s2.exigir_imagem, "V07.sincronizacao_post_sem_imagem_nao_exige",
+            f"{s2.acao} {s2.motivo_midia} {s2.exigir_imagem}")
     so = decidir(norm, montada, 8, dict(estado), 1.0, False, muda_natureza=True,
                  so_imagem=True, **base)
     r.check(so.acao == IGNORAR and not so.trocar_midia,
@@ -532,6 +670,11 @@ def test_V10_pagina_generica_da_plataforma(r: Resultado):
     r.check(not errados, "V10.pagina_generica_so_a_declarada", str(errados))
     r.check(not familia.eh_chave_container("shopee|url|https://shopee.com.br/m/cupom-de-desconto"),
             "V10.pagina_nao_e_container")
+    r.check(eh_pagina_generica(PAGINA) and not eh_pagina_generica(M_1111)
+            and not eh_pagina_generica(""), "V10.decisao_unica_de_url")
+    r.check(ancora_da_conversao(PAGINA, 1) == "" and ancora_da_conversao(PAGINA, 0) == PAGINA
+            and ancora_da_conversao(M_1111, 1) == M_1111,
+            "V10.so_a_pagina_generica_de_conversao_incompleta_perde_a_ancora")
 
 
 def test_V11_normalizacao_conta_os_links_sem_conversao(r: Resultado):
@@ -548,19 +691,33 @@ def test_V11_normalizacao_conta_os_links_sem_conversao(r: Resultado):
         mapa = {u: (PAGINA if "gSDjokmQ1" in u else TV_URL) for u in converter}
         return mapa, dict(mapa), ["shopee"] * len(mapa)
 
+    async def resolver_campanha(converter, msg_id=0, texto=""):
+        """Sobrou uma página de campanha ESPECÍFICA (não a genérica)."""
+        mapa = {u: M_1111 for u in converter if "gSDjokmQ1" in u}
+        return mapa, dict(mapa), ["shopee"] * len(mapa)
+
     real = normalizacao.resolver_e_afiliar
-    out = {}
+    out, ancora, ident = {}, {}, {}
     try:
-        for nome, fn in (("parcial", resolver), ("completa", resolver_tudo)):
+        for nome, fn in (("parcial", resolver), ("completa", resolver_tudo),
+                         ("campanha", resolver_campanha)):
             normalizacao.resolver_e_afiliar = fn
             b = MensagemBruta(msg_id=116105, chat=str(FADA_PROMOS), texto=TV_16105,
                               links=links_de(TV_16105), tem_midia=False, media_obj=None)
             n = asyncio.run(normalizacao.normalizar(b))
             out[nome] = (getattr(n, "links_sem_conversao", None), len(getattr(n, "mapa", {}) or {}))
+            ancora[nome] = getattr(n, "ancora_url", None)
+            ident[nome] = enriquecer(n).ofertas if n else None
     finally:
         normalizacao.resolver_e_afiliar = real
     r.check(out.get("parcial") == (1, 1), "V11.um_sem_conversao", str(out))
     r.check(out.get("completa") == (0, 2), "V11.completa_zero", str(out))
+    r.check(ancora.get("parcial") == "" and len(ident.get("parcial") or []) == 1
+            and ident["parcial"][0].startswith("shopee|txt|"),
+            "V11.pagina_que_sobrou_nao_e_ancora_identidade_do_texto", f"{ancora} {ident}")
+    r.check("11-11" in (ancora.get("campanha") or "")
+            and ident.get("campanha") == [f"shopee|url|{ancora.get('campanha')}"],
+            "V11.campanha_especifica_segue_ancora", f"{ancora} {ident}")
 
 
 def test_V12_guardas_de_borda(r: Resultado):
@@ -576,6 +733,7 @@ def test_V12_guardas_de_borda(r: Resultado):
         # mais que a página: a página + outra âncora (sintético na família)
         out["mais"] = familia.post_da_familia([hub, "shopee|cupb|x"], titulo="x")
         out["so"] = familia.post_da_familia([hub], titulo="x")
+        out["incompleta"] = familia.post_da_familia([hub], titulo="x", completa=False)
         ign = Decisao(IGNORAR, "SCORE_NAO_EVOLUI")
         out["ponte"] = publicacao._encontro_fraco(ign, [hub], cupom, pontes=True)
         out["fraco"] = publicacao._encontro_fraco(ign, [hub], cupom, pontes=False)
@@ -588,11 +746,101 @@ def test_V12_guardas_de_borda(r: Resultado):
     E.cenario(com_reinjecao(corpo))
     r.check(out["so"] == out["cupom"] and out["mais"] is None,
             "V12.mais_que_a_pagina_nao_se_junta", str(out))
+    r.check(out["incompleta"] is None, "V12.familia_tambem_confere_a_completude", str(out))
     r.check(out["ponte"] is False and out["fraco"] is True and out["evolui"] is False,
             "V12.ponte_com_prova_e_evolucao_nao_sao_fracas", str(out))
     vinc, pendente = out["forte"]
     r.check(vinc is not None and vinc > 0 and pendente is True,
             "V12.forte_segue_agora_com_link_pendente", str(out["forte"]))
+
+
+def test_V13_produto_incompleto_primeiro_nao_vira_alvo_da_pagina(r: Resultado):
+    """Revisão do PR #56 (sequência inversa): o produto que não converteu
+    vira post próprio PRIMEIRO (série esgotada: segue com o que converteu);
+    o anúncio completo só-página que chega depois não pode entrar nele."""
+    out = {}
+    hub = f"shopee|url|{PAGINA}"
+    cadeira = n_(FADA_PROMOS, CADEIRA_16104, [PAGINA], 136104, sem_conversao=1)
+    cadeira_sku = n_(FADA_PROMOS, CADEIRA_16104, [PAGINA, CADEIRA_URL], 136104)
+    lista = n_(FADA_CUPONS, LISTA_19606, [PAGINA], 139606)
+    outra = n_(PROMOTOM, PAGINA_PROMOTOM, [PAGINA], 139607)
+
+    async def corpo(c):
+        await passagem(cadeira, score=6)                      # sem pedido: segue agora
+        out["produto"] = p = E.principal_de(c, cadeira)
+        out["ancoras_produto"] = set(db_ofertas_de_post(p)) | db_exibida(p) if p else set()
+        await passagem(lista, score=4)                        # anúncio completo, depois
+        out["anuncio"] = E.principal_de(c, lista)
+        await passagem(outra, score=4)                        # outro anúncio da página
+        out["outra"] = E.principal_de(c, outra)
+        await passagem(cadeira_sku, score=8, is_edit=True)    # o SKU aparece
+        out["fim"] = (E.principal_de(c, cadeira_sku), _ar(c, PRINCIPAL), _ar(c, CANAL))
+    E.cenario(com_reinjecao(corpo))
+    p, a = out["produto"], out["anuncio"]
+    r.check(p is not None and hub not in out["ancoras_produto"],
+            "V13.post_do_produto_incompleto_nao_guarda_a_pagina",
+            f"{p} {sorted(out['ancoras_produto'])}")
+    r.check(a is not None and a != p, "V13.anuncio_completo_nao_entra_no_post_do_produto",
+            str(out))
+    r.check(out["outra"] == a, "V13.a_pagina_junta_os_anuncios_nao_fica_presa_ao_produto",
+            str(out))
+    vinc, principal, cupons = out["fim"]
+    cad = _com(principal, "Cadeira")
+    r.check(vinc is not None and vinc > 0 and len(cad) == 1 and cad[0][2] == "m136104"
+            and canais.real(vinc) == cad[0][0],
+            "V13.o_sku_evolui_o_post_do_proprio_produto", f"{vinc} {principal}"[:300])
+    lista_no_ar = cupons.get(canais.real(a)) if a else None
+    r.check(lista_no_ar is not None and _e_a_lista(lista_no_ar, "m139606"),
+            "V13.anuncio_intacto", str(cupons)[:300])
+
+
+def test_V14_defesas_de_baixo(r: Resultado):
+    from pipeline import publicacao_aplicadores as apl
+    out = {}
+    lista = n_(FADA_CUPONS, LISTA_19606, [PAGINA], 149606)
+
+    async def corpo(c):
+        await passagem(lista, score=4)
+        cupom = E.principal_de(c, lista)
+        sku = ["shopee|1929663743.58269443382"]
+        # a trava do aplicador, direto: sem a imagem, fica; com ela, muda
+        out["sem"] = await apl._no_canal_certo(cupom, sku, "teste", midia_do_produto=False)
+        out["com"] = await apl._no_canal_certo(cupom, sku, "teste", midia_do_produto=True)
+        out["canais"] = (canais.canal(out["sem"]), canais.canal(out["com"]))
+    E.cenario(com_reinjecao(corpo))
+    r.check(out["sem"] < 0 and out["canais"] == (canais.CUPONS, canais.PRINCIPAL),
+            "V14.trava_do_aplicador", str(out))
+
+    # sincronização comum: a fonte põe foto no post que nasceu texto; o
+    # Telegram não põe mídia em mensagem de texto → só o texto muda, e a
+    # origem da mídia não é gravada
+    texto = n_(FADA_PROMOS, TV_16105, [PAGINA, TV_URL], 149701, foto=False)
+    com_foto = n_(FADA_PROMOS, TV_16105 + "\n\nCom foto", [PAGINA, TV_URL], 149701)
+
+    async def corpo2(c):
+        await passagem(texto, score=8)
+        chave = E.principal_de(c, texto)
+        out["antes"] = (db_get_post(chave) or {}).get("midia_chat")
+        await passagem(com_foto, score=8, is_edit=True)
+        out["depois"] = ((db_get_post(chave) or {}).get("midia_chat"),
+                         (db_get_post(chave) or {}).get("texto", ""), _ar(c, PRINCIPAL))
+    E.cenario(com_reinjecao(corpo2))
+    midia_chat, txt, ar = out["depois"]
+    r.check(out["antes"] == "" and midia_chat == "" and "Com foto" in txt
+            and all(m is None for _t, m in ar.values()),
+            "V14.sincronizacao_sem_a_imagem_nao_grava_a_origem", str(out)[:300])
+
+    # defesa na publicação: página + conversão incompleta, sem a normalização
+    async def corpo3(c):
+        await passagem(lista, score=4)
+        out["lista"] = E.principal_de(c, lista)
+        cru = replace(n_(FADA_PROMOS, CADEIRA_16104, [PAGINA], 149801), links_sem_conversao=1)
+        out["cru_ident"] = enriquecer(cru).ofertas
+        await passagem(cru, score=6)
+        out["cru"] = E.principal_de(c, cru)
+    E.cenario(com_reinjecao(corpo3))
+    r.check(out["cru_ident"] == [f"shopee|url|{PAGINA}"] and out["cru"] != out["lista"],
+            "V14.publicacao_entrega_a_completude_a_familia", str(out)[:300])
 
 
 if __name__ == "__main__":
