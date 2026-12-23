@@ -14,8 +14,9 @@ NÃO faz:
   - falar com o Telegram                (pipeline.saida)
 
 Contrato público:
-  post_da_familia(ofertas, dest_fix, destinos, titulo) -> int | None
+  post_da_familia(ofertas, dest_fix, destinos, titulo, ..., completa) -> int | None
   eh_chave_container(chave) / mesmo_titulo(a, b) / so_container(ofertas)
+  eh_pagina_generica(chave)            -> bool
   mutexes_de_adocao(ofertas, destinos, container, ancora) -> list[str]  (só lock)
   link_exibido(ofertas, ancora, destinos, container) -> str  (fato exibido)
   encontro_por_destino(ofertas, ancora, texto, chat, msg_id, ...) -> int | None
@@ -63,7 +64,8 @@ from utils.textos import _RE_EMJ_NORM, _RUIDO_NORM, _rm_acentos
 from utils.cupom import codigos_em_posicao_de_item
 from utils.urls import _netloc
 
-__all__ = ["post_da_familia", "eh_chave_container", "mesmo_titulo",
+__all__ = ["post_da_familia", "eh_chave_container", "eh_pagina_generica",
+           "mesmo_titulo",
            "so_container", "adocao_obsoleta", "mutexes_de_adocao",
            "chave_link", "eh_chave_link", "link_exibido",
            "encontro_por_destino", "encontro_numerico", "numeros_em_conflito",
@@ -252,6 +254,91 @@ def eh_chave_container(chave: str) -> bool:
     return bool(host) and any(
         host == h or host.endswith("." + h)
         for h in registry.compor_capacidade("hosts_container"))
+
+
+# ─────────────────────────────────────────────────────────────────
+# PÁGINA GENÉRICA (caso real 47696, 23/12/2026)
+#
+# A página geral de cupons da Shopee (/m/cupom-de-desconto) vai no texto de
+# quase todo produto da Fada Promoções ("Resgate todos os cupons desta
+# página"), ao lado do link do produto. Às 00:40 e 00:48 o encurtador não
+# respondeu ao link do PRODUTO da Cadeira Syberflex (16104) e da Smart TV
+# LG (16105): sobrou só a página, e a identidade de fallback
+# `shopee|url|…/m/cupom-de-desconto` casou os dois com o post de cupom
+# -2189 (a lista "Resgatar todos" da Fada dos Cupons). A cadeira EVOLUIU o
+# post de cupom; a TV se ligou a ele e, com o SKU, virou o post 47696 no
+# principal com a imagem dos cards de cupom.
+#
+# A página (declarada pela plataforma em `paginas_genericas`) não
+# identifica oferta nenhuma: quando é TUDO o que o candidato compartilha
+# com um post, ela só junta PÁGINA × PÁGINA — a mensagem e o post são SÓ a
+# página (o anúncio da página de cupons, de duas fontes: 03:00 de 23/12,
+# Samuel 133727 sobre o -2189) e a conversão da mensagem foi completa
+# (nenhum link ficou sem converter: o que sobrou é o que ela é, não o que
+# restou de um produto). Página de campanha específica e qualquer outra
+# âncora em comum seguem decidindo como sempre.
+# ─────────────────────────────────────────────────────────────────
+def _pagina(url: str) -> str:
+    """`host/caminho` de uma URL, sem esquema, "www.", porta, parâmetros
+    nem barra final — a forma em que a plataforma declara a página."""
+    try:
+        p = urlparse(url if "://" in url else f"https://{url}")
+    except ValueError:
+        return ""
+    host = (p.hostname or "").lower()
+    if host.startswith("www."):
+        host = host[4:]
+    return f"{host}{p.path.rstrip('/')}" if host else ""
+
+
+def eh_pagina_generica(chave: str) -> bool:
+    """Âncora de fallback `plat|url|<url>` cuja URL é PÁGINA GENÉRICA
+    (declarada pela plataforma em `paginas_genericas`)."""
+    partes = (chave or "").split("|", 2)
+    if len(partes) != 3 or partes[1] != "url" or not partes[2]:
+        return False
+    pagina = _pagina(partes[2])
+    return bool(pagina) and pagina in {
+        _pagina(p) for p in registry.compor_capacidade("paginas_genericas")}
+
+
+# Fatos EXIBIDOS que esta camada cria (`link|`, link_exibido; `cupt|`,
+# codigos_no_texto): o que o post mostra, nunca âncora.
+_FATOS_DO_POST = frozenset({"link", "cupt"})
+
+
+def _so_pagina(chaves) -> bool:
+    """Todas as âncoras são página genérica (fato exibido não conta)."""
+    ancoras = [k for k in (chaves or ())
+               if (k.split("|", 2)[1:2] or [""])[0] not in _FATOS_DO_POST]
+    return bool(ancoras) and all(eh_pagina_generica(k) for k in ancoras)
+
+
+def _filtrar_pagina_generica(candidatos: list, ofertas: list,
+                             completa: bool) -> list:
+    if not any(eh_pagina_generica(k) for k in ofertas):
+        return candidatos                 # caminho comum: zero consulta
+    ofs = set(ofertas)
+    aceitos = []
+    for mid, n in candidatos:
+        do_post = set(db_ofertas_de_post(mid)) | db_exibida(mid)
+        comuns = ofs & do_post
+        if not comuns or not all(eh_pagina_generica(k) for k in comuns):
+            aceitos.append((mid, n))
+            continue
+        if not completa:
+            motivo = "a conversão da mensagem ficou incompleta"
+        elif not _so_pagina(ofs):
+            motivo = "a mensagem não é só a página"
+        elif not _so_pagina(do_post):
+            motivo = "o post não é só a página"
+        else:
+            aceitos.append((mid, n))
+            continue
+        log_out.info(
+            f"🧬 [PAGINA_GENERICA] post:{mid} recusado — só compartilha a "
+            f"página genérica {sorted(comuns)} e {motivo}")
+    return aceitos
 
 
 def _tokens_titulo(linha: str) -> frozenset:
@@ -992,7 +1079,8 @@ def mutexes_de_adocao(ofertas, destinos: tuple = (), container: str = "",
 
 
 def post_da_familia(ofertas: list, dest_fix=None, destinos: tuple = (),
-                    titulo: str = "", container: str = "", link: str = ""):
+                    titulo: str = "", container: str = "", link: str = "",
+                    completa: bool = True):
     """Post vivo que acolhe estas ofertas, ou None se não houver.
     `link` é o fato de página que o candidato exibiria
     (familia.link_exibido) — só a adoção genérico × assinatura o lê.
@@ -1002,7 +1090,11 @@ def post_da_familia(ofertas: list, dest_fix=None, destinos: tuple = (),
     `destinos` são os destinos declarados do candidato (espécie
     "destino"). Vazio — toda mensagem sem destino declarado, e toda
     plataforma que não os declara — é exatamente o comportamento de
-    antes: nenhum candidato é recusado."""
+    antes: nenhum candidato é recusado.
+
+    `completa` diz se a conversão da mensagem foi completa (nenhum link
+    ficou sem converter). Só a página genérica o lê: True (o padrão) é o
+    comportamento de antes."""
     candidatos = ([(dest_fix, 0)] if dest_fix
                   else db_overlap_posts(ofertas))
     if candidatos and destinos and not dest_fix:
@@ -1022,6 +1114,10 @@ def post_da_familia(ofertas: list, dest_fix=None, destinos: tuple = (),
         # [Container] antes de QUALQUER escolha: o candidato recusado aqui
         # nunca chega a DUP/SYNC/evolução/upgrade de mídia daquele post.
         candidatos = _filtrar_container(candidatos, ofertas, titulo)
+    if candidatos and not dest_fix:
+        # [Página genérica] a página geral de cupons, sozinha, só junta
+        # página × página (caso real 47696).
+        candidatos = _filtrar_pagina_generica(candidatos, ofertas, completa)
     if (not candidatos and not dest_fix and container
             and not so_container(ofertas) and eh_chave_container(container)):
         # [Container] forte novo de uma oferta antes só conhecida pela live.

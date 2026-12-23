@@ -74,6 +74,7 @@ from pipeline.saida import (
     _substituir_post_com_midia,
 )
 from pipeline import canais, espelho_cupons, transferencia
+from pipeline.midia_politica import PRESERVA_MIDIA_IGUAL, SEM_MIDIA
 from pipeline.score_escala import V_CONTEUDO
 from pipeline.vida_oferta import estampar
 
@@ -111,16 +112,41 @@ def _canal_alvo(msg_id_dest, exibidas) -> str:
     return espelho_cupons.canal_da_natureza(exibidas)
 
 
-async def _no_canal_certo(msg_id_dest: int, exibidas, identity: str = "") -> int:
+async def _no_canal_certo(msg_id_dest: int, exibidas, identity: str = "",
+                          *, midia_do_produto: bool = True) -> int:
     """[Canais] O post GRAVOU o conteúdo novo (`exibidas`). Se a natureza dele
     mudou (cupom ↔ produto), ele muda de canal pela transferência
     RECUPERÁVEL (pipeline.transferencia: diário no banco, cópia, exclusão
     provada do antigo, troca de chave; a mudança que ficou em aberto é
     fechada antes). Devolve a chave em vigor — a antiga quando nada mudou
     de lugar (ou a troca de chave ficou pendente, com a rota desviada para a
-    mensagem que existe). Sob o lock do post, antes da convergência."""
-    return await transferencia.no_canal(
-        msg_id_dest, _canal_alvo(msg_id_dest, exibidas), identity)
+    mensagem que existe). Sob o lock do post, antes da convergência.
+
+    [Caso 47696] Do canal de cupons para o principal, só com a imagem
+    certa no ar (`midia_do_produto`, _midia_do_produto): a cópia levaria a
+    imagem do cupom ao principal (a TV LG com os cards de cupom, post
+    47696). Sem ela, o post fica no canal de cupons — a mudança em aberto
+    ainda é fechada — e muda na escrita seguinte que puser a imagem."""
+    alvo = _canal_alvo(msg_id_dest, exibidas)
+    if (not midia_do_produto and alvo == canais.PRINCIPAL
+            and canais.canal(msg_id_dest) == canais.CUPONS):
+        log_out.info(
+            f"🛡 [CANAL_ADIADO] {identity or f'post:{msg_id_dest}'} — virou "
+            f"produto, mas a imagem do produto não entrou: fica no canal de "
+            f"cupons até ela entrar")
+        alvo = canais.CUPONS
+    return await transferencia.no_canal(msg_id_dest, alvo, identity)
+
+
+def _midia_do_produto(d, estado, midia_aplicada: bool) -> bool:
+    """[Caso 47696] A imagem no ar pode ir ao principal com o post? Sim se
+    esta escrita APLICOU a imagem da mensagem, se o post não tem imagem
+    nenhuma (nasceu texto: midia_chat "") ou se a imagem dele já é a da
+    mensagem (PRESERVA/midia_igual). O post do canal de cupons com outra
+    imagem — a do cupom — não vai."""
+    if midia_aplicada or getattr(d, "motivo_midia", "") == PRESERVA_MIDIA_IGUAL:
+        return True
+    return (estado or {}).get("midia_chat") == SEM_MIDIA
 
 
 async def _aplicar_evolucao(montada, norm, d, estado, msg_id_dest,
@@ -148,18 +174,21 @@ async def _aplicar_evolucao(montada, norm, d, estado, msg_id_dest,
         # poderia duplicar. (db_remover_post é só p/ substituição.)
         #
         # midia_chat=None significa PRESERVAR o valor gravado (o
-        # COALESCE resolve no banco). Só declaramos nova origem de
-        # mídia quando a política autorizou a troca.
+        # COALESCE resolve no banco). [Caso 47696] Só declaramos nova
+        # origem de mídia com PROVA (midia_aplicada) — a mesma do mapa de
+        # mídia aceita, abaixo: autorizar a troca não é tê-la feito.
         db_registrar_post(
             msg_id_dest, ofertas_familia, d.novo_score, montada.texto,
             montada.plat, norm.chat,
             estado.get("janela_fim", 0), edit_count + 1,
-            midia_chat=(norm.chat if d.trocar_midia else None),
+            midia_chat=(norm.chat if res.midia_aplicada else None),
             score_versao=V_CONTEUDO, exibidas=exibidas,
             lider_msg=montada.msg_id)
         # [Canais] A natureza mudou: o post muda de canal ANTES da
         # convergência (que compara com os vizinhos do canal dele).
-        chave = await _no_canal_certo(msg_id_dest, exibidas, identity)
+        chave = await _no_canal_certo(
+            msg_id_dest, exibidas, identity,
+            midia_do_produto=_midia_do_produto(d, estado, res.midia_aplicada))
         if pos_escrita is not None:
             pos_escrita(chave)
         # [E4.0] Só APÓS a I/O e só com prova: midia_aplicada. Um
@@ -207,7 +236,9 @@ async def _aplicar_evolucao(montada, norm, d, estado, msg_id_dest,
             estado.get("janela_fim", 0), edit_count + 1,
             chat_origem=norm.chat if norm else "",
             msg_id_origem=montada.msg_id,
-            midia_chat=(norm.chat if montada.imagem else ""),
+            # [Caso 47696] a origem da mídia só com prova: o reenvio pode
+            # ter degradado para texto (a mesma prova do mapa, acima).
+            midia_chat=(norm.chat if chave_midia(sent) else ""),
             score_versao=V_CONTEUDO, exibidas=exibidas,
             lider_msg=montada.msg_id, substitui=msg_id_dest)
         # [Canais] A natureza mudou: a transferência recuperável leva o post
@@ -259,11 +290,15 @@ async def _aplicar_sincronizacao(montada, norm, score, estado, msg_id_dest,
         msg_id_dest, ofertas_familia, score, montada.texto,
         montada.plat, estado.get("lider", "") or norm.chat,
         estado.get("janela_fim", 0), estado.get("edit_count", 0),
-        midia_chat=(norm.chat if d.trocar_midia else None),
+        # [Caso 47696] a origem da mídia só com prova (midia_aplicada).
+        midia_chat=(norm.chat if midia_aplicada else None),
         score_versao=V_CONTEUDO, exibidas=exibidas)
     # [Canais] O líder mudou a natureza do post (12/12/2026, post 46738: a
-    # campanha virou produto): muda de canal antes da convergência.
-    chave = await _no_canal_certo(msg_id_dest, exibidas, identity)
+    # campanha virou produto): muda de canal antes da convergência — com a
+    # imagem do produto no ar (caso 47696).
+    chave = await _no_canal_certo(
+        msg_id_dest, exibidas, identity,
+        midia_do_produto=_midia_do_produto(d, estado, midia_aplicada))
     if pos_escrita is not None:
         pos_escrita(chave)
     log_out.info(
@@ -316,7 +351,9 @@ async def _aplicar_upgrade_midia(montada, norm, d, estado, msg_id_dest,
         estado.get("plat") or montada.plat,
         estado.get("lider", ""),
         estado.get("janela_fim", 0), estado.get("edit_count", 0),
-        midia_chat=norm.chat)
+        # [Caso 47696] a origem da mídia só com prova: a edição com a
+        # imagem recusada cai para a do texto (ok, sem mídia).
+        midia_chat=(norm.chat if res.midia_aplicada else None))
     # score_versao NAO e passado: o score nao foi tocado, entao rotular
     # como v2 criaria um score v1 com etiqueta v2 — estado corrompido,
     # pior que continuar legado. O post moderniza quando o TEXTO evoluir.

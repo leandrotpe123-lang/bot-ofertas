@@ -327,6 +327,11 @@ def _init_db():
         # change-privacy aceito). 0 = ainda privada para o bot — inclusive
         # as linhas anteriores a esta coluna.
         ("ml_lista_propria", "publica",       "INTEGER NOT NULL DEFAULT 0"),
+        # [Caso 47696] o vínculo de Origem nasceu de um ENCONTRO FRACO (a
+        # mensagem não foi aplicada ao post e não tinha nada forte em comum
+        # com ele): não fixa o alvo quando ela passa a ter âncora forte.
+        # 0 = confirmado — o de sempre, inclusive as linhas anteriores.
+        ("origem_post",   "provisorio",       "INTEGER NOT NULL DEFAULT 0"),
     ]:
         try:
             _db_conn.execute(f"ALTER TABLE {tabela} ADD COLUMN {col} {tipo}")

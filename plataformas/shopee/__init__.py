@@ -67,6 +67,17 @@ _HOSTS_CONTAINER = frozenset({
     "live.shopee.com.br",
 })
 
+# A página GERAL de cupons ("Resgate todos os cupons desta página"): vai no
+# texto de quase todo produto da Fada Promoções, ao lado do link do produto.
+# Quando o link do produto não converte, sobra só ela — e ela juntava
+# qualquer produto ao post de cupom (caso real 47696, 23/12/2026: a cadeira
+# e a TV no post -2189 da lista "Resgatar todos"). Página de campanha
+# específica (/m/11-11, /m/figurinhas) NÃO entra aqui: ela identifica a
+# campanha.
+_PAGINAS_GENERICAS = frozenset({
+    "shopee.com.br/m/cupom-de-desconto",
+})
+
 # Padrão do dono (15/12/2026): o link do PRODUTO sai sempre com este
 # rótulo, na linha de cima — venha da fonte sem rótulo (Fada Promoções),
 # com "-Link produto:" (Promotom, Fumotom) ou com o nome do produto.
@@ -85,6 +96,7 @@ PLATAFORMA = Plataforma(
     sinais_cashback=_SINAIS_CASHBACK,
     rotulo_link_produto=_ROTULO_LINK_PRODUTO,
     hosts_container=_HOSTS_CONTAINER,
+    paginas_genericas=_PAGINAS_GENERICAS,
     # Entrada de cache cuja canônica ainda é encurtador (expansão que
     # não aconteceu) não é servida: `afilia` refaz e sobrescreve.
     afiliacao_vigente=afiliacao_vigente,

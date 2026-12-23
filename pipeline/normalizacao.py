@@ -259,4 +259,5 @@ async def normalizar(
         midia_key=getattr(bruta, "midia_key", ""),
         is_reply=bruta.is_reply,
         reply_to=bruta.reply_to, is_override=is_override,
+        links_sem_conversao=max(0, len(converter) - len(mapa_publicacao)),
   )

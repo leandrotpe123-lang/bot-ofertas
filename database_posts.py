@@ -404,15 +404,32 @@ def db_origem_get(chat: str, msg_id: int):
         return None
 
 
-def db_origem_set(chat: str, msg_id: int, dest: int):
-    """REPLACE idempotente do vínculo Origem (I1)."""
+def db_origem_set(chat: str, msg_id: int, dest: int,
+                  provisorio: bool = False):
+    """REPLACE idempotente do vínculo Origem (I1). `provisorio`: o vínculo
+    nasceu de um encontro FRACO (pipeline.origem)."""
     try:
         with _db() as db:
             db.execute(
-                "INSERT OR REPLACE INTO origem_post(chat,msg_id,dest,ts)"
-                " VALUES(?,?,?,?)", (chat, msg_id, dest, time.time()))
+                "INSERT OR REPLACE INTO origem_post"
+                "(chat,msg_id,dest,ts,provisorio) VALUES(?,?,?,?,?)",
+                (chat, msg_id, dest, time.time(), 1 if provisorio else 0))
     except Exception as e:
         log_db.error(f"❌ db_origem_set: {e}")
+
+
+def db_origem_provisorio(chat: str, msg_id: int) -> bool:
+    """O vínculo desta origem é PROVISÓRIO? Sem vínculo, ou na dúvida (erro
+    de leitura): False — o vínculo vale como sempre valeu."""
+    try:
+        with _db() as db:
+            row = db.execute(
+                "SELECT provisorio FROM origem_post WHERE chat=? AND msg_id=?",
+                (chat, msg_id)).fetchone()
+        return bool(row and row[0])
+    except Exception as e:
+        log_db.error(f"❌ db_origem_provisorio: {e}")
+        return False
 
 
 def db_desvincular_origem(chat: str, msg_id: int, dest: int,

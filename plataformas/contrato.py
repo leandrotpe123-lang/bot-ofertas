@@ -220,6 +220,20 @@ class Plataforma:
                           diferentes. Não contém lógica. None equivale
                           a não declarar; o core ignora.
 
+      - paginas_genericas : frozenset[str] | None. Páginas da loja que
+                          reúnem ofertas da loja INTEIRA (ex.: a página
+                          geral de cupons), como `host/caminho`, sem
+                          esquema, sem "www." e sem parâmetros. Vão no
+                          texto de toda oferta, como link auxiliar
+                          ("resgate todos os cupons desta página"): a
+                          página não identifica a oferta. O core só
+                          deixa que ela, SOZINHA, junte uma mensagem a
+                          um post quando os dois são SÓ a página
+                          (caso real 47696, 23/12/2026). Página de
+                          campanha específica fica fora. Não contém
+                          lógica. None equivale a não declarar; o core
+                          ignora.
+
       - afiliacao_vigente : (Afiliacao) -> bool | None. Pura, sem I/O.
                             Diz se uma afiliação guardada no cache de
                             links ainda obedece ao contrato VIGENTE
@@ -286,6 +300,7 @@ class Plataforma:
     hosts_campanha:       Optional[frozenset[str]] = None
     sinais_cashback:      Optional[frozenset[str]] = None
     hosts_container:      Optional[frozenset[str]] = None
+    paginas_genericas:    Optional[frozenset[str]] = None
     afiliacao_vigente:    Optional[Callable[["Afiliacao"], bool]] = None
     identifica:           Optional[Callable[..., Awaitable["IdentidadeProduto"]]] = None
     afilia_com_texto:     Optional[Callable[..., Awaitable[object]]] = None

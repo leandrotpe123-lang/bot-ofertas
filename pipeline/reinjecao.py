@@ -99,7 +99,7 @@ from logger import log_sys
 from pipeline.completude import EventoRecuperado
 from pipeline.identidade import username_de
 
-__all__ = ["VIA", "instalar", "agendar", "concluir", "admitida"]
+__all__ = ["VIA", "instalar", "agendar", "concluir", "em_curso", "admitida"]
 
 VIA = "TRANSITORIA"
 
@@ -257,6 +257,17 @@ def concluir(chat, msg_id: int) -> None:
         serie.tarefa.cancel()
     log_sys.info(f"🔁 [REINJECAO] {_nome(str(chat))} id={msg_id} — converteu: fim da série "
                  f"({serie.tentativas} nova(s) passagem(ns))")
+
+
+def em_curso(chat, msg_id: int) -> bool:
+    """Há uma nova passagem da série da CONVERSÃO desta mensagem agendada ou
+    em voo — esperando, buscando na fonte ou entregando? (Caso 47696: a
+    publicação não decide com a identidade que sobrou de uma conversão
+    incompleta quando outra passagem, com o link que faltou, JÁ vem.) Lê
+    o estado da série; não agenda nem cancela nada. False sem série, com a
+    série esgotada ou concluída, e fora do processo instalado."""
+    serie = _SERIES.get((str(chat), int(msg_id), _CONVERSAO))
+    return serie is not None and serie.tarefa is not None
 
 
 def _em_voo(chave: tuple) -> Optional[_Serie]:

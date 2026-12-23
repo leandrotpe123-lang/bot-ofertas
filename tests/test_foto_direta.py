@@ -956,9 +956,11 @@ def test_23_excecao_conhecida_post_so_texto_recebe_foto_pela_troca_antiga(r: Res
     Telegram não põe mídia numa mensagem que nasceu texto, então:
 
       (a) pontuação que não evolui → UPGRADE_MIDIA: a edição com a foto é
-          recusada e cai para a edição só do texto; o post segue SEM foto, mas
-          a troca grava midia_chat com a fonte nova (o ok veio da edição de
-          texto) — inconsistência JÁ EXISTENTE na troca, registrada aqui;
+          recusada e cai para a edição só do texto; o post segue SEM foto, e a
+          origem da mídia NÃO é gravada (midia_chat segue "", o mapa de mídia
+          aceita segue vazio). Até o caso 47696 (23/12/2026) a troca gravava
+          midia_chat com a fonte nova — o ok veio da edição de texto —, a
+          inconsistência que este teste registrava; agora só com prova;
       (b) pontuação que evolui → EVOLUÇÃO com substituição: apaga e reenvia
           pelo caminho de bytes de sempre — com texto longo, foto SEM legenda
           + texto.
@@ -976,8 +978,10 @@ def test_23_excecao_conhecida_post_so_texto_recebe_foto_pela_troca_antiga(r: Res
     r.check([f for _, f in c.edits] == [4096, None] and c.deletes == []
             and [k for _, k, _ in c.no_ar] == ["texto"], "23a.foto_recusada_post_segue_texto",
             f"edits={c.edits} deletes={c.deletes}")
-    r.check(db_get_post(primeiro)["midia_chat"] == FUMOTOM and g.midia_aceita_get(primeiro) == "",
-            "23a.midia_chat_gravado_sem_a_midia_ja_existente")
+    r.check(db_get_post(primeiro)["midia_chat"] == "" and g.midia_aceita_get(primeiro) == "",
+            "23a.origem_da_midia_so_com_prova",
+            f"midia_chat={db_get_post(primeiro)['midia_chat']!r} "
+            f"aceita={g.midia_aceita_get(primeiro)!r}")
     # (b) — pontuação que evolui: a substituição de sempre
     c = instalar(ClienteFake(recusar_midia_em_texto=True))
     oferta = "amazon|B0EXCECAOB"

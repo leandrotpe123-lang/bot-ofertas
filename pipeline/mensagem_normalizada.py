@@ -100,3 +100,9 @@ class MensagemNormalizada:
     # plataforma que declara. Derivado pela normalização — que conhece a
     # plataforma de cada link —, aplicado pela montagem. Vazio = nada muda.
     rotulos_link_produto: Dict[str, str] = field(default_factory=dict)
+    # [Caso 47696, 23/12/2026] Quantos links a converter ficaram SEM
+    # conversão nesta passagem (o "1/2" do log da normalização: 2 − 1).
+    # Derivado pela normalização, lido pela publicação: a identidade que
+    # sobrou de uma conversão incompleta não prova o que a mensagem é.
+    # 0 = conversão completa (o de sempre).
+    links_sem_conversao: int = 0

@@ -37,6 +37,9 @@ o resolvedor genérico, exatamente como era antes.
   09  medição: etapa `salto` × `expandir`; motivos timeout_expansao,
       falha_expansao, expansao_fora_do_dominio; log sem URL completa
   10  a decisão pura do Location (_destino_do_salto)
+  11  [caso 47696] sem resposta do encurtador (timeout, conexão caída), a
+      conversão pede NOVA PASSAGEM (transitorio "sem_resposta"); salto com
+      destino, fallback e destino de outra loja não pedem
 
     python tests/test_shopee_um_salto.py
 """
@@ -554,6 +557,25 @@ def test_10_decisao_pura_do_location(r):
     for loc in recusa:
         r.check(shp._destino_do_salto(base, loc) is None, "10.recusa." + repr(loc)[:40],
                 str(shp._destino_do_salto(base, loc)))
+
+
+def test_11_sem_resposta_pede_nova_passagem(r):
+    import transitorio
+
+    def pedido_de(cod, porta_falsa=False):
+        async def corpo(sessao, srv):
+            pedido = transitorio.abrir()
+            res = await shp.afilia(S + cod, sessao)
+            return res, pedido.motivo
+        return cenario(corpo, porta_falsa=porta_falsa)
+    res, motivo = pedido_de("LENTO")
+    r.check(res is AUSENTE and motivo == "sem_resposta", "11.timeout_pede", str(motivo))
+    res, motivo = pedido_de("P302", porta_falsa=True)
+    r.check(res is AUSENTE and motivo == "sem_resposta", "11.conexao_caida_pede", str(motivo))
+    for cod in ("P302", "H405", "KABUM"):
+        res, motivo = pedido_de(cod)
+        r.check(motivo is None, f"11.{cod}_nao_pede", f"{_resumo(res)} {motivo}")
+    r.check("sem_resposta" in transitorio.MOTIVOS, "11.motivo_na_lista_fechada")
 
 
 if __name__ == "__main__":

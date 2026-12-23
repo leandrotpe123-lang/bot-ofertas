@@ -754,10 +754,10 @@ def _escopos(passos, extra, orig_fam, orig_regra):
     vistos = {"familia": [], "regra": []}
 
     def fam(ofertas, dest_fix=None, destinos=(), titulo="", container="",
-            link=""):
+            link="", completa=True):
         vistos["familia"].append((tuple(destinos), container))
         return orig_fam(ofertas, dest_fix, destinos, titulo=titulo,
-                        container=container, link=link)
+                        container=container, link=link, completa=completa)
 
     def regra(*a, destinos=None, container=None, **k):
         vistos["regra"].append((tuple(destinos) if destinos is not None

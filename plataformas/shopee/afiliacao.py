@@ -28,6 +28,7 @@ import aiohttp
 
 import config
 import medicao_desempenho
+import transitorio
 from logger import log_nrm
 from plataformas.contrato import AUSENTE, Afiliacao
 from utils.cache_links import consultar_link, descartar_link, registrar_link
@@ -200,7 +201,9 @@ def _fixo(canonica: str) -> Optional[Afiliacao]:
 #   sem_resposta → timeout ou falha de conexão: AUSENTE, sem repetir a
 #                  tentativa pelo resolvedor (que gastaria mais 10 s de HEAD
 #                  e 20 s de GET), sem API e sem cache — o destino não é
-#                  inventado. O salto observado tem máximo de ~318 ms.
+#                  inventado. O salto observado tem máximo de ~318 ms. A
+#                  mensagem pede nova passagem (transitorio "sem_resposta",
+#                  caso 47696): a próxima tenta de novo, do zero.
 _PRAZO_PRIMEIRO_SALTO = 3.0
 _REDIRECIONAMENTOS = frozenset({301, 302, 303, 307, 308})
 # Páginas finais aceitas no caminho rápido (comparação exata do host, sem
@@ -446,6 +449,9 @@ async def afilia(url: str, sessao: aiohttp.ClientSession) -> object:
                 f"⚠️ SHP expansão sem resposta ({valor}) — ausente: {_rotulo(url)}")
             medicao_desempenho.etapa(_IDENTIFICADOR, etapa, t_exp, False)
             medicao_desempenho.motivo(valor)
+            # Passa sozinho (caso 47696: o mesmo link converteu 2 s depois):
+            # a mensagem ganha nova passagem (transitorio → pipeline.reinjecao).
+            transitorio.pedir("sem_resposta")
             return AUSENTE
         medicao_desempenho.etapa(_IDENTIFICADOR, etapa, t_exp,
                                  _netloc(url_expandida) not in _ENCURTADORES)
