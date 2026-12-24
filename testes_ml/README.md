@@ -71,3 +71,23 @@ de sessão.
 Atenção: `redeploy` reaproveita o snapshot de configuração do build
 anterior. Para que uma troca de start command tenha efeito, é
 preciso um deploy novo (push).
+
+## sonda_shopee_ofertas.py
+
+Mostra o que a API oficial de afiliados da Shopee entrega sobre ofertas
+com a chave do dono: se a conta pode consultar, quais consultas existem
+(alguma de cupom?), se o preço mínimo/máximo vem, e se o catálogo em massa
+(`listItemFeeds`) está liberado.
+
+Só lê: não gera link, não publica, não grava e não importa nada do bot. São
+no máximo 10 chamadas, com 3 s entre elas, e a sonda para no primeiro sinal
+de limite da conta, porque a chave é a mesma que o bot usa para gerar link.
+AppID, senha e assinatura nunca são impressos
+(`tests/test_sonda_shopee_ofertas.py`).
+
+Usa `SHOPEE_APP_ID` e `SHOPEE_SECRET`, que o worker já tem. Execução, no
+**Console** do serviço `worker` na Railway, sem trocar o start command:
+
+```
+python testes_ml/sonda_shopee_ofertas.py
+```
