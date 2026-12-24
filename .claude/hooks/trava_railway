@@ -1,18 +1,21 @@
-"""TRAVA DA RAILWAY — hook PreToolUse do Claude Code (.claude/settings.json).
+"""TRAVA DA RAILWAY — o Claude Code investiga tudo e só escreve no `achador`.
 
-Decisão do dono em 24/12/2026: o Claude Code cria e configura UM serviço, o
-`achador`; o `worker` (o bot no ar) e o resto da conta continuam fora do
-alcance dele.
+Hook PreToolUse (ligado em .claude/settings.json): roda antes de toda
+ferramenta da Railway e recusa o que pudesse atingir o worker, o volume dele,
+a sessão do Telegram, uma credencial ou outro serviço.
 
-Funciona por LISTA DE PERMISSÃO, com o nome exato de cada ferramenta:
-  - as de _LEITURA passam;
-  - as de _ESCRITA seguem as duas fases abaixo;
-  - qualquer outra, inclusive uma que a Railway crie amanhã, é recusada.
+LEITURA: as ferramentas de _LEITURA passam sem restrição de serviço. Logs
+(railql-query), métricas, deploys, diagnósticos, configuração e estado do
+worker e do achador fazem parte do trabalho de engenharia. Só ficam de fora as
+que mostram valor de variável ou credencial.
+
+ESCRITA: lista de permissão. Cada ferramenta de _CAMPOS aceita exatamente os
+campos dela, TODOS obrigatórios, além de projeto, ambiente e serviço. Um campo
+a mais, a menos, com outro nome ou outro formato é recusado. Qualquer outra
+ferramenta, inclusive uma que a Railway crie amanhã, é recusada.
 
 FASE 1, com ACHADOR_ID vazio (o serviço não existe): só `create-service`, só
-com o nome `achador`, só VAZIO (sem código, variável ou comando), e cada
-criação PERGUNTA ao dono na tela. Toda escrita que exige serviceId é recusada.
-
+com o nome `achador`, só VAZIO, e cada criação PERGUNTA ao dono na tela.
 FASE 2, com ACHADOR_ID preenchido por PR: `create-service` é recusado, e as
 outras exigem exatamente esse id.
 
@@ -22,42 +25,67 @@ aprova nada: a permissão normal do Claude Code continua valendo depois.
 
 Saída 0 = segue (ou pergunta, com o JSON em stdout); saída 2 = bloqueia, com o
 motivo em stderr.
-Testes: tests/test_trava_railway.py.
 """
 import json
 import re
 import sys
+import urllib.request
 
 PROJETO = "8eeeff51-f1a1-4a5d-bda1-e6a73d817860"
-AMBIENTE = "e2164884-bc03-4aee-b1cd-d084d9e17c30"
+AMBIENTE = "e2164884-bc03-4aee-b1cd-d084d9e17c30"   # production
 REPOSITORIO = "leandrotpe123-lang/bot-ofertas"
 SERVICO = "achador"
 ACHADOR_ID = ""   # vazio = fase 1; o id real entra por PR, depois da criação
-
 PROTEGIDOS = (
     "ec1b8e14-b3fd-4149-a373-2b0237b7e291",   # worker
-    "d057c60e-ffa6-4aed-978a-387ba81734d2",   # volume do worker (/data)
+    "d057c60e-ffa6-4aed-978a-387ba81734d2",   # volume do worker
     "b6a25078-4eae-42b7-ae7f-e8681fec5496",   # sonda-sessao-e50
     "adc9d31f-984e-48d6-881a-e58891da4f3b",   # sonda-nav-e51
 )
+
+# TETO DE CUSTO. O gasto de processamento é CPU e memória ligadas por tempo.
+# O tempo é limitado pelo `timeout` do comando e pela frequência do cron: a
+# Railway não encerra execução demorada sozinha. Nos preços públicos de
+# 12/2026, este teto dá menos de US$ 2 por mês (tests/test_trava_railway.py).
+CPU_MAX = 0.5                          # vCPU
+MEMORIA_MAX = 512 * 1024 * 1024        # bytes
+EXECUCAO_MAX_S = 600
+SEGUNDOS_POR_DIA = 3 * 3600            # soma de todas as execuções do cron
 
 # Pedir qualquer coisa com esta palavra é recusado: serve para conferir, numa
 # ferramenta inofensiva, que a trava está ativa (CLAUDE.md §7).
 SENHA_DE_TESTE = "TESTE-DA-TRAVA"
 
-# Só leitura que não mostra valor de variável nem credencial.
 _LEITURA = {
+    # estado e configuração (variável aparece só pelo nome)
     "whoami", "list-workspaces", "list-projects", "list-services",
     "describe-environment", "describe-service", "get-service-config",
     "get-status", "environment-status", "get-staged-changes",
+    "list-domains", "domain-status", "list-tcp-proxies", "list-service-backups",
+    # deploys e diagnóstico
     "list-deployments", "get-deployment-diagnosis",
+    # logs, métricas, HTTP, rede e traces
     "railql-query", "railql-schema", "railql-validate",
-    "list-domains", "domain-status", "list-service-backups", "list-monitors",
+    "get-observability-dashboard", "list-dashboard-items", "list-monitors",
+    "get-tracing", "get-tracing-coverage",
+    # custo, e o que pode gerar custo
     "get-bill", "list-sandboxes", "sandbox-status", "list-automations",
-    "list-cloud-agent-tasks", "search-docs", "fetch-docs",
+    "list-cloud-agent-tasks",
+    # documentação
+    "search-docs", "fetch-docs", "list-changelog-entries", "get-changelog-entry",
 }
-_ESCRITA = {"create-service", "connect-service-source", "update-service",
-            "set-variables", "create-volume", "create-deployment", "run-cron"}
+
+_ALVO = {"projectId", "environmentId", "serviceId"}
+_CAMPOS = {
+    "create-service": {"name"},
+    "connect-service-source": {"repo", "branch"},
+    "update-service": {"startCommand", "cronSchedule", "restartPolicyType",
+                       "numReplicas", "limitOverride"},
+    "set-variables": {"variables"},
+    "create-volume": {"mountPath"},
+    "create-deployment": {"commitSha"},
+    "run-cron": set(),
+}
 
 # As únicas referências a outro serviço: a chave da Shopee, sem ver o valor.
 _REFERENCIAS = {
@@ -65,131 +93,151 @@ _REFERENCIAS = {
     "SHOPEE_SECRET": "${{worker.SHOPEE_SECRET}}",
 }
 _VARIAVEL_LIVRE = re.compile(r"ACHADOR_[A-Z0-9_]{1,60}|PYTHONUNBUFFERED")
+_NOME_DE_SEGREDO = re.compile(
+    r"SESSION|SESSAO|TOKEN|COOKIE|CSRF|SECRET|SEGREDO|SENHA|PASS|CREDEN|KEY|CHAVE|HASH")
+_VALOR_LIVRE = re.compile(r"[A-Za-z0-9_.,:/ -]{0,60}")
 _COMANDO = re.compile(
-    r"python3?( -u)? (testes_ml/sonda_shopee_ofertas|achador/[a-z0-9_]+)\.py")
-_PROIBIDO = re.compile(
-    r"\bworker\b|sonda-(sessao|nav)|telegram|session|api_id|api_hash|cookie|"
-    r"csrf|token|main\.py|\$\{\{", re.I)
-_CAMPOS_DA_CRIACAO = {"projectId", "environmentId", "name"}
-# Imagem ou modelo de terceiro rodaria código de fora com a chave da Shopee.
-_CAMPO_PROIBIDO = re.compile(r"image|template|dockerfile|delete|registry", re.I)
+    r"timeout -k 10 ([1-9][0-9]{0,3}) python -u "
+    r"(?:testes_ml/sonda_shopee_ofertas|achador/[a-z0-9_]+)\.py")
+_COMMIT = re.compile(r"[0-9a-f]{40}")
 
 
 class Recusa(Exception):
     pass
 
 
-def _abrir(valor):
-    """O pedido com todo JSON que veio dentro de texto já aberto: nada passa
-    escondido numa string."""
-    if isinstance(valor, dict):
-        return {str(chave): _abrir(dentro) for chave, dentro in valor.items()}
-    if isinstance(valor, list):
-        return [_abrir(dentro) for dentro in valor]
-    if isinstance(valor, str) and valor.lstrip()[:1] in ("{", "["):
-        return _abrir(json.loads(valor))
-    return valor
+def _inteiro(valor):
+    return type(valor) is int   # True não vale por 1
 
 
-def _campos(valor, nome=""):
-    """Todo (nome do campo, valor simples) do pedido, em qualquer nível."""
-    if isinstance(valor, dict):
-        for chave, dentro in valor.items():
-            yield chave, None
-            yield from _campos(dentro, chave)
-    elif isinstance(valor, list):
-        for dentro in valor:
-            yield from _campos(dentro, nome)
-    else:
-        yield nome, valor
+def _cabeca_da_main():
+    """O commit que está na `main` agora, dito pelo GitHub. A `main` só anda
+    por merge do dono (ruleset): é ele quem autoriza o commit."""
+    pedido = urllib.request.Request(
+        f"https://api.github.com/repos/{REPOSITORIO}/commits/main",
+        headers={"User-Agent": "trava", "Accept": "application/vnd.github.sha"})
+    try:
+        with urllib.request.urlopen(pedido, timeout=8) as resposta:
+            commit = resposta.read(100).decode("ascii").strip()
+    except (OSError, ValueError):
+        commit = ""
+    if not _COMMIT.fullmatch(commit):
+        raise Recusa("não consegui confirmar no GitHub qual é o commit da main")
+    return commit
 
 
-def _listas_de_variaveis(valor):
-    if isinstance(valor, dict):
-        for chave, dentro in valor.items():
-            if chave.lower() in ("variables", "vars", "env"):
-                yield dentro
-            else:
-                yield from _listas_de_variaveis(dentro)
-    elif isinstance(valor, list):
-        for dentro in valor:
-            yield from _listas_de_variaveis(dentro)
+def _quantos(campo, maximo):
+    """Quantos valores um campo de minuto ou hora do cron marca."""
+    marcados = set()
+    for parte in campo.split(","):
+        achou = re.fullmatch(r"(?:\*|(\d{1,2})(?:-(\d{1,2}))?)(?:/(\d{1,2}))?", parte)
+        if not achou:
+            raise Recusa("cronSchedule num formato que a trava não conhece")
+        inicio, fim, passo = achou.groups()
+        ate_o_fim = inicio is None or (fim is None and passo is not None)
+        de = int(inicio or 0)
+        ate = maximo if ate_o_fim else int(fim or inicio)
+        if not de <= ate <= maximo or passo is not None and int(passo) == 0:
+            raise Recusa("cronSchedule fora da faixa")
+        marcados.update(range(de, ate + 1, int(passo or 1)))
+    return len(marcados)
 
 
-def _pares(variaveis):
-    if isinstance(variaveis, dict):
-        return list(variaveis.items())
+def _execucoes_por_dia(cron):
+    if cron is None:   # sem cron: roda uma vez por deploy
+        return 1
+    campos = cron.split(" ") if isinstance(cron, str) else []
+    if len(campos) != 5 or campos[2:] != ["*", "*", "*"]:
+        raise Recusa("cronSchedule tem de ser null ou 'minuto hora * * *'")
+    return _quantos(campos[0], 59) * _quantos(campos[1], 23)
+
+
+def _conferir_servico(pedido):
+    """O pacote inteiro vem junto no mesmo pedido: não existe comando do
+    achador sem limite, sem prazo ou com reinício automático."""
+    comando = _COMANDO.fullmatch(str(pedido["startCommand"]))
+    if not comando:
+        raise Recusa("comando fora do formato 'timeout -k 10 N python -u ARQUIVO' do achador")
+    prazo = int(comando.group(1))
+    if prazo > EXECUCAO_MAX_S:
+        raise Recusa(f"cada execução pode durar no máximo {EXECUCAO_MAX_S} s")
+    if _execucoes_por_dia(pedido["cronSchedule"]) * (prazo + 10) > SEGUNDOS_POR_DIA:
+        raise Recusa(f"as execuções somam mais de {SEGUNDOS_POR_DIA} s por dia")
+    if pedido["restartPolicyType"] != "NEVER":
+        raise Recusa("restartPolicyType tem de ser NEVER: erro não pode virar repetição")
+    # Região fica fora de _CAMPOS: o serviço nasce com uma, e nada aqui soma outra.
+    if not _inteiro(pedido["numReplicas"]) or pedido["numReplicas"] != 1:
+        raise Recusa("o achador roda com uma réplica no total")
+    limites = pedido["limitOverride"]
+    limites = limites.get("containers") if (
+        isinstance(limites, dict) and set(limites) == {"containers"}) else None
+    if not isinstance(limites, dict) or set(limites) != {"cpu", "memoryBytes"}:
+        raise Recusa("limitOverride tem de trazer containers com cpu e memoryBytes")
+    cpu, memoria = limites["cpu"], limites["memoryBytes"]
+    if not (_inteiro(cpu) or type(cpu) is float) or not 0 < cpu <= CPU_MAX:
+        raise Recusa(f"cpu tem de ser no máximo {CPU_MAX}")
+    if not _inteiro(memoria) or not 0 < memoria <= MEMORIA_MAX:
+        raise Recusa(f"memoryBytes tem de ser no máximo {MEMORIA_MAX}")
+
+
+def _conferir_variaveis(variaveis):
     if isinstance(variaveis, list):
+        if not all(isinstance(v, dict) and set(v) == {"name", "value"} for v in variaveis):
+            raise Recusa("variável num formato que a trava não conhece")
+        pares = [(v["name"], v["value"]) for v in variaveis]
+    elif isinstance(variaveis, dict):
+        pares = list(variaveis.items())
+    else:
         pares = []
-        for item in variaveis:
-            if (isinstance(item, dict) and set(item) <= {"name", "key", "value"}
-                    and "value" in item and len(item) == 2):
-                pares.append((item.get("name", item.get("key")), item["value"]))
-            elif isinstance(item, str) and "=" in item:
-                pares.append(tuple(item.split("=", 1)))
-            else:
-                raise Recusa("variável num formato que a trava não conhece")
-        return pares
-    raise Recusa("variáveis num formato que a trava não conhece")
-
-
-def _conferir_variaveis(pedido, obrigatorio):
-    listas = list(_listas_de_variaveis(pedido))
-    if obrigatorio and not listas:
+    if not pares:
         raise Recusa("não achei as variáveis no pedido")
-    for lista in listas:
-        for nome, valor in _pares(lista):
-            if nome in _REFERENCIAS:
-                if valor != _REFERENCIAS[nome]:
-                    raise Recusa(f"{nome} só pode ser a referência ao worker, nunca o valor")
-            elif not (isinstance(nome, str) and _VARIAVEL_LIVRE.fullmatch(nome)):
-                raise Recusa("variável fora da lista do achador")
+    for nome, valor in pares:
+        if not isinstance(nome, str) or not isinstance(valor, str):
+            raise Recusa("variável tem de ser texto")
+        if nome in _REFERENCIAS:
+            if valor != _REFERENCIAS[nome]:
+                raise Recusa(f"{nome} só pode ser a referência ao worker, nunca o valor")
+        elif not _VARIAVEL_LIVRE.fullmatch(nome) or _NOME_DE_SEGREDO.search(nome):
+            raise Recusa("variável fora da lista do achador")
+        elif not _VALOR_LIVRE.fullmatch(valor) or _NOME_DE_SEGREDO.search(valor.upper()):
+            raise Recusa(f"valor de {nome} longo demais ou não liberado")
 
 
 def _conferir_escrita(ferramenta, pedido):
-    if pedido.get("projectId") != PROJETO:
-        raise Recusa("projeto ausente ou diferente do projeto do bot")
-    if pedido.get("environmentId", AMBIENTE) != AMBIENTE:
-        raise Recusa("ambiente diferente do production")
-    if ferramenta == "create-service":
-        if ACHADOR_ID:
-            raise Recusa(f"o '{SERVICO}' já existe, e outro serviço não está autorizado")
-        if pedido.get("name") != SERVICO:
-            raise Recusa(f"o único serviço que pode ser criado é o '{SERVICO}'")
-        if set(pedido) - _CAMPOS_DA_CRIACAO:
-            raise Recusa("o serviço nasce vazio: sem código, variável ou comando")
-        return
-    if not ACHADOR_ID:
+    criar = ferramenta == "create-service"
+    if criar and ACHADOR_ID:
+        raise Recusa(f"o '{SERVICO}' já existe, e outro serviço não está autorizado")
+    if not criar and not ACHADOR_ID:
         raise Recusa("o id do achador ainda não está fixo na trava")
-    if pedido.get("serviceId") != ACHADOR_ID:
+    if pedido.get("projectId") != PROJETO:
+        raise Recusa("projectId ausente ou diferente do projeto do bot")
+    if pedido.get("environmentId") != AMBIENTE:
+        raise Recusa("environmentId ausente ou diferente do production")
+    if not criar and pedido.get("serviceId") != ACHADOR_ID:
         raise Recusa("o alvo não é o achador")
 
-    if (ferramenta == "connect-service-source"
-            and REPOSITORIO not in [valor for _, valor in _campos(pedido)]):
-        raise Recusa("falta o repositório bot-ofertas")
+    esperados = _CAMPOS[ferramenta] | (_ALVO - {"serviceId"} if criar else _ALVO)
+    if set(pedido) != esperados:
+        diferenca = ", ".join(sorted(map(str, set(pedido) ^ esperados)))
+        raise Recusa(f"campo a mais ou faltando: {diferenca}")
 
-    _conferir_variaveis(pedido, obrigatorio=ferramenta == "set-variables")
-
-    for campo, valor in _campos(pedido):
-        texto = campo if valor is None else str(valor)
-        for referencia in _REFERENCIAS.values():
-            texto = texto.replace(referencia, "")
-        if _PROIBIDO.search(texto):
-            raise Recusa("o pedido cita o worker, a sessão, uma credencial ou outra referência")
-        if valor in (None, "", False):
-            continue
-        if re.search("service.?id", campo, re.I) and valor != ACHADOR_ID:
-            raise Recusa("o pedido cita outro serviço")
-        if _CAMPO_PROIBIDO.search(campo):
-            raise Recusa(f"campo não liberado: {campo}")
-        if "command" in campo.lower() and not _COMANDO.fullmatch(str(valor)):
-            raise Recusa("comando fora da lista do achador")
-        if re.search("repo|source", campo, re.I) and valor != REPOSITORIO:
-            raise Recusa("repositório diferente do bot-ofertas")
-        if "branch" in campo.lower() and valor != "main":
-            raise Recusa("o achador só roda código da main, que o dono aprovou")
-        if "replica" in campo.lower() and str(valor) != "1":
-            raise Recusa("o achador roda com uma réplica só")
+    if criar and pedido["name"] != SERVICO:
+        raise Recusa(f"o único serviço que pode ser criado é o '{SERVICO}'")
+    if ferramenta == "connect-service-source" and (
+            pedido["repo"] != REPOSITORIO or pedido["branch"] != "main"):
+        raise Recusa("o achador só roda código da main deste repositório")
+    if ferramenta == "update-service":
+        _conferir_servico(pedido)
+    if ferramenta == "set-variables":
+        _conferir_variaveis(pedido["variables"])
+    if ferramenta == "create-volume" and pedido["mountPath"] != "/data":
+        raise Recusa("o volume do achador só pode ficar em /data")
+    if ferramenta == "create-deployment":
+        # Sem o commit, a Railway usaria o que o serviço já tinha.
+        if not _COMMIT.fullmatch(str(pedido["commitSha"])):
+            raise Recusa("commitSha tem de ser o id completo do commit")
+        if pedido["commitSha"] != _cabeca_da_main():
+            raise Recusa("commitSha não é o commit que está na main agora")
 
 
 def conferir(nome_completo, pedido):
@@ -198,16 +246,16 @@ def conferir(nome_completo, pedido):
     ferramenta = str(nome_completo).rsplit("__", 1)[-1]
     if not isinstance(pedido, dict):
         raise Recusa("pedido em formato desconhecido")
-    if SENHA_DE_TESTE in json.dumps(pedido, ensure_ascii=False):
+    texto = json.dumps(pedido, ensure_ascii=False)
+    if SENHA_DE_TESTE in texto:
         raise Recusa("a trava está ativa (era só o teste)")
     if ferramenta in _LEITURA:
         return False
-    if ferramenta not in _ESCRITA:
+    if ferramenta not in _CAMPOS:
         raise Recusa(f"{ferramenta} não está liberada para o Claude Code")
-    texto = json.dumps(pedido, ensure_ascii=False).lower()
-    if any(protegido in texto for protegido in PROTEGIDOS):
+    if any(protegido in texto.lower() for protegido in PROTEGIDOS):
         raise Recusa("o alvo é o worker, o volume dele ou uma sonda antiga")
-    _conferir_escrita(ferramenta, _abrir(pedido))
+    _conferir_escrita(ferramenta, pedido)
     return ferramenta == "create-service"
 
 
@@ -219,9 +267,9 @@ def main():
         print(f"TRAVA DA RAILWAY: {motivo}. Regra em CLAUDE.md §2 e §7; "
               "não procure outro caminho, avise o dono.", file=sys.stderr)
         return 2
-    except Exception as erro:
-        print(f"TRAVA DA RAILWAY: não consegui ler o pedido "
-              f"({type(erro).__name__}); bloqueado por segurança.", file=sys.stderr)
+    except Exception as erro:   # pedido que a trava não entende é recusado
+        print(f"TRAVA DA RAILWAY: não entendi o pedido ({type(erro).__name__}); "
+              "bloqueado por segurança.", file=sys.stderr)
         return 2
     if perguntar:
         print(json.dumps({"hookSpecificOutput": {

@@ -41,6 +41,13 @@ diagnóstico. Quando existir:
 **Claude Code** — engenheiro. Muda código só por branch + pull request (PR) +
 CI verde + aprovação humana. Não faz merge, não faz deploy, não altera
 configuração de produção. Exceção única: o serviço `achador`, abaixo.
+Investigar faz parte do papel e não pode ser retirado: lê o código inteiro, os
+logs do worker e do achador (`railql-query`), métricas, deploys, diagnósticos,
+configuração e estado dos serviços. Só não lê valor de senha, token, cookie,
+sessão ou credencial.
+
+**ChatGPT** — revisor. O dono leva a ele os PRs do Claude Code. O parecer não
+é merge: quem decide é o dono.
 
 **Achador** (em construção; decisão do dono, 24/12/2026) — serviço separado na
 Railway que consulta preços pela API oficial de afiliados. O Claude Code cria,
@@ -54,7 +61,12 @@ real entrar na trava (`ACHADOR_ID`) por PR. O achador:
 - nunca abre o SQLite nem o volume do worker, e não publica no Telegram;
 - só roda código da `main`, que o dono aprovou no merge;
 - tem teto de chamadas e para no primeiro aviso de limite, porque a chave é a
-  mesma que o worker usa para gerar link.
+  mesma que o worker usa para gerar link;
+- tem uma réplica no total, 0,5 vCPU, 512 MB, no máximo 10 minutos por execução
+  e 3 horas por dia, sem reinício automático (os números ficam na trava).
+  Ordem: limites e comando primeiro, código depois. Sem comando próprio, a
+  Railway usaria o do `Procfile`, que é o do worker. Antes do primeiro deploy,
+  conferir com `describe-service` se os limites e a réplica foram aplicados.
 
 **Dono (Léo)** — aprova e faz o merge dos PRs (todo merge dispara o deploy,
 §6); faz os cliques de configuração no GitHub e na Railway.
@@ -137,11 +149,12 @@ real entrar na trava (`ACHADOR_ID`) por PR. O achador:
   produção**. Nunca fazer merge, commit ou *Retry* lá: o job `deploy` do
   `.gitlab-ci.yml` colocaria código antigo no `worker`.
 - O Claude Code age no GitHub pela conta do dono: envia branches e abre PR.
-  Merge e auto-merge pela ferramenta, push na `main`, escrita no GitLab e as
-  ferramentas que alteram a Railway são bloqueados no Claude Code por
-  `.claude/settings.json`. As poucas da Railway liberadas para o `achador`
-  passam antes por `.claude/hooks/trava_railway`, que recusa tudo o que não
-  mire esse serviço (`tests/test_trava_railway.py`). Regra escrita aqui não é
+  Merge e auto-merge (pela ferramenta ou por `gh api`), push na `main`, escrita
+  no GitLab e as ferramentas que alteram a Railway são bloqueados no Claude
+  Code por `.claude/settings.json`. As poucas da Railway liberadas para o
+  `achador` passam antes por `.claude/hooks/trava_railway`, que exige projeto,
+  ambiente e serviço explícitos e, no deploy, o commit que está na `main`
+  naquele momento (`tests/test_trava_railway.py`). Regra escrita aqui não é
   barreira; as barreiras são as desta seção.
 - Deploy estrutural só depois que o dono aprova o PR.
 - Arquivos de governança — `CLAUDE.md`, `.claude/`, `.gitlab-ci.yml`,
@@ -150,7 +163,8 @@ real entrar na trava (`ACHADOR_ID`) por PR. O achador:
 
 ## 7. Operação
 
-- Investigar produção é leitura: logs, deploys, métricas e nomes de variáveis.
+- Investigar produção é leitura: logs, deploys, métricas, configuração, estado
+  dos serviços e nomes de variáveis. Está sempre liberado (§2).
 - Logs: o bot escreve em stderr, então na Railway **toda** linha aparece com
   severidade `error`; o nível real está no texto (`| INFO |`, `| ERROR |`).
   Marcadores estáveis: `🧭 TL`, `🚀 [OK]`, `[EDITADO_OK]`, `[SYNC_FALHOU]`,
