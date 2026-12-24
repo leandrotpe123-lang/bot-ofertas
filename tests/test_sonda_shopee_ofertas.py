@@ -254,6 +254,136 @@ def test_s30_segredo_nunca_sai(r):
             r.check(assinatura not in tudo, "assinatura apareceu")
 
 
+def _resposta(dados):
+    return 200, json.dumps({"data": dados})
+
+
+def _com_segredo_em_cada_lugar(segredo):
+    """(lugar, trocas): a Shopee devolvendo o segredo onde a sonda imprime."""
+    item = dict(_ITENS[0])
+    preco = lambda **k: _resposta({"productOfferV2": {"nodes": [dict(item, **k)]}})
+    consulta = {"name": f"voucher_{segredo}", "args": [{"name": segredo}],
+                "type": _objeto(segredo)}
+    esquema = _resposta({"__schema": {"queryType": {"fields": _CONSULTAS + [consulta]}}})
+    campos = lambda **k: _resposta({"__type": {"fields": [
+        {"name": n, "type": x} for n, x in k.items()]}})
+    feed = lambda **k: _resposta({"listItemFeeds": {"feeds": [
+        dict({"datafeedId": "abc", "totalCount": 1}, **k)]}})
+    yield "preco_min_da_busca", {"sortType": preco(priceMin=segredo)}
+    yield "preco_max_da_busca", {"sortType": preco(priceMax=segredo)}
+    yield "preco_da_conferencia", {"productOfferV2(itemId": preco(priceMin=segredo)}
+    yield "preco_colado_em_numero", {"productOfferV2(itemId": preco(priceMin=f"9{segredo}9")}
+    yield "nome_de_consulta_e_argumento", {"__schema": esquema}
+    yield "campo_da_oferta", {'__type(name:"Oferta")': campos(
+        itemId=_escalar("Int64"), priceMin=_escalar("String"), **{segredo: _escalar("String")})}
+    yield "campo_do_feed", {'__type(name:"Feed")': campos(
+        datafeedId=_escalar("String"), **{segredo: _escalar("String")})}
+    yield "valor_do_feed", {"listItemFeeds": feed(totalCount=segredo)}
+    yield "id_do_feed", {"listItemFeeds": feed(datafeedId=segredo)}
+    yield "linha_do_feed", {"getItemFeedData": _resposta(
+        {"getItemFeedData": {"rows": [{"columns": segredo}, segredo]}})}
+    yield "codigo_do_erro", {"productOfferV2(itemId": _erro(segredo, segredo)}
+    yield "erro_sem_formato", {"sortType": (200, json.dumps({"errors": segredo}))}
+
+
+def test_s33_segredo_devolvido_pela_shopee(r):
+    """Achado da revisão de 24/12/2026: o preço da conferência e os nomes do
+    esquema saíam sem limpeza."""
+    for nome, segredo in (("appid", APP_ID), ("senha", SENHA)):
+        for lugar, trocas in _com_segredo_em_cada_lugar(segredo):
+            _, _, saida, _ = _rodar(trocas)
+            r.check(segredo not in saida, f"{nome}.{lugar}", saida[:200])
+            r.check("SONDA_SHOPEE|FIM|" in saida, f"{nome}.{lugar}.chegou_ao_fim")
+
+
+def test_s34_controle_positivo(r):
+    """Os lugares do s33 chegam mesmo à tela: um texto comum aparece neles."""
+    comum = "texto7comum"
+    for lugar, trocas in _com_segredo_em_cada_lugar(comum):
+        _, _, saida, _ = _rodar(trocas)
+        if lugar == "preco_min_da_busca":
+            r.check(f"priceMin={comum}" in saida, f"controle.{lugar}", saida)
+        else:
+            r.check(comum in saida, f"controle.{lugar}", saida)
+
+
+def test_s38_corte_no_meio_do_segredo(r):
+    """O texto longo é cortado depois da limpeza: não sobra pedaço de chave."""
+    for segredo in (APP_ID, SENHA):
+        enchimento = "x" * 55
+        item = dict(_ITENS[0], priceMax=enchimento + segredo)
+        _, _, saida, _ = _rodar({"sortType": _resposta({"productOfferV2": {"nodes": [item]}})})
+        r.check(enchimento in saida, "o valor longo chegou à tela", saida)
+        r.check(enchimento + segredo[:3] not in saida, "sobrou pedaço de segredo", saida)
+
+
+def test_s39_erro_de_rede_mostra_so_o_tipo(r):
+    _, _, saida, _ = _rodar({"{": RuntimeError("detalhe interno")})
+    r.check("RuntimeError" in saida and "detalhe" not in saida, "só o tipo do erro", saida)
+
+
+class _Eco(ShopeeFalsa):
+    """Devolve o cabeçalho que recebeu, com AppID e assinatura: no erro do
+    esquema e, depois, no preço."""
+
+    def __call__(self, corpo, cabecalhos):
+        eco = cabecalhos["Authorization"]
+        if b"__schema" in corpo:
+            self.pedidos.append((corpo, cabecalhos))
+            return _erro(10020, eco)
+        if b"productOfferV2" in corpo:
+            self.pedidos.append((corpo, cabecalhos))
+            return _resposta({"productOfferV2": {"nodes": [
+                dict(_ITENS[0], priceMax=eco, productName=eco)]}})
+        return super().__call__(corpo, cabecalhos)
+
+
+def test_s35_assinatura_devolvida(r):
+    falsa, saida = _Eco(), []
+    sonda.executar(sonda.Cliente(APP_ID, SENHA, falsa, dormir=lambda s: None), saida.append)
+    texto = "\n".join(saida)
+    r.check("Signature=***" in texto, "o eco chegou à tela, já limpo", texto)
+    for _, cabecalhos in falsa.pedidos:
+        assinatura = cabecalhos["Authorization"].split("Signature=")[1]
+        r.check(assinatura[:12] not in texto, "assinatura apareceu")
+
+
+def test_s36_impressao_nova_sem_limpeza_tambem_cai(r):
+    """A segunda camada: mesmo sem `_limpo`, `executar` limpa toda linha."""
+    original = sonda._roteiro
+    sonda._roteiro = lambda cliente, diz, achado: diz(f"preço {SENHA} {APP_ID}")
+    try:
+        _, _, saida, _ = _rodar()
+    finally:
+        sonda._roteiro = original
+    r.check("preço *** ***" in saida, "linha limpa", saida)
+
+
+def test_s37_saida_zero_para_a_railway_nao_repetir(r):
+    """A Railway roda de novo, até 10 vezes, o que sai diferente de 0. Cada
+    volta gastaria o limite da chave que o worker também usa."""
+    guardado, ambiente = sonda._transporte_real, dict(sonda.os.environ)
+    pausa, sonda._PAUSA_S = sonda._PAUSA_S, 0.0
+    casos = {"sem_acesso": {"{": _erro(10035)}, "limite": {"__schema": _erro(10030)},
+             "resposta_torta": {"__schema": _resposta({"__schema": {"queryType": {
+                 "fields": ["texto"]}}})}, "tudo_certo": {}}
+    try:
+        for nome, trocas in casos.items():
+            falsa = ShopeeFalsa(trocas)
+            sonda._transporte_real = falsa
+            sonda.os.environ.update(SHOPEE_APP_ID=APP_ID, SHOPEE_SECRET=SENHA)
+            _igual(r, sonda.main(), 0, f"saída.{nome}")
+            r.check(falsa.pedidos, f"chamou.{nome}")
+        falsa = sonda._transporte_real = ShopeeFalsa()
+        del sonda.os.environ["SHOPEE_SECRET"]
+        _igual(r, sonda.main(), 2, "saída.sem_chave")
+        _igual(r, falsa.pedidos, [], "sem chave não chama")
+    finally:
+        sonda._transporte_real, sonda._PAUSA_S = guardado, pausa
+        sonda.os.environ.clear()
+        sonda.os.environ.update(ambiente)
+
+
 def test_s31_nao_importa_o_bot_nem_grava(r):
     arvore = ast.parse(ARQUIVO.read_text(encoding="utf-8"))
     modulos = set()

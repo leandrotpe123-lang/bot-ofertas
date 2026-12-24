@@ -24,11 +24,19 @@ limite da conta, a conversão de link do bot poderia parar junto. Por isso:
   - no primeiro sinal de limite (código 10030 ou HTTP 429) a sonda PARA.
 
 REGRA DE SEGREDO
-AppID, senha e assinatura nunca são impressos, nem dentro de mensagem de
-erro da Shopee: todo texto que veio de fora passa por `_limpo`.
+AppID, senha e assinatura nunca são impressos, nem se a Shopee os devolver.
+São duas camadas: o que vem de fora passa por `_limpo`, e TODA linha passa
+por `sem_segredo` antes de sair (`executar`). Uma impressão nova que esqueça
+a primeira ainda cai na segunda.
 
-Execução, no lugar onde as variáveis SHOPEE_* já existem:
-    python testes_ml/sonda_shopee_ofertas.py
+CÓDIGO DE SAÍDA
+0 sempre que a sonda rodou, mesmo que a Shopee recuse: a resposta está no
+texto. Saída diferente de 0 faz a Railway rodar de novo (padrão "On Failure",
+até 10 vezes), e cada volta gastaria o limite da chave. 2 = faltam as chaves,
+e nenhuma chamada saiu.
+
+Execução: no serviço `achador` da Railway (CLAUDE.md §2), nunca no worker.
+    python -u testes_ml/sonda_shopee_ofertas.py
 """
 from __future__ import annotations
 
@@ -91,13 +99,18 @@ class Cliente:
         self._dormir = dormir
         self._agora = agora
         self.chamadas = 0
+        self._segredos = [s for s in (senha, app_id) if s]
+
+    def sem_segredo(self, texto: Any) -> str:
+        saida = str(texto)
+        for segredo in self._segredos:
+            saida = saida.replace(segredo, "***")
+        return saida
 
     def _limpo(self, texto: Any, tamanho: int = 220) -> str:
-        saida = str(texto)
-        for segredo in (self._senha, self._app_id):
-            if segredo:
-                saida = saida.replace(segredo, "***")
-        return " ".join(saida.split())[:tamanho]
+        """Texto de fora numa linha só. O corte vem depois da troca, para não
+        sobrar pedaço de segredo."""
+        return " ".join(self.sem_segredo(texto).split())[:tamanho]
 
     def _enviar(self, consulta: str) -> Tuple[Optional[dict], str]:
         """(dados, "") no sucesso; (None, motivo) quando a Shopee recusa.
@@ -114,6 +127,7 @@ class Cliente:
         ts = str(int(self._agora()))
         assinatura = hashlib.sha256(
             f"{self._app_id}{ts}{corpo}{self._senha}".encode()).hexdigest()
+        self._segredos.append(assinatura)
         cabecalhos = {
             "Authorization": (f"SHA256 Credential={self._app_id},"
                               f"Timestamp={ts},Signature={assinatura}"),
@@ -214,7 +228,10 @@ def _nos(dados: Optional[dict], consulta: str) -> List[dict]:
 
 
 # ── Roteiro ───────────────────────────────────────────────────────
-def executar(cliente: Cliente, diz: Callable[[str], None] = print) -> Dict[str, Any]:
+def executar(cliente: Cliente, saida: Callable[[str], None] = print) -> Dict[str, Any]:
+    def diz(linha: str) -> None:
+        saida(cliente.sem_segredo(linha))
+
     achado: Dict[str, Any] = {
         "acesso": False, "consultas": [], "cupom": [], "precos": {},
         "repetiu": None, "feeds": None, "linhas_do_feed": None, "parou": ""}
@@ -223,6 +240,10 @@ def executar(cliente: Cliente, diz: Callable[[str], None] = print) -> Dict[str, 
     except Parar as fim:
         achado["parou"] = str(fim)
         diz(f"PAROU: {fim}")
+    except Exception as erro:
+        # Só o tipo: a mensagem pode carregar o que a Shopee mandou.
+        achado["parou"] = f"resposta inesperada ({type(erro).__name__})"
+        diz(f"PAROU: {achado['parou']}")
     diz(f"SONDA_SHOPEE|FIM|chamadas={cliente.chamadas}|acesso={achado['acesso']}"
         f"|cupom={achado['cupom'] or 'nao'}|precos={achado['precos'] or 'nao'}"
         f"|repetiu={achado['repetiu']}|feeds={achado['feeds']}"
@@ -238,7 +259,7 @@ def _roteiro(cliente: Cliente, diz: Callable[[str], None],
     if consultas:
         for nome in sorted(consultas):
             argumentos = ", ".join(a["name"] for a in consultas[nome].get("args") or [])
-            diz(f"   {nome}({argumentos})")
+            diz(f"   {cliente._limpo(nome)}({cliente._limpo(argumentos)})")
         achado["cupom"] = sorted(n for n in consultas
                                  if any(p in n.lower() for p in _PALAVRAS_CUPOM))
         diz(f"   consulta de cupom: {achado['cupom'] or 'nenhuma'}")
@@ -252,7 +273,7 @@ def _roteiro(cliente: Cliente, diz: Callable[[str], None],
         no = ler_campos(cliente, conexao).get("nodes", ("", ""))[0]
         declarados = ler_campos(cliente, no) if no else {}
         if declarados:
-            diz(f"   campos da oferta: {', '.join(sorted(declarados))}")
+            diz(f"   campos da oferta: {cliente._limpo(', '.join(sorted(declarados)), 2000)}")
             campos = tuple(c for c in _CAMPOS_OFERTA if c in declarados) or campos
     selecao = " ".join(campos)
     dados, motivo = cliente.consultar(
@@ -267,7 +288,7 @@ def _roteiro(cliente: Cliente, diz: Callable[[str], None],
         diz(f"   {achado['precos']}")
         for item in itens[:5]:
             diz("   " + " | ".join(
-                f"{c}={cliente._limpo(item.get(c), 60)}" for c in campos))
+                f"{cliente._limpo(c, 40)}={cliente._limpo(item.get(c), 60)}" for c in campos))
         _conferir_de_novo(cliente, diz, achado, itens)
 
     diz("3) CATÁLOGO EM MASSA")
@@ -291,7 +312,8 @@ def _conferir_de_novo(cliente: Cliente, diz: Callable[[str], None],
         diz(f"   conferência por id: sem resposta — {motivo or 'lista vazia'}")
         return
     achado["repetiu"] = _numero(nos[0].get("priceMin")) == _numero(alvo["priceMin"])
-    diz(f"   conferência por id: {alvo['priceMin']} -> {nos[0].get('priceMin')}")
+    diz(f"   conferência por id: {cliente._limpo(alvo['priceMin'], 40)}"
+        f" -> {cliente._limpo(nos[0].get('priceMin'), 40)}")
 
 
 def _catalogo(cliente: Cliente, diz: Callable[[str], None],
@@ -317,7 +339,7 @@ def _catalogo(cliente: Cliente, diz: Callable[[str], None],
     diz(f"   catálogos disponíveis: {len(feeds)}")
     for feed in feeds[:8]:
         diz("   " + " | ".join(
-            f"{c}={cliente._limpo(feed.get(c), 60)}" for c in campos))
+            f"{cliente._limpo(c, 40)}={cliente._limpo(feed.get(c), 60)}" for c in campos))
 
     chave = next((c for c in campos if c.lower().endswith("feedid")), "")
     if not feeds or not chave or not feeds[0].get(chave):
@@ -340,8 +362,8 @@ def main() -> int:
     if not app_id or not senha:
         print("SONDA_SHOPEE|SEM_CHAVE|faltam SHOPEE_APP_ID e SHOPEE_SECRET")
         return 2
-    achado = executar(Cliente(app_id, senha, _transporte_real))
-    return 0 if achado["acesso"] else 1
+    executar(Cliente(app_id, senha, _transporte_real))
+    return 0
 
 
 if __name__ == "__main__":

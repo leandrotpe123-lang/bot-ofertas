@@ -82,12 +82,17 @@ com a chave do dono: se a conta pode consultar, quais consultas existem
 Só lê: não gera link, não publica, não grava e não importa nada do bot. São
 no máximo 10 chamadas, com 3 s entre elas, e a sonda para no primeiro sinal
 de limite da conta, porque a chave é a mesma que o bot usa para gerar link.
-AppID, senha e assinatura nunca são impressos
+AppID, senha e assinatura nunca são impressos, nem se a Shopee os devolver
 (`tests/test_sonda_shopee_ofertas.py`).
 
-Usa `SHOPEE_APP_ID` e `SHOPEE_SECRET`, que o worker já tem. Execução, no
-**Console** do serviço `worker` na Railway, sem trocar o start command:
+Execução: no serviço separado `achador` da Railway (`CLAUDE.md` §2), **nunca
+no `worker`**. O `achador` recebe só `SHOPEE_APP_ID` e `SHOPEE_SECRET`, por
+referência, e tem este start command:
 
 ```
-python testes_ml/sonda_shopee_ofertas.py
+python -u testes_ml/sonda_shopee_ofertas.py
 ```
+
+O resultado sai nos logs do `achador`. A saída é 0 mesmo quando a Shopee
+recusa: com outra, a Railway rodaria a sonda de novo até 10 vezes e gastaria
+o limite da chave que o worker também usa.
