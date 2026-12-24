@@ -60,7 +60,8 @@ e configura este serviço, e nenhum outro. O achador:
 - só roda código da `main`, que o dono aprovou no merge;
 - tem teto de chamadas e para no primeiro aviso de limite, porque a chave é a
   mesma que o worker usa para gerar link;
-- tem uma região, uma réplica, 0,5 vCPU, 0,5 GB, no máximo 10 minutos por
+- tem uma região, uma réplica, 0,5 vCPU, 0,5 GB, volume próprio de no máximo
+  1 GB (cresce, não encolhe), no máximo 10 minutos por
   execução, agendamento de até 3 horas por dia com pelo menos 5 minutos entre
   execuções (regra da Railway) e nenhum reinício automático (os números ficam
   na trava). As 3 horas limitam cada agendamento, não o dia: a trava não soma
@@ -68,10 +69,11 @@ e configura este serviço, e nenhum outro. O achador:
 
 Ordem para pôr o achador no ar:
 
-1. o Claude Code cria o serviço vazio, e o dono confirma na tela;
+1. o Claude Code cria o serviço vazio, com o sim do dono — feito em 24/12/2026.
+   Criar outro é recusado pela trava;
 2. lê o id e a região com `describe-service` e grava os dois na trava, por PR
-   (`ACHADOR_ID`, `ACHADOR_REGIAO`). Região que a leitura não mostrar não se
-   adivinha: parar e avisar o dono;
+   (`ACHADOR_ID`, `ACHADOR_REGIAO`). Só depois do merge desse PR ele configura
+   o serviço, mesmo que a cópia local da trava já deixe;
 3. aplica comando, limites e variáveis, e confere com `describe-service`. Sem
    comando próprio, a Railway usaria o do `Procfile`, que é o do worker;
 4. **prepara** a ligação do código (`staged`), no commit que está na `main`. Ao
@@ -79,8 +81,9 @@ Ordem para pôr o achador no ar:
 5. confere com `get-staged-changes` que só o achador está pendente. **Quem
    aplica é o dono**, no painel (*Deploy*): o botão aplica tudo o que estiver
    pendente e reinicia cada serviço afetado;
-6. depois disso, todo merge na `main` implanta também o achador. Rodar fora do
-   agendamento, só o dono, no painel.
+6. o achador fica **preso ao commit ligado**: merge na `main` reinicia o worker,
+   mas não atualiza o achador. Versão nova dele repete os passos 4 e 5. Rodar
+   fora do agendamento, só o dono, no painel.
 
 **Dono (Léo)** — aprova e faz o merge dos PRs (todo merge dispara o deploy,
 §6); faz os cliques de configuração no GitHub e na Railway.

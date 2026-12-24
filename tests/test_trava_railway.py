@@ -16,10 +16,11 @@ Prova .claude/hooks/trava_railway e o .claude/settings.json que a liga:
       quebra, some ou demora
   T9  o settings.json não perdeu nenhuma outra proibição, e o GitLab parado
       (cujo job `deploy` poria código antigo no worker) não recebe merge
-  T10 o ACHADOR_ID gravado é vazio ou um id de verdade, fora dos protegidos
+  T10 o id e a região gravados são de verdade, fora dos protegidos, e a trava
+      como está no disco só aceita esse serviço e não cria outro
   T11 só o commit que está na `main` agora é ligado ao achador
   T12 exatamente uma região, a que foi lida do serviço, com uma réplica
-  T13 CPU, memória, prazo e agendamento têm limite
+  T13 CPU, memória, prazo, agendamento e tamanho do volume têm limite
   T14 merge, auto-merge e push na main negados nas formas usuais (filtro de
       texto do Claude Code, não barreira do GitHub)
   T15 matriz estática: a trava exige os campos conferidos pelo revisor nos
@@ -65,7 +66,7 @@ COMANDO = "timeout -k 10 300 python -u testes_ml/sonda_shopee_ofertas.py"
 COLETOR = "timeout -k 10 60 python -u achador/coletor.py"
 MAIN = "a1b2c3d4e5" * 4      # o commit que o GitHub falso diz estar na main
 OUTRO_COMMIT = "0f" * 20
-REGIAO = "regiao-lida"       # de mentira: a real só existe depois da criação
+REGIAO = "regiao-lida"       # de mentira, como o id NOVO; os reais estão no T10
 
 SERVICO = dict(BASE, startCommand=COMANDO, cronSchedule="17 3 * * *",
                restartPolicyType="NEVER", limits={"vCPUs": 0.5, "memoryGB": 0.5},
@@ -79,12 +80,13 @@ CONFIGURAR = [
     ("update-service", dict(SERVICO, startCommand=COLETOR, cronSchedule="*/15 * * * *",
                             limits={"vCPUs": 0.25, "memoryGB": 0.25})),
     ("connect-service-source", FONTE),
-    ("create-volume", dict(BASE, mountPath="/data")),
+    ("create-volume", dict(BASE, mountPath="/data", sizeMB=1024)),
 ]
 
 # CONTRATO: os campos que a trava exige em cada ferramenta. Em 24/12/2026 o
 # ChatGPT, que revisou o PR, conferiu TODOS à mão contra os esquemas reais da
-# Railway: os nomes existem. Alguns são opcionais lá (`environmentId`,
+# Railway: os nomes existem. `sizeMB` entrou depois, no mesmo dia: o Claude Code
+# passou a ver os esquemas e leu lá o nome e o tipo. Alguns são opcionais lá (`environmentId`,
 # `serviceId`, `name`) e obrigatórios aqui de propósito, para a Railway não
 # escolher um destino padrão; `commitSha` lá aceita de 7 a 40 caracteres.
 # É uma MATRIZ ESTÁTICA: nenhum teste consulta o servidor da Railway. Se ela
@@ -97,7 +99,7 @@ CONTRATO = {
     "update-service": {"projectId", "environmentId", "serviceId", "startCommand",
                        "cronSchedule", "restartPolicyType", "limits", "regions"},
     "set-variables": {"projectId", "environmentId", "serviceId", "variables"},
-    "create-volume": {"projectId", "environmentId", "serviceId", "mountPath"},
+    "create-volume": {"projectId", "environmentId", "serviceId", "mountPath", "sizeMB"},
 }
 
 
@@ -289,7 +291,8 @@ def test_t6_codigo_e_comando(r):
                                {"branch": None}, {"branch": "refs/heads/main"})):
         r.check(_recusou("connect-service-source", dict(FONTE, **troca)), f"T6.fonte.{i}")
     for caminho in ("/", "/app", "/data/", None):
-        r.check(_recusou("create-volume", dict(BASE, mountPath=caminho)), f"T6.volume.{caminho}")
+        r.check("/data" in _recusou("create-volume", dict(BASE, mountPath=caminho, sizeMB=500)),
+                f"T6.volume.{caminho}")
 
 
 def test_t7_alvo_explicito_e_campos_exatos(r):
@@ -393,13 +396,24 @@ def test_t9_settings(r):
             r.check(_recusou(nome[len(P):], dict(BASE)), f"T9.trava_confirma.{nome}")
 
 
-def test_t10_id_gravado(r):
-    r.check(trava.ACHADOR_ID == "" or re.fullmatch(
-        r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", trava.ACHADOR_ID),
-        "T10.formato", trava.ACHADOR_ID)
+def test_t10_id_e_regiao_gravados(r):
+    r.check(re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", trava.ACHADOR_ID),
+            "T10.formato", trava.ACHADOR_ID)
     r.check(trava.ACHADOR_ID not in trava.PROTEGIDOS, "T10.fora_dos_protegidos")
-    r.check(re.fullmatch(r"[a-z0-9-]*", trava.ACHADOR_REGIAO), "T10.formato_da_regiao")
-    r.check(trava.ACHADOR_ID or not trava.ACHADOR_REGIAO, "T10.regiao_so_depois_do_id")
+    r.check(re.fullmatch(r"[a-z]+-[a-z0-9-]+", trava.ACHADOR_REGIAO), "T10.formato_da_regiao",
+            trava.ACHADOR_REGIAO)
+    # A trava do disco, sem trocar id nem região, pelo comando do settings.json.
+    real = dict(SERVICO, serviceId=trava.ACHADOR_ID,
+                regions={trava.ACHADOR_REGIAO: {"numReplicas": 1}})
+    r.check(_pelo_comando(_evento("update-service", real)) == (0, "", ""), "T10.o_achador_passa",
+            f'{_pelo_comando(_evento("update-service", real))}')
+    r.check(_pelo_comando(_evento("create-service", CRIAR))[0] == 2, "T10.nao_cria_outro")
+    for alvo in (NOVO, OUTRO, WORKER, SONDA_A, SONDA_B, trava.ACHADOR_ID[:-1], ""):
+        r.check(_pelo_comando(_evento("update-service", dict(real, serviceId=alvo)))[0] == 2,
+                f"T10.outro_alvo.{alvo}")
+    for regioes in (SERVICO["regions"], {"us-east4": {"numReplicas": 1}}):
+        r.check(_pelo_comando(_evento("update-service", dict(real, regions=regioes)))[0] == 2,
+                f"T10.outra_regiao.{next(iter(regioes))}")
 
 
 def test_t11_so_o_commit_da_main(r):
@@ -526,6 +540,16 @@ def test_t13_limites_de_recurso_e_agendamento(r):
     # Rodar à mão não passa pela trava em fase nenhuma.
     for achador in ("", NOVO):
         r.check(_recusou("run-cron", BASE, achador), "T13.execucao_manual")
+
+    # O volume da Railway cresce, mas não encolhe: sem tamanho, viria o do plano.
+    def volume(**troca):
+        return _recusou("create-volume", dict(BASE, mountPath="/data", **troca))
+
+    for mb in (1, 512, 1024):
+        r.check(not volume(sizeMB=mb), f"T13.volume.passa.{mb}", volume(sizeMB=mb))
+    for mb in (1025, 5000, 0, -1, True, 512.0, "512", None, [512]):
+        r.check("sizeMB" in volume(sizeMB=mb), f"T13.volume.{mb!r}", volume(sizeMB=mb))
+    r.check("sizeMB" in volume(), "T13.volume.sem_tamanho")
 
     # Preço público da Railway em 12/2026: US$ por minuto de 1 vCPU e de 1 GB.
     por_minuto = trava.VCPUS_MAX * 0.000463 + trava.MEMORIA_GB_MAX * 0.000231
