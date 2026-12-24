@@ -61,9 +61,10 @@ e configura este serviço, e nenhum outro. O achador:
 - tem teto de chamadas e para no primeiro aviso de limite, porque a chave é a
   mesma que o worker usa para gerar link;
 - tem uma região, uma réplica, 0,5 vCPU, 0,5 GB, no máximo 10 minutos por
-  execução, agendamento de até 3 horas por dia e nenhum reinício automático (os
-  números ficam na trava). As 3 horas limitam cada agendamento, não o dia: a
-  trava não soma trocas de agendamento nem o que o dono rodar à mão.
+  execução, agendamento de até 3 horas por dia com pelo menos 5 minutos entre
+  execuções (regra da Railway) e nenhum reinício automático (os números ficam
+  na trava). As 3 horas limitam cada agendamento, não o dia: a trava não soma
+  trocas de agendamento nem o que o dono rodar à mão.
 
 Ordem para pôr o achador no ar:
 
@@ -174,8 +175,9 @@ Ordem para pôr o achador no ar:
   ambiente e serviço explícitos e, ao ligar o código, o commit que está na
   `main` naquele momento (`tests/test_trava_railway.py`). As duas travas são
   defesa em profundidade: valem só dentro do Claude Code, e quem edita
-  `.claude/` as remove. Barreira de verdade é a que o GitHub aplica: push
-  direto, force-push e CI vermelho.
+  `.claude/` as remove, **inclusive o próprio Claude Code**. O que está escrito
+  neste arquivo é instrução, não bloqueio. Barreira de verdade é a que o
+  GitHub aplica: push direto, force-push e CI vermelho.
 - Deploy estrutural só depois que o dono aprova o PR.
 - Arquivos de governança — `CLAUDE.md`, `.claude/`, `.gitlab-ci.yml`,
   `.github/`, `scripts/testes.sh`, `docs/governanca/` — só mudam em PR

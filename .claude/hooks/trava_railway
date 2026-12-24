@@ -28,6 +28,9 @@ Na dúvida, recusa. No settings.json, `|| exit 2` e `onFailure: block` fazem
 recusar também se este arquivo quebrar, sumir ou demorar. Passar aqui não
 aprova nada: a permissão normal do Claude Code continua valendo depois.
 
+LIMITE: é proteção local contra erro, não fronteira de segurança. O próprio
+Claude Code consegue editar `.claude/` e tirar esta trava.
+
 Saída 0 = segue (ou pergunta, com o JSON em stdout); saída 2 = bloqueia, com o
 motivo em stderr.
 """
@@ -59,6 +62,7 @@ VCPUS_MAX = 0.5
 MEMORIA_GB_MAX = 0.5
 EXECUCAO_MAX_S = 600
 SEGUNDOS_POR_DIA = 3 * 3600
+INTERVALO_MIN = 5                      # minutos; regra de cron da Railway
 
 # Pedir qualquer coisa com esta palavra é recusado: serve para conferir, numa
 # ferramenta inofensiva, que a trava está ativa (CLAUDE.md §7).
@@ -133,8 +137,8 @@ def _cabeca_da_main():
     return commit
 
 
-def _quantos(campo, maximo):
-    """Quantos valores um campo de minuto ou hora do cron marca."""
+def _marcados(campo, maximo):
+    """Os valores que um campo de minuto ou hora do cron marca."""
     marcados = set()
     for parte in campo.split(","):
         achou = re.fullmatch(r"(?:\*|(\d{1,2})(?:-(\d{1,2}))?)(?:/(\d{1,2}))?", parte)
@@ -147,15 +151,23 @@ def _quantos(campo, maximo):
         if not de <= ate <= maximo or passo is not None and int(passo) == 0:
             raise Recusa("cronSchedule fora da faixa")
         marcados.update(range(de, ate + 1, int(passo or 1)))
-    return len(marcados)
+    return marcados
 
 
 def _execucoes_por_dia(cron):
+    """Quantas vezes o cron roda por dia, se os horários estiverem separados."""
     # Sem cron, o comando rodaria a cada deploy, e todo merge na main é um.
     campos = cron.split(" ") if isinstance(cron, str) else []
     if len(campos) != 5 or campos[2:] != ["*", "*", "*"]:
         raise Recusa("cronSchedule tem de ser 'minuto hora * * *'")
-    return _quantos(campos[0], 59) * _quantos(campos[1], 23)
+    minutos, horas = _marcados(campos[0], 59), _marcados(campos[1], 23)
+    horarios = sorted(hora * 60 + minuto for hora in horas for minuto in minutos)
+    # O dia se repete: depois do último horário vem o primeiro do dia seguinte.
+    seguintes = horarios[1:] + [horarios[0] + 24 * 60]
+    if min(b - a for a, b in zip(horarios, seguintes)) < INTERVALO_MIN:
+        raise Recusa(f"o cron deixa menos de {INTERVALO_MIN} minutos entre duas "
+                     "execuções, e a Railway não aceita")
+    return len(horarios)
 
 
 def _conferir_servico(pedido):

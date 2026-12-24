@@ -22,8 +22,8 @@ Prova .claude/hooks/trava_railway e o .claude/settings.json que a liga:
   T13 CPU, memória, prazo e agendamento têm limite
   T14 merge, auto-merge e push na main negados nas formas usuais (filtro de
       texto do Claude Code, não barreira do GitHub)
-  T15 contrato: cada campo que a trava exige tem origem declarada, e campo que
-      a ferramenta real não aceita não passa
+  T15 matriz estática: a trava exige os campos conferidos pelo revisor nos
+      esquemas reais, e nenhum outro (não lê o esquema do servidor da Railway)
   T16 nenhuma ligação de código ao vivo, que valeria em todos os ambientes
 """
 import copy
@@ -82,24 +82,22 @@ CONFIGURAR = [
     ("create-volume", dict(BASE, mountPath="/data")),
 ]
 
-# CONTRATO com as ferramentas reais. Estes formatos não são públicos, e o
-# Claude Code não os vê enquanto as ferramentas estão proibidas.
-# `revisor`: conferido no esquema real por quem revisou o PR (24/12/2026).
-# `a_conferir`: em uso aqui e não contestado na revisão; confirmar com a
-# ferramenta à vista, no PR que gravar o id do achador.
+# CONTRATO: os campos que a trava exige em cada ferramenta. Em 24/12/2026 o
+# ChatGPT, que revisou o PR, conferiu TODOS à mão contra os esquemas reais da
+# Railway: os nomes existem. Alguns são opcionais lá (`environmentId`,
+# `serviceId`, `name`) e obrigatórios aqui de propósito, para a Railway não
+# escolher um destino padrão; `commitSha` lá aceita de 7 a 40 caracteres.
+# É uma MATRIZ ESTÁTICA: nenhum teste consulta o servidor da Railway. Se ela
+# mudar um esquema, estes testes continuam verdes; quem percebe é a trava,
+# recusando, ou a ferramenta, devolvendo erro.
 CONTRATO = {
-    "create-service": {"revisor": set(), "a_conferir": {"projectId", "environmentId", "name"}},
-    "connect-service-source": {
-        "revisor": {"environmentId", "commitSha", "staged"},
-        "a_conferir": {"projectId", "serviceId", "repo", "branch"}},
-    "update-service": {
-        "revisor": {"limits", "regions"},
-        "a_conferir": {"projectId", "environmentId", "serviceId", "startCommand",
-                       "cronSchedule", "restartPolicyType"}},
-    "set-variables": {"revisor": {"variables"},
-                      "a_conferir": {"projectId", "environmentId", "serviceId"}},
-    "create-volume": {"revisor": set(), "a_conferir": {
-        "projectId", "environmentId", "serviceId", "mountPath"}},
+    "create-service": {"projectId", "environmentId", "name"},
+    "connect-service-source": {"projectId", "environmentId", "serviceId", "repo", "branch",
+                               "commitSha", "staged"},
+    "update-service": {"projectId", "environmentId", "serviceId", "startCommand",
+                       "cronSchedule", "restartPolicyType", "limits", "regions"},
+    "set-variables": {"projectId", "environmentId", "serviceId", "variables"},
+    "create-volume": {"projectId", "environmentId", "serviceId", "mountPath"},
 }
 
 
@@ -503,6 +501,28 @@ def test_t13_limites_de_recurso_e_agendamento(r):
                  "-1 * * * *", "0, * * * *", 7, ["0"], "0 0 * * *\n"):
         r.check(execucao(1, cron), f"T13.cron_torto.{cron!r}")
     r.check(execucao(0, "0 3 * * *"), "T13.prazo_zero_seria_sem_prazo")
+
+    # Regra da Railway: 5 minutos entre quaisquer duas execuções, inclusive na
+    # virada da hora. Com 1 s de prazo o teto diário não esconde o motivo.
+    def perto_demais(cron):
+        return "menos de 5 minutos" in execucao(1, cron)
+
+    for cron in ("* * * * *", "*/2 * * * *", "*/3 * * * *", "*/4 * * * *", "*/7 * * * *",
+                 "0,3 * * * *", "0,30,34 * * * *", "10-12 * * * *", "0-59/4 * * * *",
+                 "3/4 * * * *", "0,3 5 * * *",
+                 "0,58 * * * *", "56,0 * * * *", "0,56 7,8 * * *", "0-56/7 7-8 * * *",
+                 "0,59 0,23 * * *", "0,56 */23 * * *"):
+        r.check(perto_demais(cron), f"T13.intervalo.{cron}", execucao(1, cron))
+    for cron in ("*/5 * * * *", "*/6 * * * *", "*/15 * * * *", "0,5 * * * *", "0,55 * * * *",
+                 "0-55/5 * * * *", "59 * * * *", "17 3 * * *", "0,55 0,23 * * *",
+                 "0,58 3 * * *", "*/7 3 * * *", "0,59 1,3 * * *"):
+        r.check(not execucao(1, cron), f"T13.intervalo.valido.{cron}", execucao(1, cron))
+    # Todos os passos de 1 a 59. Os inválidos estão escritos à mão: até 4, e os
+    # que deixam menos de 5 minutos entre a última execução da hora e a seguinte.
+    invalidos = {1, 2, 3, 4, 7, 8, 14, 19, 28, 29, 56, 57, 58, 59}
+    for passo in range(1, 60):
+        r.check(perto_demais(f"*/{passo} * * * *") is (passo in invalidos),
+                f"T13.intervalo.passo.{passo}")
     # Rodar à mão não passa pela trava em fase nenhuma.
     for achador in ("", NOVO):
         r.check(_recusou("run-cron", BASE, achador), "T13.execucao_manual")
@@ -547,16 +567,16 @@ def test_t14_merge_e_push_na_main(r):
         r.check(not negado(c), f"T14.livre.{c}")
 
 
-def test_t15_contrato_com_as_ferramentas(r):
+def test_t15_matriz_estatica_de_campos(r):
+    """Consistência entre a trava e a tabela CONTRATO, que foi conferida à mão.
+    Não é leitura automática do esquema do servidor da Railway."""
     r.check(set(CONTRATO) == set(trava._CAMPOS), "T15.mesmas_ferramentas")
-    for f, origem in CONTRATO.items():
+    for f, conferidos in CONTRATO.items():
         alvo = trava._ALVO - ({"serviceId"} if f == "create-service" else set())
-        r.check(trava._CAMPOS[f] | alvo == origem["revisor"] | origem["a_conferir"],
-                f"T15.campo_sem_origem.{f}")
-        r.check(not origem["revisor"] & origem["a_conferir"], f"T15.origem_unica.{f}")
+        r.check(trava._CAMPOS[f] | alvo == conferidos, f"T15.campo_nao_conferido.{f}")
     # Os dois primeiros a revisão mostrou que não existem na ferramenta real; os
-    # outros ninguém confirmou. Não passam nem somados ao pedido certo, nem no
-    # lugar do campo verdadeiro.
+    # outros estão fora da tabela conferida. Não passam nem somados ao pedido
+    # certo, nem no lugar do campo verdadeiro.
     inventados = (
         ("update-service", "limitOverride", "limits"), ("update-service", "numReplicas", "regions"),
         ("update-service", "multiRegionConfig", "regions"),
