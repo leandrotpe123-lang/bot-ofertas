@@ -15,6 +15,7 @@
 
       "mcp__Railway__accept-deploy",
       "mcp__Railway__create-bucket",
+      "mcp__Railway__create-deployment",
       "mcp__Railway__create-function",
       "mcp__Railway__create-project",
       "mcp__Railway__create-tcp-proxy",
@@ -38,6 +39,7 @@
       "mcp__Railway__reset-bucket-credentials",
       "mcp__Railway__restart-service",
       "mcp__Railway__restore-service-backup",
+      "mcp__Railway__run-cron",
       "mcp__Railway__retry-domain-certificate",
       "mcp__Railway__set-feature-flag",
       "mcp__Railway__set-service-tracing",

@@ -51,9 +51,7 @@ sessão ou credencial.
 
 **Achador** (em construção; decisão do dono, 24/12/2026) — serviço separado na
 Railway que consulta preços pela API oficial de afiliados. O Claude Code cria,
-configura, implanta e executa este serviço, e nenhum outro. Primeiro cria o
-serviço vazio, com o dono confirmando na tela. Só configura depois que o id
-real entrar na trava (`ACHADOR_ID`) por PR. O achador:
+configura este serviço, e nenhum outro. O achador:
 
 - nunca recebe `TELEGRAM_SESSION`, `API_ID`, `API_HASH` nem cookie; recebe só
   `SHOPEE_APP_ID` e `SHOPEE_SECRET`, por referência (`${{worker.NOME}}`), sem
@@ -62,11 +60,26 @@ real entrar na trava (`ACHADOR_ID`) por PR. O achador:
 - só roda código da `main`, que o dono aprovou no merge;
 - tem teto de chamadas e para no primeiro aviso de limite, porque a chave é a
   mesma que o worker usa para gerar link;
-- tem uma réplica no total, 0,5 vCPU, 512 MB, no máximo 10 minutos por execução
-  e 3 horas por dia, sem reinício automático (os números ficam na trava).
-  Ordem: limites e comando primeiro, código depois. Sem comando próprio, a
-  Railway usaria o do `Procfile`, que é o do worker. Antes do primeiro deploy,
-  conferir com `describe-service` se os limites e a réplica foram aplicados.
+- tem uma região, uma réplica, 0,5 vCPU, 0,5 GB, no máximo 10 minutos por
+  execução, agendamento de até 3 horas por dia e nenhum reinício automático (os
+  números ficam na trava). As 3 horas limitam cada agendamento, não o dia: a
+  trava não soma trocas de agendamento nem o que o dono rodar à mão.
+
+Ordem para pôr o achador no ar:
+
+1. o Claude Code cria o serviço vazio, e o dono confirma na tela;
+2. lê o id e a região com `describe-service` e grava os dois na trava, por PR
+   (`ACHADOR_ID`, `ACHADOR_REGIAO`). Região que a leitura não mostrar não se
+   adivinha: parar e avisar o dono;
+3. aplica comando, limites e variáveis, e confere com `describe-service`. Sem
+   comando próprio, a Railway usaria o do `Procfile`, que é o do worker;
+4. **prepara** a ligação do código (`staged`), no commit que está na `main`. Ao
+   vivo ela valeria em todos os ambientes, e por isso é recusada;
+5. confere com `get-staged-changes` que só o achador está pendente. **Quem
+   aplica é o dono**, no painel (*Deploy*): o botão aplica tudo o que estiver
+   pendente e reinicia cada serviço afetado;
+6. depois disso, todo merge na `main` implanta também o achador. Rodar fora do
+   agendamento, só o dono, no painel.
 
 **Dono (Léo)** — aprova e faz o merge dos PRs (todo merge dispara o deploy,
 §6); faz os cliques de configuração no GitHub e na Railway.
@@ -124,15 +137,20 @@ real entrar na trava (`ACHADOR_ID`) por PR. O achador:
   reprodução; nunca de carona em outra mudança.
 - Commit em português explicando causa, mudança e evidência.
 
-## 6. Git, CI e deploy — as barreiras são técnicas
+## 6. Git, CI e deploy — o que é barreira e o que não é
 
 - Repositório: GitHub, `github.com/leandrotpe123-lang/bot-ofertas`, público.
 - A `main` é protegida pelo ruleset `main - protecao`, sem exceção para
   ninguém: sem push direto, sem force-push, sem apagar. Merge só por PR, com o
   check `testes` verde e a branch em dia com a `main` (depois de um merge, o
-  próximo PR precisa de *Update branch* e de um CI novo). O ruleset exige 0
-  aprovações, porque existe uma identidade só (`docs/governanca/F0.md` §3): a
-  aprovação é o dono clicar em *Merge*. *Auto-merge* do repositório desligado.
+  próximo PR precisa de *Update branch* e de um CI novo). *Auto-merge* do
+  repositório desligado.
+- **Não resolvido: o merge pelo agente.** O Claude Code usa a mesma identidade
+  do dono, e o ruleset exige 0 aprovações: o GitHub aceitaria um merge pedido
+  por ele. O que impede é a regra do §8 e o filtro do `.claude/settings.json`,
+  que compara o texto do comando e não é barreira definitiva. A barreira forte
+  é uma conta de máquina separada com aprovação obrigatória do dono
+  (`docs/governanca/F0.md` §3, opção A), decisão pendente do dono.
 - CI: `.github/workflows/ci.yml` — o job `testes` roda `scripts/testes.sh`
   (Python 3.13.18, o mesmo da produção: o Railpack da Railway lê o
   `.python-version`) em todo PR e em todo commit da `main`.
@@ -149,13 +167,15 @@ real entrar na trava (`ACHADOR_ID`) por PR. O achador:
   produção**. Nunca fazer merge, commit ou *Retry* lá: o job `deploy` do
   `.gitlab-ci.yml` colocaria código antigo no `worker`.
 - O Claude Code age no GitHub pela conta do dono: envia branches e abre PR.
-  Merge e auto-merge (pela ferramenta ou por `gh api`), push na `main`, escrita
-  no GitLab e as ferramentas que alteram a Railway são bloqueados no Claude
-  Code por `.claude/settings.json`. As poucas da Railway liberadas para o
+  O `.claude/settings.json` nega, nas formas usuais, merge e auto-merge (pela
+  ferramenta ou por `gh api`), push na `main`, escrita no GitLab e as
+  ferramentas que alteram a Railway. As poucas da Railway liberadas para o
   `achador` passam antes por `.claude/hooks/trava_railway`, que exige projeto,
-  ambiente e serviço explícitos e, no deploy, o commit que está na `main`
-  naquele momento (`tests/test_trava_railway.py`). Regra escrita aqui não é
-  barreira; as barreiras são as desta seção.
+  ambiente e serviço explícitos e, ao ligar o código, o commit que está na
+  `main` naquele momento (`tests/test_trava_railway.py`). As duas travas são
+  defesa em profundidade: valem só dentro do Claude Code, e quem edita
+  `.claude/` as remove. Barreira de verdade é a que o GitHub aplica: push
+  direto, force-push e CI vermelho.
 - Deploy estrutural só depois que o dono aprova o PR.
 - Arquivos de governança — `CLAUDE.md`, `.claude/`, `.gitlab-ci.yml`,
   `.github/`, `scripts/testes.sh`, `docs/governanca/` — só mudam em PR

@@ -17,10 +17,14 @@ Prova .claude/hooks/trava_railway e o .claude/settings.json que a liga:
   T9  o settings.json não perdeu nenhuma outra proibição, e o GitLab parado
       (cujo job `deploy` poria código antigo no worker) não recebe merge
   T10 o ACHADOR_ID gravado é vazio ou um id de verdade, fora dos protegidos
-  T11 só o commit que está na `main` agora vai para o achador
-  T12 uma réplica no total, somando as regiões
-  T13 CPU, memória, tempo e frequência têm teto, e o teto cabe no orçamento
-  T14 merge, auto-merge e push na main bloqueados em todas as formas usuais
+  T11 só o commit que está na `main` agora é ligado ao achador
+  T12 exatamente uma região, a que foi lida do serviço, com uma réplica
+  T13 CPU, memória, prazo e agendamento têm limite
+  T14 merge, auto-merge e push na main negados nas formas usuais (filtro de
+      texto do Claude Code, não barreira do GitHub)
+  T15 contrato: cada campo que a trava exige tem origem declarada, e campo que
+      a ferramenta real não aceita não passa
+  T16 nenhuma ligação de código ao vivo, que valeria em todos os ambientes
 """
 import copy
 import fnmatch
@@ -61,23 +65,42 @@ COMANDO = "timeout -k 10 300 python -u testes_ml/sonda_shopee_ofertas.py"
 COLETOR = "timeout -k 10 60 python -u achador/coletor.py"
 MAIN = "a1b2c3d4e5" * 4      # o commit que o GitHub falso diz estar na main
 OUTRO_COMMIT = "0f" * 20
+REGIAO = "regiao-lida"       # de mentira: a real só existe depois da criação
 
-SERVICO = dict(BASE, startCommand=COMANDO, cronSchedule=None, restartPolicyType="NEVER",
-               numReplicas=1, limitOverride={"containers": {
-                   "cpu": 0.5, "memoryBytes": 512 * 1024 * 1024}})
-# Tudo o que a fase 2 libera, já com o id fixo.
+SERVICO = dict(BASE, startCommand=COMANDO, cronSchedule="17 3 * * *",
+               restartPolicyType="NEVER", limits={"vCPUs": 0.5, "memoryGB": 0.5},
+               regions={REGIAO: {"numReplicas": 1}})
+FONTE = dict(BASE, repo=trava.REPOSITORIO, branch="main", commitSha=MAIN, staged=True)
+# Tudo o que a fase 2 libera, já com o id e a região fixos.
 CONFIGURAR = [
     ("set-variables", dict(BASE, variables=CHAVES)),
     ("set-variables", dict(BASE, variables=dict(CHAVES, ACHADOR_TETO="500"))),
-    ("set-variables", dict(BASE, variables=[
-        {"name": n, "value": v} for n, v in CHAVES.items()])),
     ("update-service", SERVICO),
-    ("update-service", dict(SERVICO, startCommand=COLETOR, cronSchedule="*/15 * * * *")),
-    ("connect-service-source", dict(BASE, repo=trava.REPOSITORIO, branch="main")),
+    ("update-service", dict(SERVICO, startCommand=COLETOR, cronSchedule="*/15 * * * *",
+                            limits={"vCPUs": 0.25, "memoryGB": 0.25})),
+    ("connect-service-source", FONTE),
     ("create-volume", dict(BASE, mountPath="/data")),
-    ("create-deployment", dict(BASE, commitSha=MAIN)),
-    ("run-cron", dict(BASE)),
 ]
+
+# CONTRATO com as ferramentas reais. Estes formatos não são públicos, e o
+# Claude Code não os vê enquanto as ferramentas estão proibidas.
+# `revisor`: conferido no esquema real por quem revisou o PR (24/12/2026).
+# `a_conferir`: em uso aqui e não contestado na revisão; confirmar com a
+# ferramenta à vista, no PR que gravar o id do achador.
+CONTRATO = {
+    "create-service": {"revisor": set(), "a_conferir": {"projectId", "environmentId", "name"}},
+    "connect-service-source": {
+        "revisor": {"environmentId", "commitSha", "staged"},
+        "a_conferir": {"projectId", "serviceId", "repo", "branch"}},
+    "update-service": {
+        "revisor": {"limits", "regions"},
+        "a_conferir": {"projectId", "environmentId", "serviceId", "startCommand",
+                       "cronSchedule", "restartPolicyType"}},
+    "set-variables": {"revisor": {"variables"},
+                      "a_conferir": {"projectId", "environmentId", "serviceId"}},
+    "create-volume": {"revisor": set(), "a_conferir": {
+        "projectId", "environmentId", "serviceId", "mountPath"}},
+}
 
 
 def _github_falso(resposta):
@@ -105,17 +128,18 @@ def _github_falso(resposta):
 trava.urllib.request.urlopen = _github_falso(MAIN.encode())
 
 
-def _recusou(ferramenta, pedido, achador=NOVO):
+def _recusou(ferramenta, pedido, achador=NOVO, regiao=REGIAO):
     """Motivo da recusa, ou "" se passou. `achador` é o id fixo na trava:
     preenchido é a fase 2, vazio é a fase 1."""
-    guardado, trava.ACHADOR_ID = trava.ACHADOR_ID, achador
+    guardado = trava.ACHADOR_ID, trava.ACHADOR_REGIAO
+    trava.ACHADOR_ID, trava.ACHADOR_REGIAO = achador, regiao
     try:
         trava.conferir(P + ferramenta, pedido)
         return ""
     except trava.Recusa as motivo:
         return str(motivo) or "recusa"
     finally:
-        trava.ACHADOR_ID = guardado
+        trava.ACHADOR_ID, trava.ACHADOR_REGIAO = guardado
 
 
 def _comando_do_settings():
@@ -125,13 +149,14 @@ def _comando_do_settings():
 
 
 def _copia_da_trava(tmp, achador):
-    """Raiz falsa com a trava real e o id pedido, para testar pelo comando."""
+    """Raiz falsa com a trava real, o id pedido e a região dos testes."""
     pasta = os.path.join(tmp, ".claude", "hooks")
     os.makedirs(pasta, exist_ok=True)
     with open(_ARQUIVO, encoding="utf-8") as f:
         fonte = f.read()
-    fonte, trocas = re.subn(r'(?m)^ACHADOR_ID = "[^"]*"', f'ACHADOR_ID = "{achador}"', fonte)
-    assert trocas == 1, "a trava não tem uma linha ACHADOR_ID"
+    for nome, valor in (("ACHADOR_ID", achador), ("ACHADOR_REGIAO", REGIAO)):
+        fonte, trocas = re.subn(rf'(?m)^{nome} = "[^"]*"', f'{nome} = "{valor}"', fonte)
+        assert trocas == 1, f"a trava não tem uma linha {nome}"
     destino = os.path.join(pasta, "trava_railway")
     with open(destino, "w", encoding="utf-8") as f:
         f.write(fonte)
@@ -191,6 +216,7 @@ def test_t2_fora_da_lista(r):
               "discard-staged-changes", "railway-agent", "create-sandbox",
               "sandbox-fork", "run-cloud-agent-task", "create-automation",
               "create-environment", "restore-database-to-time",
+              "create-deployment", "run-cron",
               "ferramenta-que-ainda-nao-existe", "", "getaway"):
         for achador in ("", NOVO):
             r.check(_recusou(f, dict(BASE), achador), f"T2.recusa.{f or 'vazia'}.{bool(achador)}")
@@ -211,6 +237,9 @@ def test_t3_as_duas_fases(r):
         r.check(not _recusou(f, pedido), f"T3.fase2.{i}.{f}", _recusou(f, pedido))
         r.check(_recusou(f, pedido, ""), f"T3.fase1.{i}.{f}.bloqueada")
         r.check(_recusou(f, dict(pedido, serviceId=""), ""), f"T3.fase1.{i}.{f}.id_vazio")
+        # Id gravado e região ainda não lida: só o que depende dela espera.
+        r.check(bool(_recusou(f, pedido, regiao="")) is (f == "update-service"),
+                f"T3.sem_regiao.{i}.{f}")
 
 
 def test_t4_so_o_achador(r):
@@ -243,11 +272,9 @@ def test_t5_segredos(r):
     ruins += [{f"ACHADOR_{n}": "abc"} for n in ("TOKEN", "SESSION", "COOKIE", "SENHA", "API_KEY")]
     ruins += [{"ACHADOR_X": v} for v in ("a" * 61, "$HOME", "a;b", "{}", "a\nb", 7, None, ["a"])]
     for i, variaveis in enumerate(ruins):
-        for forma in (variaveis, dict(CHAVES, **variaveis),
-                      [{"name": n, "value": v} for n, v in variaveis.items()],
-                      [f"{n}={v}" for n, v in variaveis.items()], json.dumps(variaveis)):
+        for forma in (variaveis, dict(CHAVES, **variaveis)):
             r.check(_recusou("set-variables", dict(BASE, variables=forma)),
-                    f"T5.{i}.{type(forma).__name__}")
+                    f"T5.{i}.{len(forma)}")
         r.check(_recusou("update-service", dict(SERVICO, variables=variaveis)),
                 f"T5.{i}.dentro_do_update")
 
@@ -260,12 +287,9 @@ def test_t6_codigo_e_comando(r):
                 "timeout 60 python -u achador/coletor.py")
     for c in comandos:
         r.check(_recusou("update-service", dict(SERVICO, startCommand=c)), f"T6.comando.{c!r}")
-    fontes = ({"repo": "outro/repo", "branch": "main"}, {"repo": trava.REPOSITORIO},
-              {"branch": "main"}, {}, {"repo": trava.REPOSITORIO, "branch": "claude/x"},
-              {"repo": trava.REPOSITORIO, "branch": None}, {"source": trava.REPOSITORIO},
-              {"repo": trava.REPOSITORIO, "branch": "main", "image": "x/y"})
-    for i, fonte in enumerate(fontes):
-        r.check(_recusou("connect-service-source", dict(BASE, **fonte)), f"T6.fonte.{i}")
+    for i, troca in enumerate(({"repo": "outro/repo"}, {"repo": None}, {"branch": "claude/x"},
+                               {"branch": None}, {"branch": "refs/heads/main"})):
+        r.check(_recusou("connect-service-source", dict(FONTE, **troca)), f"T6.fonte.{i}")
     for caminho in ("/", "/app", "/data/", None):
         r.check(_recusou("create-volume", dict(BASE, mountPath=caminho)), f"T6.volume.{caminho}")
 
@@ -286,15 +310,18 @@ def test_t7_alvo_explicito_e_campos_exatos(r):
                 r.check(_recusou(f, dict(pedido, **{campo: valor}), achador),
                         f"T7.{i}.{f}.{campo}.{valor!r}")
         for extra in ("region", "buildCommand", "preDeployCommand", "image", "source",
-                      "config", "serviceName", "volumeId", "overlapSeconds", "confirm"):
+                      "config", "serviceName", "volumeId", "overlapSeconds", "confirm",
+                      "limitOverride", "numReplicas", "multiRegionConfig", "environmentIds"):
             r.check(_recusou(f, dict(pedido, **{extra: "x"}), achador),
                     f"T7.{i}.{f}.a_mais_{extra}")
         for torto in (None, [], "x", json.dumps(pedido)):
             r.check(_recusou(f, torto, achador), f"T7.{i}.{f}.formato_{type(torto).__name__}")
-    for i, estranho in enumerate(("A=b", 7, None, [], {}, [1], [{"name": "ACHADOR_X"}],
-                                  [{"nome": "ACHADOR_X", "value": "1"}],
-                                  [{"name": ["ACHADOR_X"], "value": "1"}])):
-        r.check(_recusou("set-variables", dict(BASE, variables=estranho)), f"T7.formato.{i}")
+    # `variables` é um objeto de nomes e valores; nenhum outro formato existe.
+    lista = [{"name": n, "value": v} for n, v in CHAVES.items()]
+    for i, torto in enumerate((lista, [f"{n}={v}" for n, v in CHAVES.items()], json.dumps(CHAVES),
+                               list(CHAVES.items()), "A=b", 7, None, [], {}, {"ACHADOR_X": 7},
+                               {"ACHADOR_X": None}, {"ACHADOR_X": {"value": "1"}})):
+        r.check(_recusou("set-variables", dict(BASE, variables=torto)), f"T7.variaveis.{i}")
 
 
 def test_t8_pelo_comando_do_settings(r):
@@ -317,10 +344,11 @@ def test_t8_pelo_comando_do_settings(r):
                 f"{codigo} {erro} {saida}")
         r.check(_pelo_comando(_evento("create-service", CRIAR), tmp)[0] == 2,
                 "T8.fase2.criar_bloqueia")
-        # Porta fechada no lugar da rede: sem confirmar a main, não há deploy.
-        codigo, erro, _ = _pelo_comando(_evento("create-deployment", dict(
-            BASE, commitSha=MAIN)), tmp, https_proxy="http://127.0.0.1:9")
-        r.check(codigo == 2 and "main" in erro, "T8.sem_rede_nao_implanta", f"{codigo} {erro}")
+        # Porta fechada no lugar da rede: sem confirmar a main, não liga o código.
+        codigo, erro, _ = _pelo_comando(_evento("connect-service-source", FONTE), tmp,
+                                        https_proxy="http://127.0.0.1:9")
+        r.check(codigo == 2 and "não consegui confirmar" in erro, "T8.sem_rede_nao_liga",
+                f"{codigo} {erro}")
         for alvo in (WORKER, OUTRO):
             codigo, erro, _ = _pelo_comando(_evento(f, dict(pedido, serviceId=alvo)), tmp)
             r.check(codigo == 2 and "TRAVA DA RAILWAY" in erro, f"T8.fase2.bloqueia.{alvo}")
@@ -355,7 +383,8 @@ def test_t9_settings(r):
         "accept-deploy", "delete-service", "delete-volume", "delete-service-backup",
         "restore-service-backup", "rename-service", "discard-staged-changes",
         "redeploy", "restart-service", "list-variables", "railway-agent",
-        "create-project", "update-volume", "generate-domain")}
+        "create-project", "update-volume", "generate-domain", "create-deployment",
+        "run-cron")}
     r.check(exigidas <= negadas, "T9.proibicoes_mantidas", f"faltam {exigidas - negadas}")
     gitlab = {"mcp__gitlab__" + f for f in (
         "accept_merge_request", "add_commit", "apply_suggestion", "save_merge_request",
@@ -371,65 +400,87 @@ def test_t10_id_gravado(r):
         r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", trava.ACHADOR_ID),
         "T10.formato", trava.ACHADOR_ID)
     r.check(trava.ACHADOR_ID not in trava.PROTEGIDOS, "T10.fora_dos_protegidos")
+    r.check(re.fullmatch(r"[a-z0-9-]*", trava.ACHADOR_REGIAO), "T10.formato_da_regiao")
+    r.check(trava.ACHADOR_ID or not trava.ACHADOR_REGIAO, "T10.regiao_so_depois_do_id")
 
 
 def test_t11_so_o_commit_da_main(r):
-    def deploy(commit, resposta):
+    def ligar(commit, resposta, **troca):
         antes = trava.urllib.request.urlopen
         trava.urllib.request.urlopen = falso = _github_falso(resposta)
         try:
-            return _recusou("create-deployment", dict(BASE, commitSha=commit)), falso.pedidos
+            return (_recusou("connect-service-source", dict(FONTE, commitSha=commit, **troca)),
+                    falso.pedidos)
         finally:
             trava.urllib.request.urlopen = antes
 
-    motivo, pedidos = deploy(MAIN, MAIN.encode() + b"\n")
+    motivo, pedidos = ligar(MAIN, MAIN.encode() + b"\n")
     r.check(not motivo, "T11.main_passa", motivo)
     r.check(pedidos == ["https://api.github.com/repos/leandrotpe123-lang/bot-ofertas/commits/main"],
             "T11.pergunta_ao_repositorio_certo", f"{pedidos}")
-    r.check(deploy(OUTRO_COMMIT, MAIN.encode())[0], "T11.commit_que_nao_e_a_main")
+    r.check("não é o commit" in ligar(OUTRO_COMMIT, MAIN.encode())[0], "T11.outro_commit")
+    sem = {c: v for c, v in FONTE.items() if c != "commitSha"}
+    r.check(_recusou("connect-service-source", sem), "T11.sem_commit")
     for torto in (MAIN[:7], MAIN.upper(), MAIN + " ", "main", "HEAD", "", None, [MAIN], 7):
-        motivo, pedidos = deploy(torto, MAIN.encode())
+        motivo, pedidos = ligar(torto, MAIN.encode())
         r.check(motivo and not pedidos, f"T11.formato.{torto!r}")
-    # GitHub fora do ar, limite estourado ou resposta estranha: não implanta,
-    # nem quando o pedido repete a própria resposta estranha.
+    # A ferramenta de deploy cria um serviço novo: não é por ela que se
+    # escolhe commit, e ela não passa com campo nenhum.
+    for pedido in (dict(BASE, commitSha=MAIN), dict(CRIAR), dict(BASE), {}):
+        for achador in ("", NOVO):
+            r.check(_recusou("create-deployment", pedido, achador), "T11.create_deployment")
+    # GitHub fora do ar, limite estourado ou resposta estranha: não liga.
     for resposta in (urllib.error.URLError("x"), TimeoutError(), OSError(), b"", b"Not Found",
                      b"\xff\xfe", MAIN[:20].encode(),
                      urllib.error.HTTPError("u", 403, "x", None, None)):
-        r.check("não consegui confirmar" in deploy(MAIN, resposta)[0],
+        r.check("não consegui confirmar" in ligar(MAIN, resposta)[0],
                 f"T11.sem_confirmacao.{resposta!r}")
 
 
-def test_t12_uma_replica_no_total(r):
-    for n in (0, 2, 5, -1, True, 1.0, "1", None, [1]):
-        r.check(_recusou("update-service", dict(SERVICO, numReplicas=n)), f"T12.numero.{n!r}")
+def test_t12_uma_regiao_uma_replica(r):
+    def recusou(regioes, **troca):
+        return _recusou("update-service", dict(SERVICO, regions=regioes, **troca))
+
     um = {"numReplicas": 1}
-    regioes = ({"us-west2": um, "europe-west4-drams3a": um}, {"us-west2": um},
-               {"europe-west4-drams3a": um}, {"us-west2": {"numReplicas": 2}}, {}, None)
-    sem_total = {c: v for c, v in SERVICO.items() if c != "numReplicas"}
-    for i, mapa in enumerate(regioes):
-        for campo in ("multiRegionConfig", "regions"):
-            r.check(_recusou("update-service", dict(SERVICO, **{campo: mapa})),
-                    f"T12.regiao_somada.{campo}.{i}")
-            r.check(_recusou("update-service", dict(sem_total, **{campo: mapa})),
-                    f"T12.regiao_no_lugar.{campo}.{i}")
-    r.check(_recusou("update-service", dict(SERVICO, region="us-west2")), "T12.trocar_regiao")
+    r.check(not recusou({REGIAO: um}), "T12.a_regiao_lida_passa", recusou({REGIAO: um}))
+    for n in (0, 2, 5, -1, True, 1.0, "1", None, [1]):
+        r.check(recusou({REGIAO: {"numReplicas": n}}), f"T12.numero.{n!r}")
+    for i, torto in enumerate((
+            {REGIAO: um, "us-west2": um}, {REGIAO: um, "us-west2": {"numReplicas": 0}},
+            {REGIAO: um, "us-west2": None}, {"us-west2": um}, {REGIAO.upper(): um}, {"": um},
+            {}, None, [REGIAO], REGIAO, {REGIAO: 1}, {REGIAO: None}, {REGIAO: {}},
+            {REGIAO: dict(um, outro=1)}, json.dumps({REGIAO: um}))):
+        r.check(recusou(torto), f"T12.regioes.{i}")
+    # Região não lida: nenhum mapa serve, nem o que repete o vazio.
+    for regioes in ({REGIAO: um}, {"us-west2": um}, {"": um}, {}):
+        r.check("ainda não foi lida" in _recusou(
+            "update-service", dict(SERVICO, regions=regioes), regiao=""), "T12.nao_adivinha")
+    for campo, valor in (("numReplicas", 1), ("region", REGIAO), ("multiRegionConfig", {REGIAO: um})):
+        r.check(_recusou("update-service", dict(SERVICO, **{campo: valor})), f"T12.a_mais.{campo}")
+        sem = {c: v for c, v in SERVICO.items() if c != "regions"}
+        r.check(_recusou("update-service", dict(sem, **{campo: valor})), f"T12.no_lugar.{campo}")
 
 
-def test_t13_teto_de_recursos_e_custo(r):
+def test_t13_limites_de_recurso_e_agendamento(r):
     def recusou(**troca):
         return _recusou("update-service", dict(SERVICO, **troca))
 
     def limites(**troca):
-        return {"containers": dict(SERVICO["limitOverride"]["containers"], **troca)}
+        return dict(SERVICO["limits"], **troca)
 
-    for cpu in (0.51, 1, 8, 0, -1, True, "0.5", None, float("nan"), float("inf")):
-        r.check(recusou(limitOverride=limites(cpu=cpu)), f"T13.cpu.{cpu!r}")
-    for memoria in (512 * 1024 * 1024 + 1, 8 * 1024 ** 3, 0, -1, True, 1e8, "512", None):
-        r.check(recusou(limitOverride=limites(memoryBytes=memoria)), f"T13.memoria.{memoria!r}")
-    for i, torto in enumerate((None, {}, {"containers": None}, {"containers": {"cpu": 0.5}},
-                               {"containers": {"memoryBytes": 1}}, limites(diskBytes=1), "x",
-                               dict(limites(), outro=1), json.dumps(limites()))):
-        r.check(recusou(limitOverride=torto), f"T13.sem_limite.{i}")
+    for campo in ("vCPUs", "memoryGB"):
+        for valor in (0.51, 1, 8, 0, -1, True, "0.5", None, [0.5], float("nan"), float("inf")):
+            r.check(recusou(limits=limites(**{campo: valor})), f"T13.{campo}.{valor!r}")
+        for valor in (0.5, 0.1):
+            r.check(not recusou(limits=limites(**{campo: valor})), f"T13.{campo}.passa.{valor}")
+    for i, torto in enumerate((None, {}, [], "x", {"vCPUs": 0.5}, {"memoryGB": 0.5},
+                               limites(diskGB=1), {"cpu": 0.5, "memoryGB": 0.5},
+                               {"vCPUs": 0.5, "memoryBytes": 1}, json.dumps(limites()),
+                               {"containers": {"cpu": 0.5, "memoryBytes": 1}})):
+        r.check(recusou(limits=torto), f"T13.sem_limite.{i}")
+    sem = {c: v for c, v in SERVICO.items() if c != "limits"}
+    r.check(_recusou("update-service", dict(sem, limitOverride={"containers": {
+        "cpu": 0.5, "memoryBytes": 512 * 1024 * 1024}})), "T13.campo_inventado")
     for politica in ("ALWAYS", "ON_FAILURE", "never", "", None):
         r.check(recusou(restartPolicyType=politica), f"T13.reinicio.{politica!r}")
 
@@ -437,9 +488,9 @@ def test_t13_teto_de_recursos_e_custo(r):
         return recusou(startCommand=f"timeout -k 10 {segundos} python -u achador/coletor.py",
                        cronSchedule=cron)
 
-    # (prazo, cron, cabe em 3 h por dia?), contando os 10 s do `-k`
+    # (prazo, cron, o agendamento cabe em 3 h por dia?), contando os 10 s do `-k`
     for prazo, cron, cabe in (
-            (600, None, True), (601, None, False), (9999, None, False),
+            (600, "0 3 * * *", True), (601, "0 3 * * *", False), (9999, "0 3 * * *", False),
             (440, "0 * * * *", True), (441, "0 * * * *", False),
             (27, "*/5 * * * *", True), (28, "*/5 * * * *", False),
             (440, "*/5 0-1 * * *", True), (441, "*/5 0,1 * * *", False),
@@ -447,21 +498,28 @@ def test_t13_teto_de_recursos_e_custo(r):
             (590, "5/30 6/6,12-14,0-23/8 * * *", True), (60, "* * * * *", False)):
         r.check(bool(execucao(prazo, cron)) is not cabe, f"T13.tempo.{prazo}.{cron}",
                 execucao(prazo, cron))
-    for cron in ("", "0", "0 0 * *", "0 0 1 * *", "0 0 * * 1", "0 0 * * * *", "60 * * * *",
+    for cron in (None, "", "0", "0 0 * *", "0 0 1 * *", "0 0 * * 1", "0 0 * * * *", "60 * * * *",
                  "0 24 * * *", "5-1 * * * *", "*/0 * * * *", "@hourly", "a * * * *", "0  0 * * *",
                  "-1 * * * *", "0, * * * *", 7, ["0"], "0 0 * * *\n"):
         r.check(execucao(1, cron), f"T13.cron_torto.{cron!r}")
-    r.check(execucao(0, None), "T13.prazo_zero_seria_sem_prazo")
+    r.check(execucao(0, "0 3 * * *"), "T13.prazo_zero_seria_sem_prazo")
+    # Rodar à mão não passa pela trava em fase nenhuma.
+    for achador in ("", NOVO):
+        r.check(_recusou("run-cron", BASE, achador), "T13.execucao_manual")
 
     # Preço público da Railway em 12/2026: US$ por minuto de 1 vCPU e de 1 GB.
-    minutos = trava.SEGUNDOS_POR_DIA / 60 * 31
-    custo = minutos * (trava.CPU_MAX * 0.000463 + trava.MEMORIA_MAX / 1024 ** 3 * 0.000231)
-    r.check(custo < 2.0, "T13.teto_em_dolar", f"US$ {custo:.2f} por mês")
+    por_minuto = trava.VCPUS_MAX * 0.000463 + trava.MEMORIA_GB_MAX * 0.000231
+    agendado = trava.SEGUNDOS_POR_DIA / 60 * 31 * por_minuto
+    sem_parar = 24 * 60 * 31 * por_minuto
+    r.check(round(agendado, 2) == 1.94, "T13.custo_do_agendamento", f"US$ {agendado:.2f}")
+    r.check(round(sem_parar, 2) == 15.49, "T13.pior_caso_dos_limites", f"US$ {sem_parar:.2f}")
 
 
 def test_t14_merge_e_push_na_main(r):
     """Compara com os padrões do settings.json; o `*` deles casa qualquer
-    texto. A barreira de verdade contra push é o ruleset da main no GitHub."""
+    texto. É um filtro: um comando escrito de outro jeito escapa. Push direto
+    é barrado no GitHub, pelo ruleset. Merge não é: o ruleset exige 0
+    aprovações, e a identidade é a do dono (docs/governanca/F0.md §2 e §3)."""
     padroes = [n[5:-1] for n in CONFIG["permissions"]["deny"] if n.startswith("Bash(")]
 
     def negado(comando):
@@ -487,6 +545,57 @@ def test_t14_merge_e_push_na_main(r):
               f"gh api {api}/commits/main/check-runs", f"gh api {api}/pulls -f head=claude/x",
               f"gh api -X PATCH {api}/pulls/58 -F body=@pr.md", "bash scripts/testes.sh"):
         r.check(not negado(c), f"T14.livre.{c}")
+
+
+def test_t15_contrato_com_as_ferramentas(r):
+    r.check(set(CONTRATO) == set(trava._CAMPOS), "T15.mesmas_ferramentas")
+    for f, origem in CONTRATO.items():
+        alvo = trava._ALVO - ({"serviceId"} if f == "create-service" else set())
+        r.check(trava._CAMPOS[f] | alvo == origem["revisor"] | origem["a_conferir"],
+                f"T15.campo_sem_origem.{f}")
+        r.check(not origem["revisor"] & origem["a_conferir"], f"T15.origem_unica.{f}")
+    # Os dois primeiros a revisão mostrou que não existem na ferramenta real; os
+    # outros ninguém confirmou. Não passam nem somados ao pedido certo, nem no
+    # lugar do campo verdadeiro.
+    inventados = (
+        ("update-service", "limitOverride", "limits"), ("update-service", "numReplicas", "regions"),
+        ("update-service", "multiRegionConfig", "regions"),
+        ("connect-service-source", "commit", "commitSha"),
+        ("connect-service-source", "checkSuites", "staged"),
+        ("set-variables", "vars", "variables"))
+    for f, falso, real in inventados:
+        certo = next(p for g, p in CONFIGURAR if g == f)
+        r.check(not _recusou(f, certo), f"T15.controle.{f}")
+        r.check(falso in _recusou(f, dict(certo, **{falso: certo[real]})), f"T15.a_mais.{falso}")
+        sem = {c: v for c, v in certo.items() if c != real}
+        r.check(falso in _recusou(f, dict(sem, **{falso: certo[real]})), f"T15.no_lugar.{falso}")
+    # Cria serviço novo, sem serviceId; e roda à mão, sem limite.
+    negadas = set(CONFIG["permissions"]["deny"])
+    for f in ("create-deployment", "run-cron"):
+        r.check(f not in trava._CAMPOS and P + f in negadas, f"T15.fora_das_duas_listas.{f}")
+
+
+def test_t16_nenhuma_ligacao_ao_vivo(r):
+    """Ao vivo, a Railway liga o repositório em todos os ambientes: o
+    environmentId só vale junto com `staged`."""
+    r.check(not _recusou("connect-service-source", FONTE), "T16.preparada_no_production")
+    for valor in (False, None, 0, 1, "true", "", [True]):
+        motivo = _recusou("connect-service-source", dict(FONTE, staged=valor))
+        r.check("todos os ambientes" in motivo, f"T16.staged.{valor!r}", motivo)
+    sem_staged = {c: v for c, v in FONTE.items() if c != "staged"}
+    sem_ambiente = {c: v for c, v in FONTE.items() if c != "environmentId"}
+    r.check("staged" in _recusou("connect-service-source", sem_staged), "T16.staged_ausente")
+    r.check(_recusou("connect-service-source", sem_ambiente), "T16.preparada_sem_ambiente")
+    r.check(_recusou("connect-service-source", dict(FONTE, environmentId=OUTRO)),
+            "T16.preparada_em_outro_ambiente")
+    for f, pedido in CONFIGURAR + [("create-service", CRIAR)]:
+        if f != "connect-service-source":
+            for campo in ("repo", "source", "commitSha"):
+                r.check(_recusou(f, dict(pedido, **{campo: trava.REPOSITORIO}),
+                                 "" if f == "create-service" else NOVO), f"T16.por_fora.{f}.{campo}")
+    # Quem aplica o que está preparado é o dono, no painel.
+    for f in ("accept-deploy", "redeploy", "railway-agent"):
+        r.check(_recusou(f, BASE) and P + f in CONFIG["permissions"]["deny"], f"T16.aplicar.{f}")
 
 
 if __name__ == "__main__":
