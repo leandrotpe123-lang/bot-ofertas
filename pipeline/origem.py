@@ -8,7 +8,10 @@ a substituição troca o corpo físico, nunca a identidade lógica).
 
 INVARIANTES (contrato arquitetural — mais importante que o código):
  I1 Unicidade ....... uma origem possui no máximo UM post lógico ativo.
- I2 Edição preserva . um EDIT de origem vinculada nunca cria post novo.
+ I2 Edição preserva . um EDIT de origem vinculada nunca cria post novo —
+                      salvo o vínculo PROVISÓRIO (abaixo), que não fixa o
+                      alvo quando a mensagem passa a ter âncora forte que
+                      o post não tem.
  I3 Absorção ........ um NEW nunca publica se a origem já tem vínculo ativo.
  I4 Nascimento ...... toda criação de post grava o vínculo na mesma transação.
  I5 Substituição .... a troca do msg físico atualiza o vínculo na mesma operação.
@@ -26,6 +29,14 @@ INVARIANTES (contrato arquitetural — mais importante que o código):
                   ao novo (substitui=).
    ENCONTRO ..... origem.registrar() no funil pós-decisão — todo evento
                   que casa alvo existente, inclusive descartes (I1).
+                  PROVISÓRIO quando o encontro foi FRACO: a mensagem não
+                  foi aplicada ao post (descarte) e não tinha nada forte
+                  em comum com ele (caso real 47696: a TV ligada pela
+                  página de cupons ao post de cupom -2189, descartada,
+                  e depois, com o SKU, transformada nele). O chamador
+                  julga o encontro; aqui só se guarda o que ele disse.
+                  O vínculo que já era confirmado com o mesmo post não
+                  rebaixa.
    FUSÃO ........ db_fundir_posts redireciona as origens do fundido.
    EXCLUSÃO ..... db_desvincular_origem — a fonte apagou a mensagem: o
                   vínculo sai; post sem origem nenhuma é encerrado
@@ -39,7 +50,7 @@ roteiam por reply_to=(chat, msg_id) → este vínculo → post da campanha.
 import asyncio
 import time
 
-from database import db_origem_get, db_origem_set
+from database import db_origem_get, db_origem_provisorio, db_origem_set
 
 _LOCKS: dict = {}
 _LOCKS_TS: dict = {}
@@ -70,6 +81,17 @@ def consultar(chat: str, msg_id: int):
     return db_origem_get(chat, msg_id)
 
 
-def registrar(chat: str, msg_id: int, dest: int) -> None:
-    """REPLACE idempotente do vínculo (I1)."""
-    db_origem_set(chat, msg_id, dest)
+def registrar(chat: str, msg_id: int, dest: int, *,
+              provisorio: bool = False) -> None:
+    """REPLACE idempotente do vínculo (I1). `provisorio`: o encontro foi
+    fraco (ver ENCONTRO). O vínculo confirmado com o MESMO post nunca é
+    rebaixado a provisório."""
+    if provisorio and db_origem_get(chat, msg_id) == dest \
+            and not db_origem_provisorio(chat, msg_id):
+        provisorio = False
+    db_origem_set(chat, msg_id, dest, provisorio=provisorio)
+
+
+def provisorio(chat: str, msg_id: int) -> bool:
+    """O vínculo desta origem nasceu de um encontro fraco?"""
+    return db_origem_provisorio(chat, msg_id)

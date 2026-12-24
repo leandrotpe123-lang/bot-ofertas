@@ -104,6 +104,12 @@ CAMPOS_3B72BC8 = [
     # PRODUTO, derivado pela normalização e aplicado pela montagem. No fim,
     # com padrão: nenhuma posição nem construção muda.
     ("rotulos_link_produto", "Dict[str, str]", "SEM", "dict"),
+    # [Caso 47696, 23/12/2026] campo NOVO, deliberado (frente do vínculo
+    # fraco): quantos links ficaram sem conversão na passagem (o "1/2" do
+    # log), derivado pela normalização e lido pela publicação — a
+    # identidade que sobrou de uma conversão incompleta não prova a oferta.
+    # No fim, com padrão: nenhuma posição nem construção muda.
+    ("links_sem_conversao", "int", "0", None),
 ]
 PARAMS_3B72BC8 = {"init": True, "repr": True, "eq": True, "order": False,
                   "unsafe_hash": False, "frozen": False}

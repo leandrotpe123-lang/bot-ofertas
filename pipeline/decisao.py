@@ -65,7 +65,9 @@ import re
 from dataclasses import dataclass
 
 from config import _MAX_EDITS
-from pipeline.midia_politica import PRESERVA_COMPOSICAO, politica_midia
+from pipeline.midia_politica import (DESCONHECIDA, PRESERVA_COMPOSICAO,
+                                     PRESERVA_MIDIA_IGUAL, PRESERVA_NATUREZA,
+                                     SEM_MIDIA, TROCA_NATUREZA, politica_midia)
 from pipeline.score_escala import V_LEGADO, score_na_escala
 from pipeline.vida_oferta import viva
 from pipeline.reativacao import eh_reativacao
@@ -101,6 +103,10 @@ class Decisao:
     # família de unir() para absorver() e perderia o reapontamento de
     # âncoras. Quem consome decide não fazer I/O; ninguém pula domínio.
     texto_igual: bool = False
+    # [Caso 47696] FATO, não ação: a escrita transforma o post de cupom em
+    # produto. Os aplicadores o leem para só mudar o post de canal com a
+    # imagem do produto no ar.
+    muda_natureza: bool = False
 
 
 def decidir(norm, montada, score: int, estado: dict | None,
@@ -113,7 +119,8 @@ def decidir(norm, montada, score: int, estado: dict | None,
             retencao: bool = False,
             mesma_fonte: bool | None = None,
             so_imagem: bool = False,
-            cupom_com_destino: bool = False) -> Decisao:
+            cupom_com_destino: bool = False,
+            muda_natureza: bool = False) -> Decisao:
     """Decide a ação para um candidato: PUBLICAR (sem estado vivo),
     EVOLUIR ou IGNORAR (com estado). Não executa nada.
 
@@ -169,7 +176,14 @@ def decidir(norm, montada, score: int, estado: dict | None,
     tiver lista, eu preciso do link da lista"): cupom com destino sobre post
     que NÃO exibe destino, sem perder o que o post exibe → DESTINO_PREVALECE,
     a mesma regra de qualquer fonte. False preserva byte a byte o
-    comportamento anterior."""
+    comportamento anterior.
+
+    [Caso 47696] `muda_natureza` é FATO do orquestrador: o candidato é
+    PRODUTO e o post é da linha de cupons. A política troca a imagem pela
+    do produto (TROCA/natureza) quando o texto dele entra (EVOLUIR,
+    SINCRONIZAR); no descarte, nenhuma imagem dele entra no post de cupom
+    (PRESERVA/natureza). False preserva byte a byte o comportamento
+    anterior."""
     if not estado:
         return Decisao(PUBLICAR, "SEM_ESTADO")
 
@@ -206,16 +220,37 @@ def decidir(norm, montada, score: int, estado: dict | None,
         fato_midia, norm.chat, estado, is_edit,
         chave_nova=getattr(norm, "midia_key", "") or "",
         chave_aceita=midia_key_aceita or "",
-        msg_novo=norm.msg_id)
+        msg_novo=norm.msg_id, muda_natureza=muda_natureza)
 
     def _com_midia(d: Decisao) -> Decisao:
         """Anexa a decisão de mídia e faz a política GOVERNAR os
         caminhos de escrita de imagem. Sob PRESERVA, nem edit_message
         (file=) nem o fallback de substituição podem entrar."""
-        d.trocar_midia = trocar_midia
-        d.motivo_midia = motivo_midia
-        d.permite_substituir = d.permite_substituir and trocar_midia
-        d.exigir_imagem = d.exigir_imagem and trocar_midia
+        troca, motivo = trocar_midia, motivo_midia
+        conteudo = d.acao in (EVOLUIR, SINCRONIZAR)
+        if (muda_natureza and conteudo and not troca
+                and motivo != PRESERVA_MIDIA_IGUAL
+                and estado.get("midia_chat", DESCONHECIDA) != SEM_MIDIA):
+            # [Caso 47696] O post tem uma imagem que não é a do produto e
+            # a dele não vem (sem imagem, ou o download falhou no Portão
+            # A): o texto NÃO vira produto sozinho — nunca texto de
+            # produto sobre a imagem do cupom, em canal nenhum.
+            d = Decisao(IGNORAR, "NATUREZA_SEM_IMAGEM", na_janela=d.na_janela,
+                        score_atual=d.score_atual)
+            conteudo = False
+        if muda_natureza and troca and not conteudo:
+            # [Caso 47696] O texto do produto não entra: a imagem dele
+            # também não — o post de cupom nunca fica com ela.
+            troca, motivo = False, PRESERVA_NATUREZA
+        d.trocar_midia = troca
+        d.motivo_midia = motivo
+        d.muda_natureza = muda_natureza
+        d.permite_substituir = d.permite_substituir and troca
+        # [Caso 47696] A troca de natureza é ATÔMICA também na
+        # sincronização: o texto do produto só sai junto com a imagem dele
+        # (a edição sem a imagem não acontece). Na evolução, já era.
+        d.exigir_imagem = troca and (
+            d.exigir_imagem or (conteudo and motivo == TROCA_NATUREZA))
         return d
 
     # ══ VIDA DA OFERTA — a autoridade é vida_oferta.viva() ══

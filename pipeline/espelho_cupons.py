@@ -32,7 +32,8 @@ from config import GRUPO_DESTINO
 from pipeline import canais, familia
 from pipeline.resolucao_identidade import eh_identidade_cupom
 
-__all__ = ["canal_configurado", "iniciar", "canal", "canal_da_natureza"]
+__all__ = ["canal_configurado", "iniciar", "canal", "canal_da_natureza",
+           "da_linha_de_cupons"]
 
 _VARIAVEL = "CANAL_CUPONS"
 
@@ -161,6 +162,13 @@ def _eh_do_canal(chaves) -> bool:
     # Produto (`<plat>|<id>`) não tem espécie: nunca está na linha e deixa o
     # post fora, sozinho ou junto de campanha. Sem âncora (só fato): fora.
     return bool(proprias) and all(_da_linha(k) for k in proprias)
+
+
+def da_linha_de_cupons(chaves) -> bool:
+    """[Caso 47696] As chaves EXIBIDAS são de um post da linha de cupons
+    (cupom, campanha, página de cupons) — a mesma classificação do canal,
+    valendo com ou sem o canal de cupons ligado. Só leitura."""
+    return _eh_do_canal(chaves)
 
 
 # ── [Canais] Onde o post vive ──────────────────────────────────────

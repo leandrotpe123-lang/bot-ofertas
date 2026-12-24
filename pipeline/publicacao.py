@@ -31,16 +31,20 @@ import config
 import globals as g
 import medicao_desempenho
 
-from database import db_exibida, db_get_post, db_origens_do_post
+from database import (db_exibida, db_get_post, db_ofertas_de_post,
+                      db_origens_do_post)
 from logger import log_out
 from pipeline.decisao import impressao
 from pipeline.decisao import (EVOLUIR, IGNORAR, RENASCER, SINCRONIZAR,
                               decidir)
+from pipeline import canais
 from pipeline import convergencia
+from pipeline import espelho_cupons
 from pipeline import exclusao
 from pipeline import familia
 from pipeline import origem
 from pipeline import origem_apagada
+from pipeline import reinjecao
 from pipeline import retencao_cupons
 from pipeline.natureza import natureza
 from pipeline.resolucao_identidade import (eh_chave_destino, eh_chave_produto,
@@ -171,6 +175,19 @@ async def enviar(montada: MensagemMontada,
                     f"🔗 [ORIGEM_JA_PUBLICADA] ({norm.chat},{norm.msg_id})"
                     f"→post:{dest_fix} — NEW absorvido (I3)")
                 return True
+            if _identidade_pendente(norm, ofertas):
+                # [Caso 47696] o que sobrou de uma conversão incompleta não
+                # é a identidade da mensagem, e a passagem com o link que
+                # faltou JÁ vem (pipeline.reinjecao): nada decide, nada
+                # escreve, nada vincula — nem a família, nem a origem.
+                log_out.info(
+                    f"⏳ [IDENTIDADE_PENDENTE] ({norm.chat},{norm.msg_id}) "
+                    f"ofertas={sorted(ofertas)} — "
+                    f"{norm.links_sem_conversao} link(s) sem conversão e nova "
+                    f"passagem agendada: nada decidido, nada vinculado")
+                return True
+            if dest_fix and _vinculo_reavaliado(norm, ofertas, dest_fix):
+                dest_fix = None
             if ofertas:
                 async with contextlib.AsyncExitStack() as stack:
                     for chave in travas:
@@ -251,6 +268,58 @@ async def _enviar_resolvido(montada: MensagemMontada,
     finally:
         for escrito in escritas:
             await convergencia.consolidar(escrito)
+
+
+def _identidade_pendente(norm, ofertas) -> bool:
+    """[Caso 47696] A identidade desta passagem é só o que SOBROU de uma
+    conversão incompleta — nenhuma âncora forte, link sem converter — e a
+    nova passagem da série da conversão já está agendada?"""
+    return (getattr(norm, "links_sem_conversao", 0) > 0
+            and not familia.fortes(ofertas)
+            and reinjecao.em_curso(norm.chat, norm.msg_id))
+
+
+def _ancoras_do_post(msg_id_dest) -> set:
+    return set(db_ofertas_de_post(msg_id_dest)) | db_exibida(msg_id_dest)
+
+
+def _vinculo_reavaliado(norm, ofertas, dest_fix) -> bool:
+    """[Caso 47696] O vínculo desta origem é PROVISÓRIO (encontro fraco,
+    pipeline.origem) e a mensagem agora mostra um PRODUTO que o post não
+    tem, sem nada forte em comum com ele: o vínculo não fixa o alvo — a
+    família decide de novo, pelo que a mensagem é agora."""
+    produtos = {k for k in ofertas if eh_chave_produto(k)}
+    if not produtos or not origem.provisorio(norm.chat, norm.msg_id):
+        return False
+    if familia.fortes(ofertas) & _ancoras_do_post(dest_fix):
+        return False
+    log_out.info(
+        f"🔓 [VINCULO_PROVISORIO] ({norm.chat},{norm.msg_id})→post:{dest_fix}"
+        f" — ligado por encontro fraco; agora mostra {sorted(produtos)}, que o"
+        f" post não tem: a família decide de novo")
+    return True
+
+
+def _encontro_fraco(d, ofertas, msg_id_rel, pontes: bool) -> bool:
+    """[Caso 47696] O encontro que vai virar vínculo de origem é FRACO? A
+    mensagem não foi aplicada ao post (descarte), não chegou por uma das
+    pontes com prova (destino, código, número, lançamento) e não tem nada
+    forte em comum com ele."""
+    if d.acao != IGNORAR or pontes:
+        return False
+    return not (familia.fortes(ofertas) & _ancoras_do_post(msg_id_rel))
+
+
+def _muda_natureza(ofertas, exibida, msg_id_rel) -> bool:
+    """[Caso 47696] FATO: a mensagem é PRODUTO e o post é da linha de
+    cupons — pelo que exibe, ou por ainda viver no canal de cupons (o post
+    que já mostra produto ali: escrito antes desta frente, ou com a mudança
+    de canal em aberto). Escrever o texto dela o transforma em produto: a
+    imagem tem de ser a dela, junto com o texto (decisao)."""
+    if not any(eh_chave_produto(k) for k in (ofertas or ())):
+        return False
+    return (espelho_cupons.da_linha_de_cupons(exibida)
+            or canais.canal(msg_id_rel) == canais.CUPONS)
 
 
 def _natureza_preservada(norm, exibida) -> bool:
@@ -338,10 +407,10 @@ async def _enviar_inner(montada: MensagemMontada,
             getattr(norm, "cupons", ()) or ())
         exibidas_msg = (list(ofertas) + ([container] if container else [])
                         + ([link] if link else []) + escritos)
-        msg_id_rel = familia.post_da_familia(ofertas, dest_fix, destinos,
-                                             titulo=montada.texto,
-                                             container=container,
-                                             link=link)
+        msg_id_rel = familia.post_da_familia(
+            ofertas, dest_fix, destinos, titulo=montada.texto,
+            container=container, link=link,
+            completa=not getattr(norm, "links_sem_conversao", 0))
         # [CUPOM SEM CÓDIGO] lançamento × liberação — só mensagem NOVA de
         # cupom sem código. Em SOMBRA (padrão) a família é a mesma de
         # sempre: só registra. Em ATIVO, a família escolhida pela regra
@@ -490,6 +559,9 @@ async def _enviar_inner(montada: MensagemMontada,
                 so_imagem = str(norm.chat) in config.FONTES_SO_IMAGEM
                 # [ML lista] FATO, congelado como os outros: cupom com destino.
                 cupom_com_destino = _cupom_com_destino(ofertas)
+                # [Caso 47696] FATO, congelado como os outros: a escrita
+                # transformaria o post de cupom em produto.
+                muda_natureza = _muda_natureza(ofertas, exibida_rel, msg_id_rel)
                 d = decidir(norm, montada, score, estado, agora, is_edit,
                             midia_key_aceita=chave_aceita,
                             midia_candidata=norm.tem_midia,
@@ -499,7 +571,8 @@ async def _enviar_inner(montada: MensagemMontada,
                             retencao=composta is not None,
                             mesma_fonte=mesma_fonte,
                             so_imagem=so_imagem,
-                            cupom_com_destino=cupom_com_destino)
+                            cupom_com_destino=cupom_com_destino,
+                            muda_natureza=muda_natureza)
 
                 # ══ [E5.0] PORTÃO A — MATERIALIZAÇÃO SOB DEMANDA ══
                 # Só quando a política AUTORIZOU tocar a imagem
@@ -529,7 +602,8 @@ async def _enviar_inner(montada: MensagemMontada,
                                     retencao=composta is not None,
                                     mesma_fonte=mesma_fonte,
                                     so_imagem=so_imagem,
-                                    cupom_com_destino=cupom_com_destino)
+                                    cupom_com_destino=cupom_com_destino,
+                                    muda_natureza=muda_natureza)
 
                 # [ML lista] Só a EVOLUÇÃO leva o texto composto. Na
                 # SINCRONIZAÇÃO o líder espelha a PRÓPRIA mensagem e o
@@ -584,7 +658,13 @@ async def _enviar_inner(montada: MensagemMontada,
                     if norm is not None:
                         # Encontro registra (I1): edits futuros desta
                         # origem roteiam direto ao mesmo post lógico.
-                        origem.registrar(norm.chat, norm.msg_id, msg_id_rel)
+                        # [Caso 47696] Encontro FRACO registra PROVISÓRIO.
+                        origem.registrar(
+                            norm.chat, norm.msg_id, msg_id_rel,
+                            provisorio=_encontro_fraco(
+                                d, ofertas, msg_id_rel,
+                                pontes=(via_lancamento or via_destino
+                                        or via_codigo or via_numero)))
                     identity = f"post:{msg_id_rel}"
                     _log_decisao(d, montada, norm, estado, score, agora, identity)
 

@@ -31,6 +31,8 @@ __all__ = [
     "remover_cupons_da_entidade",
     "derivar_campanha",
     "derivar_ancora_url",
+    "eh_pagina_generica",
+    "ancora_da_conversao",
 ]
 
 # ─────────────────────────────────────────────────────────────────
@@ -306,6 +308,45 @@ def derivar_ancora_url(urls_longas: List[str]) -> str:
     if not primeira or eh_pagina_raiz(primeira):
         return ""
     return _cache_key(primeira)
+
+
+def _pagina(url: str) -> str:
+    """`host/caminho` de uma URL, sem esquema, "www.", porta, parâmetros
+    nem barra final — a forma em que a plataforma declara a página."""
+    try:
+        p = urlparse(url if "://" in url else f"https://{url}")
+        host = (p.hostname or "").lower()
+    except ValueError:
+        return ""
+    if host.startswith("www."):
+        host = host[4:]
+    return f"{host}{p.path.rstrip('/')}" if host else ""
+
+
+def eh_pagina_generica(url: str) -> bool:
+    """[Caso 47696] A URL é PÁGINA GENÉRICA da loja — a que reúne ofertas
+    da loja inteira, declarada pela plataforma em `paginas_genericas`
+    (ex.: a página geral de cupons da Shopee)? Decisão única: a
+    normalização (âncora) e a família (encontro) consultam esta função."""
+    pagina = _pagina(url or "")
+    return bool(pagina) and pagina in {
+        _pagina(p) for p in registry.compor_capacidade("paginas_genericas")}
+
+
+def ancora_da_conversao(ancora_url: str, links_sem_conversao: int) -> str:
+    """[Caso 47696] A âncora de URL desta passagem, dado quantos links
+    ficaram SEM conversão. A página genérica que SOBROU de uma conversão
+    incompleta não é âncora: ela vai no texto de quase todo produto, ao
+    lado do link dele ("Resgate todos os cupons desta página"), e o que
+    sobrou dela não diz o que a mensagem é — a Cadeira Syberflex e a TV LG
+    (16104/16105, 23/12/2026) viraram `…/m/cupom-de-desconto` e se juntaram
+    ao post de cupom -2189. Sem âncora, a identidade cai no terminal de
+    texto (a mensagem é o texto dela), e nenhum post nascido dela guarda a
+    página: só a mensagem de conversão COMPLETA que é a página põe a página
+    num post. Conversão completa, ou outra página: a âncora de sempre."""
+    if links_sem_conversao > 0 and eh_pagina_generica(ancora_url):
+        return ""
+    return ancora_url
 
 
 def derivar_pagina_raiz(urls_longas: List[str]) -> str:

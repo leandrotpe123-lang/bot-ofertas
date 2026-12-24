@@ -41,8 +41,17 @@ __all__ = ["Pedido", "MOTIVOS", "abrir", "pedir"]
 #                          do link ainda não resolve (link recém-criado;
 #                          produção 14/12/2026, a pedido do dono: "se tiver
 #                          lista, eu preciso do link da lista")
+#   sem_resposta         — o encurtador da Shopee não respondeu (3 s sem
+#                          resposta ou conexão caída) ao link da mensagem.
+#                          Caso real 47696 (23/12/2026): o link da Smart TV
+#                          LG ficou sem resposta às 03:48:33 e converteu às
+#                          03:48:35 (t=1); o do Samuel 133767, 03:49:20 →
+#                          03:49:21. Sem nova passagem, a mensagem seguia
+#                          só com a página de cupons e se ligava ao post
+#                          errado. DECISÃO DO DONO PENDENTE: entra na lista
+#                          fechada por esta frente (o MR pede a aprovação).
 MOTIVOS = frozenset({"nao_visto", "publica_desabilitada", "http_transitorio",
-                     "vitrine_sem_item"})
+                     "vitrine_sem_item", "sem_resposta"})
 
 
 class Pedido:
