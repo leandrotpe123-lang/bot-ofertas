@@ -50,8 +50,8 @@ sessão ou credencial.
 é merge: quem decide é o dono.
 
 **Achador** (em construção; decisão do dono, 24/12/2026) — serviço separado na
-Railway que consulta preços pela API oficial de afiliados. O Claude Code cria,
-configura este serviço, e nenhum outro. O achador:
+Railway que consulta preços pela API oficial de afiliados. O Claude Code cria
+e configura este serviço, e nenhum outro. O achador:
 
 - nunca recebe `TELEGRAM_SESSION`, `API_ID`, `API_HASH` nem cookie; recebe só
   `SHOPEE_APP_ID` e `SHOPEE_SECRET`, por referência (`${{worker.NOME}}`), sem
