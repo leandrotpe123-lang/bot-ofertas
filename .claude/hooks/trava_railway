@@ -4,16 +4,24 @@ Decisão do dono em 24/12/2026: o Claude Code cria e configura UM serviço, o
 `achador`; o `worker` (o bot no ar) e o resto da conta continuam fora do
 alcance dele.
 
-Funciona por LISTA DE PERMISSÃO:
-  - ferramenta de leitura: passa;
-  - ferramenta de _ESCRITA: passa só se o pedido inteiro mirar o achador;
-  - qualquer outra, inclusive uma que a Railway crie amanhã: recusada.
+Funciona por LISTA DE PERMISSÃO, com o nome exato de cada ferramenta:
+  - as de _LEITURA passam;
+  - as de _ESCRITA seguem as duas fases abaixo;
+  - qualquer outra, inclusive uma que a Railway crie amanhã, é recusada.
 
-Na dúvida, recusa. O settings.json chama `python3 ... || exit 2`, então
-também recusa se este arquivo quebrar ou sumir. Passar aqui não aprova nada:
-a permissão normal do Claude Code continua valendo depois.
+FASE 1, com ACHADOR_ID vazio (o serviço não existe): só `create-service`, só
+com o nome `achador`, só VAZIO (sem código, variável ou comando), e cada
+criação PERGUNTA ao dono na tela. Toda escrita que exige serviceId é recusada.
 
-Saída 0 = segue; saída 2 = bloqueia, com o motivo em stderr.
+FASE 2, com ACHADOR_ID preenchido por PR: `create-service` é recusado, e as
+outras exigem exatamente esse id.
+
+Na dúvida, recusa. No settings.json, `|| exit 2` e `onFailure: block` fazem
+recusar também se este arquivo quebrar, sumir ou demorar. Passar aqui não
+aprova nada: a permissão normal do Claude Code continua valendo depois.
+
+Saída 0 = segue (ou pergunta, com o JSON em stdout); saída 2 = bloqueia, com o
+motivo em stderr.
 Testes: tests/test_trava_railway.py.
 """
 import json
@@ -24,6 +32,7 @@ PROJETO = "8eeeff51-f1a1-4a5d-bda1-e6a73d817860"
 AMBIENTE = "e2164884-bc03-4aee-b1cd-d084d9e17c30"
 REPOSITORIO = "leandrotpe123-lang/bot-ofertas"
 SERVICO = "achador"
+ACHADOR_ID = ""   # vazio = fase 1; o id real entra por PR, depois da criação
 
 PROTEGIDOS = (
     "ec1b8e14-b3fd-4149-a373-2b0237b7e291",   # worker
@@ -36,10 +45,17 @@ PROTEGIDOS = (
 # ferramenta inofensiva, que a trava está ativa (CLAUDE.md §7).
 SENHA_DE_TESTE = "TESTE-DA-TRAVA"
 
-_LEITURA_PREFIXO = ("get-", "list-", "describe-", "search-", "railql-")
-_LEITURA = {"fetch-docs", "whoami", "environment-status", "domain-status",
-            "sandbox-status", "sandbox-show", "check-cloud-agent-task"}
-_EXPOE_SEGREDO = {"list-variables", "get-bucket-credentials"}
+# Só leitura que não mostra valor de variável nem credencial.
+_LEITURA = {
+    "whoami", "list-workspaces", "list-projects", "list-services",
+    "describe-environment", "describe-service", "get-service-config",
+    "get-status", "environment-status", "get-staged-changes",
+    "list-deployments", "get-deployment-diagnosis",
+    "railql-query", "railql-schema", "railql-validate",
+    "list-domains", "domain-status", "list-service-backups", "list-monitors",
+    "get-bill", "list-sandboxes", "sandbox-status", "list-automations",
+    "list-cloud-agent-tasks", "search-docs", "fetch-docs",
+}
 _ESCRITA = {"create-service", "connect-service-source", "update-service",
             "set-variables", "create-volume", "create-deployment", "run-cron"}
 
@@ -54,7 +70,7 @@ _COMANDO = re.compile(
 _PROIBIDO = re.compile(
     r"\bworker\b|sonda-(sessao|nav)|telegram|session|api_id|api_hash|cookie|"
     r"csrf|token|main\.py|\$\{\{", re.I)
-_UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+_CAMPOS_DA_CRIACAO = {"projectId", "environmentId", "name"}
 # Imagem ou modelo de terceiro rodaria código de fora com a chave da Shopee.
 _CAMPO_PROIBIDO = re.compile(r"image|template|dockerfile|delete|registry", re.I)
 
@@ -136,10 +152,17 @@ def _conferir_escrita(ferramenta, pedido):
     if pedido.get("environmentId", AMBIENTE) != AMBIENTE:
         raise Recusa("ambiente diferente do production")
     if ferramenta == "create-service":
+        if ACHADOR_ID:
+            raise Recusa(f"o '{SERVICO}' já existe, e outro serviço não está autorizado")
         if pedido.get("name") != SERVICO:
             raise Recusa(f"o único serviço que pode ser criado é o '{SERVICO}'")
-    elif not _UUID.fullmatch(str(pedido.get("serviceId", ""))):
-        raise Recusa("falta o serviceId do achador")
+        if set(pedido) - _CAMPOS_DA_CRIACAO:
+            raise Recusa("o serviço nasce vazio: sem código, variável ou comando")
+        return
+    if not ACHADOR_ID:
+        raise Recusa("o id do achador ainda não está fixo na trava")
+    if pedido.get("serviceId") != ACHADOR_ID:
+        raise Recusa("o alvo não é o achador")
 
     if (ferramenta == "connect-service-source"
             and REPOSITORIO not in [valor for _, valor in _campos(pedido)]):
@@ -155,6 +178,8 @@ def _conferir_escrita(ferramenta, pedido):
             raise Recusa("o pedido cita o worker, a sessão, uma credencial ou outra referência")
         if valor in (None, "", False):
             continue
+        if re.search("service.?id", campo, re.I) and valor != ACHADOR_ID:
+            raise Recusa("o pedido cita outro serviço")
         if _CAMPO_PROIBIDO.search(campo):
             raise Recusa(f"campo não liberado: {campo}")
         if "command" in campo.lower() and not _COMANDO.fullmatch(str(valor)):
@@ -168,28 +193,28 @@ def _conferir_escrita(ferramenta, pedido):
 
 
 def conferir(nome_completo, pedido):
-    """Levanta Recusa com o motivo, ou volta sem dizer nada."""
+    """Levanta Recusa com o motivo; devolve True quando o dono tem de
+    confirmar na tela, e False quando segue o caminho normal."""
     ferramenta = str(nome_completo).rsplit("__", 1)[-1]
     if not isinstance(pedido, dict):
         raise Recusa("pedido em formato desconhecido")
     if SENHA_DE_TESTE in json.dumps(pedido, ensure_ascii=False):
         raise Recusa("a trava está ativa (era só o teste)")
-    if ferramenta in _EXPOE_SEGREDO:
-        raise Recusa(f"{ferramenta} mostra segredo")
-    if ferramenta in _LEITURA or ferramenta.startswith(_LEITURA_PREFIXO):
-        return
+    if ferramenta in _LEITURA:
+        return False
     if ferramenta not in _ESCRITA:
         raise Recusa(f"{ferramenta} não está liberada para o Claude Code")
     texto = json.dumps(pedido, ensure_ascii=False).lower()
     if any(protegido in texto for protegido in PROTEGIDOS):
         raise Recusa("o alvo é o worker, o volume dele ou uma sonda antiga")
     _conferir_escrita(ferramenta, _abrir(pedido))
+    return ferramenta == "create-service"
 
 
 def main():
     try:
         evento = json.load(sys.stdin)
-        conferir(evento["tool_name"], evento["tool_input"])
+        perguntar = conferir(evento["tool_name"], evento["tool_input"])
     except Recusa as motivo:
         print(f"TRAVA DA RAILWAY: {motivo}. Regra em CLAUDE.md §2 e §7; "
               "não procure outro caminho, avise o dono.", file=sys.stderr)
@@ -198,6 +223,12 @@ def main():
         print(f"TRAVA DA RAILWAY: não consegui ler o pedido "
               f"({type(erro).__name__}); bloqueado por segurança.", file=sys.stderr)
         return 2
+    if perguntar:
+        print(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "ask",
+            "permissionDecisionReason":
+                f"Criar na Railway o serviço '{SERVICO}', vazio. Só o dono confirma."}}))
     return 0
 
 

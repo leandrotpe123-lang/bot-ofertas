@@ -5,6 +5,14 @@
       "mcp__github__merge_pull_request",
       "mcp__github__enable_pr_auto_merge",
 
+      "mcp__gitlab__accept_merge_request",
+      "mcp__gitlab__add_commit",
+      "mcp__gitlab__apply_suggestion",
+      "mcp__gitlab__save_merge_request",
+      "mcp__gitlab__save_pipeline",
+      "mcp__gitlab__save_pipeline_job",
+      "mcp__gitlab__save_project",
+
       "mcp__Railway__accept-deploy",
       "mcp__Railway__create-bucket",
       "mcp__Railway__create-function",
@@ -69,7 +77,8 @@
           {
             "type": "command",
             "command": "python3 -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/trava_railway\" || exit 2",
-            "timeout": 15
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       }

@@ -1,9 +1,10 @@
 # FOGUETÃO — regras de arquitetura e operação
 
 Lido automaticamente por toda sessão do Claude Code neste repositório.
-Contém **somente regras**. O repositório é privado (GitLab), mas a regra não
-muda: nenhum segredo, token, cookie, sessão ou valor de variável de ambiente
-pode aparecer aqui — nem em código, commit, MR, issue, comentário ou log.
+Contém **somente regras**. O repositório é **público** no GitHub: qualquer
+pessoa lê o código, os PRs e os logs do CI. Nenhum segredo, token, cookie,
+sessão ou valor de variável de ambiente pode aparecer aqui — nem em código,
+commit, PR, issue, comentário ou log.
 
 ## 1. O sistema
 
@@ -15,9 +16,8 @@ pode aparecer aqui — nem em código, commit, MR, issue, comentário ou log.
 - Produção: serviço `worker` na Railway (`python main.py`, uma réplica), com
   volume persistente em `/data` onde vive o SQLite (`DB_PATH`). O mesmo
   processo serve o encurtador público (`web/redirect.py`).
-- O código vive no GitLab: `gitlab.com/Leandro02/bot-ofertas` (privado), desde
-  a suspensão da conta do GitHub (11/2026). A branch `main` é produção: o
-  deploy do worker sai da `main` (§6).
+- O código vive no GitHub: `github.com/leandrotpe123-lang/bot-ofertas`. A
+  branch `main` é produção: o deploy do worker sai da `main` (§6).
 
 ## 2. Papéis — arquitetura aprovada
 
@@ -38,13 +38,15 @@ diagnóstico. Quando existir:
 - a IA do Brain só recomenda; quem decide é regra determinística, com lista
   fechada de ações e limites.
 
-**Claude Code** — engenheiro. Muda código só por branch + merge request (MR) +
-pipeline verde + aprovação humana. Não faz merge, não faz deploy, não altera
+**Claude Code** — engenheiro. Muda código só por branch + pull request (PR) +
+CI verde + aprovação humana. Não faz merge, não faz deploy, não altera
 configuração de produção. Exceção única: o serviço `achador`, abaixo.
 
 **Achador** (em construção; decisão do dono, 24/12/2026) — serviço separado na
 Railway que consulta preços pela API oficial de afiliados. O Claude Code cria,
-configura, implanta e executa este serviço, e nenhum outro. O achador:
+configura, implanta e executa este serviço, e nenhum outro. Primeiro cria o
+serviço vazio, com o dono confirmando na tela. Só configura depois que o id
+real entrar na trava (`ACHADOR_ID`) por PR. O achador:
 
 - nunca recebe `TELEGRAM_SESSION`, `API_ID`, `API_HASH` nem cookie; recebe só
   `SHOPEE_APP_ID` e `SHOPEE_SECRET`, por referência (`${{worker.NOME}}`), sem
@@ -54,9 +56,8 @@ configura, implanta e executa este serviço, e nenhum outro. O achador:
 - tem teto de chamadas e para no primeiro aviso de limite, porque a chave é a
   mesma que o worker usa para gerar link.
 
-**Dono (Léo)** — aprova e faz o merge dos MRs (o merge que muda a produção
-dispara o deploy, §6); faz
-os cliques de configuração no GitLab e na Railway.
+**Dono (Léo)** — aprova e faz o merge dos PRs (todo merge dispara o deploy,
+§6); faz os cliques de configuração no GitHub e na Railway.
 
 ## 3. Invariantes do worker (não quebrar)
 
@@ -113,50 +114,38 @@ os cliques de configuração no GitLab e na Railway.
 
 ## 6. Git, CI e deploy — as barreiras são técnicas
 
-- Repositório: GitLab, `gitlab.com/Leandro02/bot-ofertas` (privado). Com a
-  suspensão da conta do GitHub (11/2026), o repositório de lá, o
-  `.github/workflows/ci.yml` e o vínculo da Railway com o GitHub ficaram sem
-  efeito.
-- A `main` é protegida no GitLab (*Protected branches*): ninguém faz push
-  direto; merge só por MR, feito por Maintainer (o dono); force-push
-  bloqueado. Nos MRs, *Pipelines must succeed* ligado.
-- CI: `.gitlab-ci.yml` — o job `testes` roda `scripts/testes.sh` (Python
-  3.13.18, o mesmo da produção: o Railpack da Railway lê o `.python-version`)
-  em todo MR e em todo commit da `main`.
-- Deploy: job `deploy` do pipeline da `main`, **automático** depois do
-  `testes` verde (como o antigo *Wait for CI*: o merge do MR é a aprovação do
-  dono), com `RAILWAY_TOKEN` (token de projeto da Railway) em variável
-  protegida, mascarada e com escopo de ambiente `producao` — só o job
-  `deploy` a enxerga.
-- O deploy só nasce quando o push na `main` muda um caminho de produção
-  (`.caminhos.producao` no `.gitlab-ci.yml`: o código que o worker importa,
-  as dependências e o que a Railway lê para construir). MR só de testes,
-  documentação ou governança (`.caminhos.fora_da_producao`) não reinicia o
-  worker. `tests/test_ci_caminhos_deploy.py` exige que todo arquivo
-  rastreado esteja em exatamente uma das duas listas: arquivo novo sem
-  classificação deixa o MR vermelho. Pipeline da `main` vermelho: Retry nele
-  antes do próximo merge, porque um merge seguinte só de testes ou docs não
-  leva junto a produção que ficou para trás.
-- O Claude Code age no GitLab com o token `claude-code`, da conta do dono, só
-  com `write_repository` e `read_api`: envia branches e abre MR, mas não faz
-  merge pela API nem muda configuração. O GitLab registra as ações como do
-  dono (mesma situação de `docs/governanca/F0.md`). O GitLab Free não exige
-  aprovação de MR, e o token, por agir como o dono, conseguiria pedir
-  auto-merge por *push option*; por isso `.claude/settings.json` bloqueia, no
-  Claude Code, push na `main`, *push options* de auto-merge e as ferramentas
-  que alteram a Railway. As poucas liberadas para o `achador` passam antes por
-  `.claude/hooks/trava_railway`, que recusa tudo o que não mire esse serviço
-  (`tests/test_trava_railway.py`). Regra escrita aqui não é barreira; as
-  barreiras são as desta seção.
-- Deploy estrutural só depois que o dono aprova o MR.
-- Histórico migrado do GitHub: cada commit tem o rodapé
-  `GitHub-Commit: <sha>` com o id original. A linha da `main` começa em
-  01/10/2026; o histórico anterior dela só existia no GitHub.
-- Sessão nova do Claude Code: clonar
-  `https://gitlab.com/Leandro02/bot-ofertas.git` (a credencial fica no ambiente
-  da nuvem, nunca no código).
+- Repositório: GitHub, `github.com/leandrotpe123-lang/bot-ofertas`, público.
+- A `main` é protegida pelo ruleset `main - protecao`, sem exceção para
+  ninguém: sem push direto, sem force-push, sem apagar. Merge só por PR, com o
+  check `testes` verde e a branch em dia com a `main` (depois de um merge, o
+  próximo PR precisa de *Update branch* e de um CI novo). O ruleset exige 0
+  aprovações, porque existe uma identidade só (`docs/governanca/F0.md` §3): a
+  aprovação é o dono clicar em *Merge*. *Auto-merge* do repositório desligado.
+- CI: `.github/workflows/ci.yml` — o job `testes` roda `scripts/testes.sh`
+  (Python 3.13.18, o mesmo da produção: o Railpack da Railway lê o
+  `.python-version`) em todo PR e em todo commit da `main`.
+- Deploy: o serviço `worker` da Railway está ligado à `main` com *Wait for
+  CI*. Cada merge gera um deploy depois do `testes` verde no commit da `main`.
+  **Todo merge reinicia o worker**, mesmo o que só muda testes, documentação
+  ou governança: juntar mudanças pequenas quando fizer sentido.
+- `tests/test_ci_caminhos_deploy.py` exige que todo arquivo rastreado esteja
+  em exatamente uma das listas `.caminhos` do `.gitlab-ci.yml` (produção ou
+  fora dela): arquivo novo sem classificação deixa o PR vermelho. No GitHub as
+  listas só classificam; não evitam o deploy.
+- GitLab (`gitlab.com/Leandro02/bot-ofertas`): foi a casa do código durante a
+  suspensão da conta do GitHub, até 16/12/2026. Está **parado e atrás da
+  produção**. Nunca fazer merge, commit ou *Retry* lá: o job `deploy` do
+  `.gitlab-ci.yml` colocaria código antigo no `worker`.
+- O Claude Code age no GitHub pela conta do dono: envia branches e abre PR.
+  Merge e auto-merge pela ferramenta, push na `main`, escrita no GitLab e as
+  ferramentas que alteram a Railway são bloqueados no Claude Code por
+  `.claude/settings.json`. As poucas da Railway liberadas para o `achador`
+  passam antes por `.claude/hooks/trava_railway`, que recusa tudo o que não
+  mire esse serviço (`tests/test_trava_railway.py`). Regra escrita aqui não é
+  barreira; as barreiras são as desta seção.
+- Deploy estrutural só depois que o dono aprova o PR.
 - Arquivos de governança — `CLAUDE.md`, `.claude/`, `.gitlab-ci.yml`,
-  `.github/`, `scripts/testes.sh`, `docs/governanca/` — só mudam em MR
+  `.github/`, `scripts/testes.sh`, `docs/governanca/` — só mudam em PR
   próprio, pedido pelo dono; nunca junto de outra mudança.
 
 ## 7. Operação
@@ -194,7 +183,7 @@ os cliques de configuração no GitLab e na Railway.
   alterar a proteção da `main`;
 - alterar a Railway de produção (deploy, redeploy, rollback, variáveis,
   serviços, volumes, domínios), fora do serviço `achador` (§2);
-- ler, imprimir ou registrar segredo; colocar segredo em código, commit, MR,
+- ler, imprimir ou registrar segredo; colocar segredo em código, commit, PR,
   issue ou log;
 - postar nos canais do Telegram;
 - alterar a própria governança junto de outra mudança;
