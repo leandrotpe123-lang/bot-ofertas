@@ -40,7 +40,19 @@ diagnóstico. Quando existir:
 
 **Claude Code** — engenheiro. Muda código só por branch + merge request (MR) +
 pipeline verde + aprovação humana. Não faz merge, não faz deploy, não altera
-configuração de produção.
+configuração de produção. Exceção única: o serviço `achador`, abaixo.
+
+**Achador** (em construção; decisão do dono, 24/12/2026) — serviço separado na
+Railway que consulta preços pela API oficial de afiliados. O Claude Code cria,
+configura, implanta e executa este serviço, e nenhum outro. O achador:
+
+- nunca recebe `TELEGRAM_SESSION`, `API_ID`, `API_HASH` nem cookie; recebe só
+  `SHOPEE_APP_ID` e `SHOPEE_SECRET`, por referência (`${{worker.NOME}}`), sem
+  ninguém ler o valor;
+- nunca abre o SQLite nem o volume do worker, e não publica no Telegram;
+- só roda código da `main`, que o dono aprovou no merge;
+- tem teto de chamadas e para no primeiro aviso de limite, porque a chave é a
+  mesma que o worker usa para gerar link.
 
 **Dono (Léo)** — aprova e faz o merge dos MRs (o merge que muda a produção
 dispara o deploy, §6); faz
@@ -132,8 +144,10 @@ os cliques de configuração no GitLab e na Railway.
   aprovação de MR, e o token, por agir como o dono, conseguiria pedir
   auto-merge por *push option*; por isso `.claude/settings.json` bloqueia, no
   Claude Code, push na `main`, *push options* de auto-merge e as ferramentas
-  que alteram a Railway. Regra escrita aqui não é barreira; as barreiras são
-  as desta seção.
+  que alteram a Railway. As poucas liberadas para o `achador` passam antes por
+  `.claude/hooks/trava_railway`, que recusa tudo o que não mire esse serviço
+  (`tests/test_trava_railway.py`). Regra escrita aqui não é barreira; as
+  barreiras são as desta seção.
 - Deploy estrutural só depois que o dono aprova o MR.
 - Histórico migrado do GitHub: cada commit tem o rodapé
   `GitHub-Commit: <sha>` com o id original. A linha da `main` começa em
@@ -163,7 +177,12 @@ os cliques de configuração no GitLab e na Railway.
   (`SKIPPED`) o deploy que só troca variável (caso real: 18/11/2026).
 - Ambientes de PR da Railway devem ficar **desligados**: copiariam o worker,
   com a sessão de produção, para um segundo processo. Pelo mesmo motivo,
-  nunca fazer deploy "de teste" em outro serviço ou ambiente da Railway.
+  nunca fazer deploy "de teste" em outro serviço ou ambiente da Railway. O
+  `achador` (§2) não é cópia do worker: nasce sem a sessão do Telegram.
+- Antes da primeira escrita na Railway em cada sessão, provar que a trava está
+  ativa: chamar `search-docs` com a busca `TESTE-DA-TRAVA`. Tem de vir recusada
+  pela trava; se responder, não escrever nada e avisar o dono. Mudança na trava
+  só vale com certeza em sessão nova.
 - As funções Railway `sonda-sessao-e50` e `sonda-nav-e51` não devem ser
   tocadas (decisão do dono; a limpeza é tarefa separada).
 
@@ -174,7 +193,7 @@ os cliques de configuração no GitLab e na Railway.
 - push na `main`, merge, auto-merge, force-push, apagar branch protegida ou
   alterar a proteção da `main`;
 - alterar a Railway de produção (deploy, redeploy, rollback, variáveis,
-  serviços, volumes, domínios);
+  serviços, volumes, domínios), fora do serviço `achador` (§2);
 - ler, imprimir ou registrar segredo; colocar segredo em código, commit, MR,
   issue ou log;
 - postar nos canais do Telegram;
