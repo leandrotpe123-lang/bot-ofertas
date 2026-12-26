@@ -1204,12 +1204,14 @@ def test_28_fontes_pelo_id_real(r):
     papeis = {n: curadoria._papel(c) for n, c in config.GRUPO_ID.items()}
     r.check(papeis == {"promotom": "RETÉM", "fumotom": "RETÉM", "SamuelF3lipePromo": "RETÉM",
                        "fadapromos": "ISENTA+AVAL", "fadadoscupons": "ISENTA",
-                       "ofertasconvertidas": "ISENTA"}, "28.papel_de_cada_fonte", str(papeis))
+                       "ofertasconvertidas": "ISENTA", "superofertasbr": "RETÉM"},
+            "28.papel_de_cada_fonte", str(papeis))
     r.check(config.GRUPO_ID == {"promotom": -1001825680721, "fumotom": -1003775401737,
                                 "SamuelF3lipePromo": -1001768101197,
                                 "fadapromos": -1002389711530, "fadadoscupons": -1002050488946,
-                                "ofertasconvertidas": -1003817694320},
-            "28.ids_reais_dos_logs_de_boot")
+                                "ofertasconvertidas": -1003817694320,
+                                "superofertasbr": -1001262825990},
+            "28.ids_reais (logs de boot; superofertasbr: prévia pública)")
     extra("impostor", 1999000001, "fadapromos")
     extra("novafonte", 1999000002, "novafonte")
     s = {}
