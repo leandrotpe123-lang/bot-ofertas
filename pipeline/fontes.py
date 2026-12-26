@@ -22,7 +22,8 @@ antes de ela tocar em qualquer estado compartilhado do pipeline.
     Exceção: Ofertas Convertidas, o grupo de TESTE do Léo (decisão de
     14/12/2026), também está em config.CRIADORES_CUPOM_SEM_CODIGO — tudo o
     que ele publica lá passa por aqui. Vale só para este portão: link,
-    identidade, deduplicação e filtros seguem iguais para ela.
+    identidade, deduplicação e filtros seguem iguais para ela. O mesmo para
+    o Super Ofertas (decisão do Léo, 26/12/2026).
   · Fonte SÓ IMAGEM (config.FONTES_SO_IMAGEM, o Samuel): entra, mas só a
     imagem dela vale (decisao: FONTE_SO_IMAGEM; publicacao: nunca cria;
     sucessao: nunca assume). Como nunca cria nem renasce post, também não

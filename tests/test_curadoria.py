@@ -631,9 +631,9 @@ def test_06_categoria_certa(r):
 
 
 def test_07_quem_trava_quem_e_isento_quem_da_aval(r):
-    """TODA fonte trava, menos Fada Promoções, Fada dos Cupons e Oferta
-    Convertida (pelo ID real). Só o Fada Promoções, entre as fontes, dá
-    aval."""
+    """TODA fonte trava, menos Fada Promoções, Fada dos Cupons, Oferta
+    Convertida e Super Ofertas (pelo ID real). Só o Fada Promoções, entre as
+    fontes, dá aval."""
     s = {}
 
     async def corpo(mundo):
@@ -644,7 +644,7 @@ def test_07_quem_trava_quem_e_isento_quem_da_aval(r):
         s["antes"] = list(posts(mundo))
         isentos = {}
         for canal, asin in (("fadadoscupons", "B0ISENCUPO"), ("ofertasconvertidas", "B0ISENCONV"),
-                            ("fadapromos", "B0ISENPROM")):
+                            ("superofertasbr", "B0ISENSUPE"), ("fadapromos", "B0ISENPROM")):
             isentos[canal] = await chega(mundo, canal, GPU, amz(asin))
         s["isentos"] = (len(posts(mundo)), {c: retida(c, m) for c, m in isentos.items()})
         with _db() as db:
@@ -652,13 +652,15 @@ def test_07_quem_trava_quem_e_isento_quem_da_aval(r):
     cenario(corpo)
     r.check(set(s["travados"].values()) == {"retida"} and s["antes"] == [],
             "07.promotom_fumotom_samuel_travam", str(s["travados"]))
-    r.check(s["isentos"] == (3, {"fadadoscupons": None, "ofertasconvertidas": None,
-                                 "fadapromos": None}), "07.isentos_publicam", str(s["isentos"]))
+    r.check(s["isentos"] == (4, {"fadadoscupons": None, "ofertasconvertidas": None,
+                                 "superofertasbr": None, "fadapromos": None}),
+            "07.isentos_publicam", str(s["isentos"]))
     r.check(s["aval"] == [("amazon|B0ISENPROM", CHAT["fadapromos"])],
             "07.so_o_fada_promocoes_da_aval", str(s["aval"]))
     r.check(config.CURADORIA_ISENTOS == {config.GRUPO_ID["fadapromos"],
                                          config.GRUPO_ID["fadadoscupons"],
-                                         config.GRUPO_ID["ofertasconvertidas"]}
+                                         config.GRUPO_ID["ofertasconvertidas"],
+                                         config.GRUPO_ID["superofertasbr"]}
             and config.CURADORIA_AVALISTAS_FONTE == {config.GRUPO_ID["fadapromos"]}
             and config.GRUPOS_AVAL == ["nerdofertas"]
             and "nerdofertas" not in config.GRUPOS_ORIGEM
@@ -1204,12 +1206,14 @@ def test_28_fontes_pelo_id_real(r):
     papeis = {n: curadoria._papel(c) for n, c in config.GRUPO_ID.items()}
     r.check(papeis == {"promotom": "RETÉM", "fumotom": "RETÉM", "SamuelF3lipePromo": "RETÉM",
                        "fadapromos": "ISENTA+AVAL", "fadadoscupons": "ISENTA",
-                       "ofertasconvertidas": "ISENTA"}, "28.papel_de_cada_fonte", str(papeis))
+                       "ofertasconvertidas": "ISENTA", "superofertasbr": "ISENTA"},
+            "28.papel_de_cada_fonte", str(papeis))
     r.check(config.GRUPO_ID == {"promotom": -1001825680721, "fumotom": -1003775401737,
                                 "SamuelF3lipePromo": -1001768101197,
                                 "fadapromos": -1002389711530, "fadadoscupons": -1002050488946,
-                                "ofertasconvertidas": -1003817694320},
-            "28.ids_reais_dos_logs_de_boot")
+                                "ofertasconvertidas": -1003817694320,
+                                "superofertasbr": -1001262825990},
+            "28.ids_reais (logs de boot; superofertasbr: prévia pública)")
     extra("impostor", 1999000001, "fadapromos")
     extra("novafonte", 1999000002, "novafonte")
     s = {}

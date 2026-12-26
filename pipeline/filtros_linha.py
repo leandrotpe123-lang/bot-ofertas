@@ -40,12 +40,21 @@ _RE_GRUPO_EXT = re.compile(
 # hiperlink embutido [rótulo](t.me/x); mais os convites que _RE_GRUPO_EXT
 # já reconhecia (telegram.org, chat.whatsapp.com). E o @ de um grupo
 # CONHECIDO — nunca qualquer @: vendedor e loja não são grupo.
+#
+# SITE de grupo (26/12/2026): o Nerd Ofertas divulga os grupos dele pelo
+# próprio site, e @superofertasbr assina toda mensagem com ele
+# (nerdofertas.com/t, /precos/p/<produto>, /grupos/…). Nenhuma loja o
+# reivindica, e o bloco só saía quando o texto não citava loja: com o nome
+# do produto no endereço, "…/fire-tv-stick-hd-amazon-…" ia ao ar. Domínio
+# parecido (nerdofertas.com.br, supernerdofertas.com) não é ele.
+_SITE_DE_GRUPO = r'(?:[\w-]+\.)*nerdofertas\.com(?![\w-]|\.\w)'
 _RE_CONVITE_MD = re.compile(
     r'\[[^\]\n]*\]\(\s*(?:(?:https?://)?(?:www\.)?(?:t\.me|telegram\.(?:me|dog))/'
-    r'|tg://(?:resolve|join)\b)[^)\n]*\)', re.I)
+    r'|tg://(?:resolve|join)\b|(?:https?://)?' + _SITE_DE_GRUPO + r')[^)\n]*\)', re.I)
 _RE_CONVITE = re.compile(
     r'https?://(?:www\.)?(?:t\.me|telegram\.(?:me|dog|org)|chat\.whatsapp\.com)'
     r'(?:/[^\s)\]>]*)?'
+    r'|(?:https?://|(?<![\w./@:=-]))' + _SITE_DE_GRUPO + r'(?:[/?#][^\s)\]>]*)?'
     r'|(?<![\w./@:-])(?:t\.me|telegram\.(?:me|dog))/[^\s)\]>]*'
     r'|tg://(?:resolve|join)\?[^\s)\]>]*', re.I)
 _RE_ARROBA = re.compile(r'(?<![\w.@])@([A-Za-z][A-Za-z0-9_]{3,31})\b')

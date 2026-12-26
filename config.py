@@ -10,7 +10,7 @@ API_HASH       = os.environ.get("API_HASH", "")
 SESSION_STRING = os.environ.get("TELEGRAM_SESSION", "")
 GRUPOS_ORIGEM  = [
     "promotom", "fumotom", "ofertasconvertidas", "fadadoscupons",
-    "SamuelF3lipePromo", "fadapromos",
+    "SamuelF3lipePromo", "fadapromos", "superofertasbr",
 ]
 # Canais só de AVAL (pipeline.curadoria): o bot LÊ, nunca publica nada que
 # venha deles. Mesma forma de GRUPOS_ORIGEM (o @ do canal público).
@@ -170,6 +170,8 @@ CURADORIA_JANELA_S = 5 * 60
 # de boot da Railway (🔖 identidade pré-aquecida) em 28/10, 29/10, 31/10,
 # 01/11 e 02/11/2026 — sempre os mesmos. A curadoria decide POR ESTE ID: o @
 # só serve para resolver o canal no boot, e o boot confere os dois.
+# superofertasbr (pedido do Léo, 26/12/2026): ID lido da prévia pública
+# (t.me/s, data-view), que dá os mesmos IDs acima para fadapromos e promotom.
 GRUPO_ID = {
     "promotom":           -1001825680721,
     "fumotom":            -1003775401737,
@@ -177,16 +179,19 @@ GRUPO_ID = {
     "fadapromos":         -1002389711530,
     "fadadoscupons":      -1002050488946,
     "ofertasconvertidas": -1003817694320,
+    "superofertasbr":     -1001262825990,
 }
 # ISENTOS: publicam normal, nunca são segurados. Fada Promoções, Fada dos
-# Cupons e Oferta Convertida (seleção manual do Léo). Qualquer outra fonte de
-# GRUPOS_ORIGEM — hoje ou nova — passa pela curadoria.
+# Cupons, Oferta Convertida (seleção manual do Léo) e Super Ofertas (decisão
+# do Léo, 26/12/2026). Qualquer outra fonte de GRUPOS_ORIGEM — hoje ou nova —
+# passa pela curadoria.
 CURADORIA_ISENTOS = frozenset({
     GRUPO_ID["fadapromos"], GRUPO_ID["fadadoscupons"], GRUPO_ID["ofertasconvertidas"],
+    GRUPO_ID["superofertasbr"],
 })
 # AVALISTAS entre as fontes: só o Fada Promoções (o post dele sai normal E é
 # aval). O outro avalista é o canal só de sinal GRUPOS_AVAL (Nerd Ofertas).
-# Fada dos Cupons e Oferta Convertida são isentos, mas NÃO dão aval.
+# Os outros isentos NÃO dão aval.
 CURADORIA_AVALISTAS_FONTE = frozenset({GRUPO_ID["fadapromos"]})
 # Lojas em que o aval vale: só onde a identidade de produto é exata.
 CURADORIA_LOJAS_AVAL = frozenset({"amazon", "mercadolivre", "shopee"})
@@ -201,8 +206,11 @@ CURADORIA_LOJAS_AVAL = frozenset({"amazon", "mercadolivre", "shopee"})
 # que ele publica lá passa por este portão — cupom sem código e mista
 # inclusive. Só o portão: link, identidade, deduplicação contra as outras
 # fontes e filtros seguem iguais para ela (não é atalho do pipeline).
+# Super Ofertas (decisão do Léo, 26/12/2026): o mesmo papel das Ofertas
+# Convertidas — sem curadoria (acima) e por este portão.
 CRIADORES_CUPOM_SEM_CODIGO = frozenset({str(GRUPO_ID["fadadoscupons"]),
-                                        str(GRUPO_ID["ofertasconvertidas"])})
+                                        str(GRUPO_ID["ofertasconvertidas"]),
+                                        str(GRUPO_ID["superofertasbr"])})
 # Fonte SÓ IMAGEM: nunca cria post, nunca troca o texto e nunca assume o
 # post quando a chefe apaga — só a imagem, pela política de mídia.
 FONTES_SO_IMAGEM = frozenset({str(GRUPO_ID["SamuelF3lipePromo"])})
