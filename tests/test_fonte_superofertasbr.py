@@ -15,8 +15,10 @@ código): 775 de loja que o bot converte; nas outras 405 o link é de loja sem
 plugin (Dafiti, Kabum, farmácias…) e a mensagem cai em "Zero links
 convertidos".
 
-  01  cadastro: fonte, ID real e papel (hardware só com aval; não é
-      avalista, não é isenta, não é só imagem, não cria cupom sem código)
+  01  cadastro: fonte, ID real e papel — o MESMO das Ofertas Convertidas
+      (Léo, 26/12/2026: "não precisa de curadoria… o que vier passa"): isenta
+      da curadoria, passa no portão de cupom sem código e mista; não dá aval
+      e não é só imagem. O hardware dela publicando: test_curadoria 07
   02  nerdofertas.com é convite em qualquer forma; domínio parecido fica
   03  mensagens reais de ponta a ponta: título, preço, cupom e link da loja
       ficam; nada do nerdofertas.com
@@ -42,7 +44,7 @@ _init_db()
 
 import config                                                   # noqa: E402
 import plataformas                                              # noqa: E402
-from pipeline import curadoria, normalizacao                    # noqa: E402
+from pipeline import curadoria, fontes, normalizacao            # noqa: E402
 from pipeline.filtros_linha import filtrar, sem_convites        # noqa: E402
 from pipeline.ingestao import MensagemBruta, links_de           # noqa: E402
 from pipeline.montagem import montar                            # noqa: E402
@@ -114,11 +116,18 @@ def test_01_cadastro(r):
     r.check("superofertasbr" in config.GRUPOS_ORIGEM, "01.fonte", str(config.GRUPOS_ORIGEM))
     cid = config.GRUPO_ID.get("superofertasbr")
     r.check(cid == ID_REAL, "01.id_real", str(cid))
-    r.check(curadoria._papel(ID_REAL) == "RETÉM", "01.hardware_so_com_aval",
-            curadoria._papel(ID_REAL))
-    r.check(str(ID_REAL) not in (config.CRIADORES_CUPOM_SEM_CODIGO | config.FONTES_SO_IMAGEM
-                                 | config.CURADORIA_SINAL_E_AVAL),
-            "01.nenhum_papel_especial")
+    conv = config.GRUPO_ID["ofertasconvertidas"]
+    r.check(curadoria._papel(ID_REAL) == curadoria._papel(conv) == "ISENTA",
+            "01.sem_curadoria", curadoria._papel(ID_REAL))
+    for nome in ("CURADORIA_ISENTOS", "CURADORIA_AVALISTAS_FONTE", "CRIADORES_CUPOM_SEM_CODIGO",
+                 "FONTES_SO_IMAGEM", "CURADORIA_SINAL_E_AVAL"):
+        grupo = getattr(config, nome)
+        r.check((ID_REAL in grupo or str(ID_REAL) in grupo) == (conv in grupo or str(conv) in grupo),
+                f"01.mesmo_papel_das_convertidas.{nome}")
+    for ofertas in (["shopee|cupb|geral"], ["shopee|cup|NATAL10", "shopee|cupb|p:30"]):
+        r.check(fontes.cupom_sem_codigo_barrado(str(ID_REAL), ofertas) == ""
+                and fontes.cupom_sem_codigo_barrado(str(config.GRUPO_ID["promotom"]), ofertas) != "",
+                f"01.portao_de_cupom.{len(ofertas)}")
 
 
 def test_02_site_do_grupo_e_convite(r):

@@ -234,10 +234,12 @@ def cenario(corpo):
 # ══════════════════════════════════════════════════════════════════
 def test_01_config(r):
     # Ofertas Convertidas: grupo de TESTE do Léo (decisão de 14/12/2026).
-    r.check(config.CRIADORES_CUPOM_SEM_CODIGO == frozenset({FADA_CUPONS, OFERTAS_CONV}),
+    # Super Ofertas: "como se fosse o de teste, o que vier passa" (26/12/2026).
+    r.check(config.CRIADORES_CUPOM_SEM_CODIGO == frozenset(
+                {FADA_CUPONS, OFERTAS_CONV, str(config.GRUPO_ID["superofertasbr"])}),
             "01.criadores_cupom_sem_codigo", str(config.CRIADORES_CUPOM_SEM_CODIGO))
     r.check(not ({PROMOTOM, FUMOTOM, SAMUEL, FADA_PROMOS} & config.CRIADORES_CUPOM_SEM_CODIGO),
-            "01.exceção_só_do_grupo_de_teste", str(config.CRIADORES_CUPOM_SEM_CODIGO))
+            "01.exceção_só_dos_grupos_que_passam_direto", str(config.CRIADORES_CUPOM_SEM_CODIGO))
     r.check(config.FONTES_SO_IMAGEM == frozenset({SAMUEL}),
             "01.fontes_so_imagem", str(config.FONTES_SO_IMAGEM))
 

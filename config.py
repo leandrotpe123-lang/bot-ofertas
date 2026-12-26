@@ -182,14 +182,16 @@ GRUPO_ID = {
     "superofertasbr":     -1001262825990,
 }
 # ISENTOS: publicam normal, nunca são segurados. Fada Promoções, Fada dos
-# Cupons e Oferta Convertida (seleção manual do Léo). Qualquer outra fonte de
-# GRUPOS_ORIGEM — hoje ou nova — passa pela curadoria.
+# Cupons, Oferta Convertida (seleção manual do Léo) e Super Ofertas (decisão
+# do Léo, 26/12/2026). Qualquer outra fonte de GRUPOS_ORIGEM — hoje ou nova —
+# passa pela curadoria.
 CURADORIA_ISENTOS = frozenset({
     GRUPO_ID["fadapromos"], GRUPO_ID["fadadoscupons"], GRUPO_ID["ofertasconvertidas"],
+    GRUPO_ID["superofertasbr"],
 })
 # AVALISTAS entre as fontes: só o Fada Promoções (o post dele sai normal E é
 # aval). O outro avalista é o canal só de sinal GRUPOS_AVAL (Nerd Ofertas).
-# Fada dos Cupons e Oferta Convertida são isentos, mas NÃO dão aval.
+# Os outros isentos NÃO dão aval.
 CURADORIA_AVALISTAS_FONTE = frozenset({GRUPO_ID["fadapromos"]})
 # Lojas em que o aval vale: só onde a identidade de produto é exata.
 CURADORIA_LOJAS_AVAL = frozenset({"amazon", "mercadolivre", "shopee"})
@@ -204,8 +206,11 @@ CURADORIA_LOJAS_AVAL = frozenset({"amazon", "mercadolivre", "shopee"})
 # que ele publica lá passa por este portão — cupom sem código e mista
 # inclusive. Só o portão: link, identidade, deduplicação contra as outras
 # fontes e filtros seguem iguais para ela (não é atalho do pipeline).
+# Super Ofertas (decisão do Léo, 26/12/2026): o mesmo papel das Ofertas
+# Convertidas — sem curadoria (acima) e por este portão.
 CRIADORES_CUPOM_SEM_CODIGO = frozenset({str(GRUPO_ID["fadadoscupons"]),
-                                        str(GRUPO_ID["ofertasconvertidas"])})
+                                        str(GRUPO_ID["ofertasconvertidas"]),
+                                        str(GRUPO_ID["superofertasbr"])})
 # Fonte SÓ IMAGEM: nunca cria post, nunca troca o texto e nunca assume o
 # post quando a chefe apaga — só a imagem, pela política de mídia.
 FONTES_SO_IMAGEM = frozenset({str(GRUPO_ID["SamuelF3lipePromo"])})
