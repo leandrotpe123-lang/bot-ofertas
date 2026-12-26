@@ -17,12 +17,14 @@ ferramenta, inclusive uma que a Railway crie amanhã, é recusada.
 FASE 1, com ACHADOR_ID vazio (o serviço não existe): só `create-service`, só
 com o nome `achador`, só VAZIO, e cada criação PERGUNTA ao dono na tela.
 FASE 2, com ACHADOR_ID preenchido por PR: `create-service` é recusado, e as
-outras exigem exatamente esse id.
+outras exigem exatamente esse id. É a fase atual, desde 24/12/2026.
 
 LIGAR O CÓDIGO (`connect-service-source`) só é aceito PREPARADO (`staged`):
 ao vivo, a Railway liga o repositório ao serviço em todos os ambientes, e o
 environmentId não restringe nada. Preparado, fica pendente só no production, e
-quem aplica é o DONO, no painel: `accept-deploy` é proibido.
+quem aplica é o DONO, no painel: `accept-deploy` é proibido. Com `commitSha`, o
+serviço fica preso àquele commit: merge na `main` não o atualiza, e cada versão
+nova do achador é outra ligação preparada, que o dono aplica de novo.
 
 Na dúvida, recusa. No settings.json, `|| exit 2` e `onFailure: block` fazem
 recusar também se este arquivo quebrar, sumir ou demorar. Passar aqui não
@@ -43,10 +45,10 @@ PROJETO = "8eeeff51-f1a1-4a5d-bda1-e6a73d817860"
 AMBIENTE = "e2164884-bc03-4aee-b1cd-d084d9e17c30"   # production
 REPOSITORIO = "leandrotpe123-lang/bot-ofertas"
 SERVICO = "achador"
-ACHADOR_ID = ""   # vazio = fase 1; o id real entra por PR, depois da criação
-# A região em que a Railway criou o achador, lida com `describe-service` depois
-# da criação e gravada no mesmo PR do id. Vazia = `update-service` recusado.
-ACHADOR_REGIAO = ""
+# Lidos com `describe-service` depois da criação do serviço, em 24/12/2026.
+# Id vazio = fase 1; região vazia = `update-service` recusado.
+ACHADOR_ID = "2f121e74-abc0-4307-8f57-bf5f40d5f18b"
+ACHADOR_REGIAO = "us-west2"
 PROTEGIDOS = (
     "ec1b8e14-b3fd-4149-a373-2b0237b7e291",   # worker
     "d057c60e-ffa6-4aed-978a-387ba81734d2",   # volume do worker
@@ -63,6 +65,7 @@ MEMORIA_GB_MAX = 0.5
 EXECUCAO_MAX_S = 600
 SEGUNDOS_POR_DIA = 3 * 3600
 INTERVALO_MIN = 5                      # minutos; regra de cron da Railway
+VOLUME_MB_MAX = 1024                   # o volume da Railway cresce, não encolhe
 
 # Pedir qualquer coisa com esta palavra é recusado: serve para conferir, numa
 # ferramenta inofensiva, que a trava está ativa (CLAUDE.md §7).
@@ -94,7 +97,7 @@ _CAMPOS = {
     "update-service": {"startCommand", "cronSchedule", "restartPolicyType",
                        "limits", "regions"},
     "set-variables": {"variables"},
-    "create-volume": {"mountPath"},
+    "create-volume": {"mountPath", "sizeMB"},
 }
 
 # As únicas referências a outro serviço: a chave da Shopee, sem ver o valor.
@@ -156,7 +159,7 @@ def _marcados(campo, maximo):
 
 def _execucoes_por_dia(cron):
     """Quantas vezes o cron roda por dia, se os horários estiverem separados."""
-    # Sem cron, o comando rodaria a cada deploy, e todo merge na main é um.
+    # Sem cron, a Railway trata o serviço como ligado o tempo todo.
     campos = cron.split(" ") if isinstance(cron, str) else []
     if len(campos) != 5 or campos[2:] != ["*", "*", "*"]:
         raise Recusa("cronSchedule tem de ser 'minuto hora * * *'")
@@ -254,8 +257,11 @@ def _conferir_escrita(ferramenta, pedido):
         _conferir_servico(pedido)
     if ferramenta == "set-variables":
         _conferir_variaveis(pedido["variables"])
-    if ferramenta == "create-volume" and pedido["mountPath"] != "/data":
-        raise Recusa("o volume do achador só pode ficar em /data")
+    if ferramenta == "create-volume":
+        if pedido["mountPath"] != "/data":
+            raise Recusa("o volume do achador só pode ficar em /data")
+        if type(pedido["sizeMB"]) is not int or not _ate(pedido["sizeMB"], VOLUME_MB_MAX):
+            raise Recusa(f"sizeMB tem de ser inteiro e no máximo {VOLUME_MB_MAX}")
 
 
 def conferir(nome_completo, pedido):
